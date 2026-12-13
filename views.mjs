@@ -1,0 +1,1236 @@
+import {
+  t,
+  lang,
+  esc,
+  btn,
+  ib,
+  icon,
+  crest,
+  compassRose,
+  langs,
+  options,
+  portrait,
+  meter,
+  labelLine,
+} from "./ui.mjs";
+import * as J from "./journey.mjs";
+import { randomTalents } from "./family.mjs";
+import * as T from "./tactics.mjs";
+import * as I from "./gear.mjs";
+import * as W from "./world.mjs";
+import {
+  heroName,
+  missingHp,
+  weaponName,
+  armourName,
+  roleName,
+  recruitmentCost,
+} from "./hero.mjs";
+
+const navs = () => [
+  ["map", "map", t("Карта", "Map")],
+  ["heroes", "people", t("Герои", "Heroes")],
+  ["town", "castle", t("Поселения", "Settlements")],
+  ["magic", "portal", t("Пелена", "The Veil")],
+];
+const wordmark = () =>
+  '<span class="wordmark">' +
+  crest() +
+  "<span>WAYFARERS<small>✦</small></span></span>";
+export const role = (h) => roleName(h.weapon.equipmentClass, lang);
+export function home(g) {
+  const active = g && g.version === W.VERSION;
+  return (
+    '<main class="splash"><img class="splash-art" src="assets/vigil.webp" alt="" fetchpriority="high"><div class="splash-shade"></div><div class="motes" aria-hidden="true">' +
+    Array.from(
+      { length: 28 },
+      (_, i) =>
+        '<i style="--x:' +
+        ((i * 37) % 100) +
+        "%;--y:" +
+        ((i * 61) % 100) +
+        "%;--delay:-" +
+        ((i * 1.61) % 11) +
+        's"></i>',
+    ).join("") +
+    '</div><div class="splash-frame"><header class="launch-head">' +
+    wordmark() +
+    '<div class="launch-tools">' +
+    langs() +
+    '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
+    compassRose() +
+    '</div><div class="genre"><i></i>' +
+    t("Пошаговая фэнтези-стратегия", "Turn-based fantasy strategy") +
+    "</div><h1>" +
+    t(
+      "<span>За</span> <em>Пеленой</em>",
+      "<span>Beyond</span> <em>the Veil</em>",
+    ) +
+    '</h1><p class="premise">' +
+    t(
+      "Соберите отряд, основайте поселения и закройте пять порталов, пока вторжение не поглотило мир.",
+      "Gather your company, build settlements and close five rifts before the invasion consumes the world.",
+    ) +
+    '</p><div class="launch-actions">' +
+    btn(
+      "start",
+      active
+        ? t("Продолжить поход", "Continue expedition")
+        : t("Начать поход", "Begin expedition"),
+      "swords",
+      "start-btn",
+    ) +
+    btn("settings", t("Настройки", "Settings"), "gear", "settings-btn") +
+    "</div>" +
+    (active
+      ? '<div class="resume-line">' +
+        icon("sun", 15) +
+        t("День ", "Day ") +
+        g.day +
+        " <i>·</i> " +
+        t("Мир ", "World ") +
+        (g.jumps + 1) +
+        " <i>·</i> " +
+        btn("reset", t("Начать заново", "Start over"), "", "text-btn") +
+        "</div>"
+      : "") +
+    '</section><footer class="launch-foot"><button class="guide-link" data-act="guide">' +
+    icon("book", 23) +
+    "<span>" +
+    t("Полевой справочник", "Field guide") +
+    "</span>" +
+    icon("chevron", 14) +
+    '</button><div class="scene-caption">' +
+    icon("pin", 15) +
+    t("Врата рассвета", "Dawn Gate") +
+    '</div><span class="version">v' +
+    W.VERSION +
+    "</span></footer></div></main>"
+  );
+}
+export function shell(g, ui, body) {
+  if (g.battle) return '<div class="game view-battle">' + body + "</div>";
+  const unused = g.parties.filter(q => q.id !== g.selected && W.available(g,q)).length;
+  const p = W.party(g),
+    battle = !!g.battle;
+  return (
+    '<div class="game view-' +
+    ui.view +
+    '"><header class="gamehead"><button class="brand-btn" aria-label="' +
+    t("Главное меню", "Main menu") +
+    '" data-act="pause">' +
+    wordmark() +
+    '</button><nav class="game-nav" aria-label="' +
+    t("Разделы игры", "Game sections") +
+    '">' +
+    navs()
+      .map(([id, ic, title]) =>
+        btn(
+          "nav:" + id,
+          title,
+          ic,
+          "nav-item " + (ui.view === id ? "on" : ""),
+          battle ? "disabled" : "",
+        ),
+      )
+      .join("") +
+    (I.maximum(g) ? btn("world:forge",t("Кузня","Smithy"),"hammer","nav-item forge-nav") : "") +
+    '</nav><div class="game-tools">' +
+    (!battle
+      ? ib("next", t("Что делать дальше?", "What should I do next?"), "compass")
+      : "") +
+    ib("guide", t("Справочник", "Field guide"), "book") +
+    (battle
+      ? ib("log", t("Журнал экспедиции", "Expedition log"), "journal")
+      : "") +
+    ib("pause", t("Меню игры", "Game menu"), "menu") +
+    '</div></header><div class="statusbar"><div class="status-set"><b>' +
+    icon("sun", 18) +
+    t("День ", "Day ") +
+    g.day +
+    "</b><span>" +
+    icon("clock", 17) +
+    p.move +
+    " " +
+    t("ч", "h") +
+    '</span><span data-fatigue="' +
+    t("Уст. ", "Fat. ") +
+    p.fatigue +
+    '">' +
+    icon("moon", 17) +
+    t("Усталость ", "Fatigue ") +
+    p.fatigue +
+    "</span><span>" +
+    icon("coins", 17) +
+    g.gold +
+    "</span>" +
+    (!battle
+      ? '<span class="seal-score">' +
+        icon("portal", 16) +
+        t("Порталы ", "Rifts ") +
+        g.closed +
+        "/5</span>" +
+        (g.dawn
+          ? btn("dawn", t("Итоги дня", "Day report"), "sun", "report-top")
+          : "")
+      : "") +
+    '</div><div class="day-actions">' +
+    ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
+    btn(
+      "world:end",
+      t("Завершить день", "End day") + (unused ? ' <span class="unused-count" title="'+t("Другие отряды с часами","Other companies with time left")+'">⚑ '+unused+'</span>' : ""),
+      "sun",
+      "day-btn",
+      battle || W.captured(g) ? "disabled" : "",
+    ) +
+    "</div></div>" +
+    body +
+    "</div>"
+  );
+}
+export function titleBlock(title, sub = "") {
+  return (
+    '<div class="title-block"><h1>' +
+    title +
+    "</h1>" +
+    (sub ? "<p>" + sub + "</p>" : "") +
+    "</div>"
+  );
+}
+export function action(g, id, title, ic, desc, meta = "", sty = "") {
+  const err = W.can(g, id),
+    why = err ? W.refusal(err)[lang] : "";
+  if (err && !["time", "fatigue"].includes(err)) {
+    if (
+      [
+        "gather",
+        "build",
+        "camp",
+        "recover",
+        "forge",
+        "recruit",
+        "deliver",
+        "family",
+        "capital",
+        "hub",
+        "offer",
+      ].includes(id)
+    )
+      return "";
+  }
+  return (
+    '<button type="button" class="action-card ' +
+    sty +
+    (err ? " unavailable" : "") +
+    '" data-act="world:' +
+    id +
+    '"' +
+    (err ? ' disabled aria-disabled="true" title="' + esc(why) + '"' : "") +
+    '><span class="action-ic">' +
+    icon(ic, 22) +
+    '</span><span class="action-name"><b>' +
+    title +
+    "</b><small>" +
+    (err ? esc(why) : desc) +
+    "</small></span>" +
+    (meta
+      ? '<span class="cost">' +
+        esc(meta) +
+        (!err &&
+        [
+          "deliver",
+          "build",
+          "camp",
+          "recover",
+          "gather",
+          "recruit",
+          "seal",
+          "rift",
+          "offer",
+        ].includes(id)
+          ? "<small>" +
+            t("ост. ", "left ") +
+            hr(W.party(g).move - parseInt(meta)) +
+            "</small>"
+          : "") +
+        "</span>"
+      : "") +
+    "</button>"
+  );
+}
+export const hr = (n) => n + " " + t("ч", "h");
+export const terrainName = (v) => W.NAMES.terrain[v][lang === "en" ? 1 : 0];
+export const resName = (k) =>
+  W.NAMES.res[W.RES.indexOf(k)][lang === "en" ? 1 : 0];
+export const cityAt = (g) => {
+  const c = W.siteAt(g);
+  return c?.type === "city" ? c : null;
+};
+export const partySelector = T.companies;
+export function tutorial(g) {
+  return g.journey?.off
+    ? ""
+    : '<div class="way-link">' +
+        btn(
+          "next",
+          t("Что делать дальше?", "What should I do next?"),
+          "compass",
+          "text-btn gold-text",
+        ) +
+        "</div>";
+}
+function cityOverview(g,c) {
+  const fort = c.resourseLevel.gems, guard = W.defence(g,c)-fort;
+  const detail = t("Гарнизон + укрепления","Garrison + fortifications");
+  const reason = J.townBlock(g,c);
+  return '<div class="town-stock"><span>' + icon("people",16) + c.humans +
+    t(" · рост +"," · growth +") + (c.growth + c.resourseLevel.wood) + t(" с едой"," with food") +
+    '</span><span title="'+detail+'">' + icon("shield",16) + (guard+fort) + " ("+guard+" + "+fort+")</span></div>" +
+    J.development(g,c) + (reason ? '<div class="risk">'+reason+'</div>' : "");
+}
+function scryResult(g) {
+  const p = W.party(g);
+  if (!g.scry || g.scry.day!==g.day || W.distance(g.scry,p) || W.siteAt(g) || g.finished) return "";
+  return '<div class="counsel">'+icon("swords",16)+' <b>'+
+    t("Сила стаи при основании сегодня — ","Pack strength if founded today · ")+W.spawnPower(g,p)+
+    '</b> · '+p.x+', '+p.y+'</div>';
+}
+function field(g, ui) {
+  const p = W.party(g),
+    crew = W.crew(g),
+    c = cityAt(g),
+    k = W.RES[W.tile(g, p)],
+    s = W.siteAt(g),
+    bag = W.sum(p.res),
+    enemy = W.enemyAt(g);
+  const fresh = J.replacement(g),
+    n = crew.filter((h) => h.groupId === 1 && !J.severe(h)).length;
+  const alert = fresh
+    ? btn(
+        "replace",
+        fresh.out
+          ? t("Заменить раненого", "Replace wounded hero")
+          : t("Пополнить строй", "Fill formation"),
+        "people",
+        "soft full",
+      )
+    : "";
+  if (enemy)
+    return (
+      '<div class="encounter"><b>' +
+      icon("swords") +
+      t("Столкновение", "Encounter") +
+      "</b><p>" +
+      t("В строю ", "Ready to fight ") +
+      n +
+      "/5</p>" +
+      (enemy.hold ? T.rescue(g) : T.warning(g, enemy)) +
+      alert +
+      btn(
+        "prepare",
+        t("Подготовиться к бою", "Prepare for battle"),
+        "swords",
+        "primary",
+      ) +
+      btn("surrender", t("Сдаться", "Surrender"), "", "text-btn") +
+      "</div>"
+    );
+  const here = !ui.cell || !W.distance(ui.cell, p);
+  const magic =
+    g.stage === 1 && p.blood && c
+      ? action(
+          g,
+          "offer",
+          t("Кровь на алтарь", "Offer blood"),
+          "heart",
+          c.altar + " + " + p.blood + " / " + (g.closed + 1) * 100,
+          hr(4),
+          "priority",
+        )
+      : s?.type === "seal" || (s?.type === "rift" && g.stage === 2)
+        ? action(
+            g,
+            s.type,
+            s.type === "seal"
+              ? t("Открыть печать", "Open seal")
+              : t("Закрыть портал", "Seal rift"),
+            "portal",
+            s.type === "seal"
+              ? t("Открытие призовёт стража.", "Opening summons a guardian.")
+              : W.siteName(s, lang),
+            hr(4),
+            "priority",
+          )
+        : "";
+  const delivery = c
+    ? action(
+        g,
+        "deliver",
+        t("Передать ресурсы", "Deliver supplies"),
+        "bag",
+        J.delivery(g, c),
+        hr(3),
+        bag ? "priority" : "",
+      )
+    : "";
+  const urban = c
+    ? btn(
+        "localTown",
+        t("Управлять поселением", "Manage settlement"),
+        "castle",
+        "soft full",
+      ) +
+      (I.maximum(g)
+        ? action(
+            g,
+            "forge",
+            t("Кузница", "Smithy"),
+            "hammer",
+            t("Сменить снаряжение", "Change equipment"),
+          )
+        : "")
+    : "";
+  if (!here)
+    return btn(
+      "here",
+      t("К отряду", "Return to company") + " · " + p.x + ", " + p.y,
+      "focus",
+      "soft full",
+    );
+  return (
+    magic +
+    delivery +
+    urban +
+    alert +
+    scryResult(g) +
+    (!s
+      ? action(
+          g,
+          "build",
+          t("Основать поселение", "Found settlement"),
+          "castle",
+          t("Ежедневно · ", "Daily · ") +
+            resName(k) +
+            (g.finished ? "" : t(" · привлечёт врага", " · draws a foe")),
+          hr(W.buildCost(g)),
+        )
+      : "") +
+    action(
+      g,
+      "gather",
+      t(
+        "Собрать " +
+          ["еду", "камень", "древесину", "травы", "руду", "самоцветы"][
+            W.RES.indexOf(k)
+          ],
+        "Gather " + resName(k).toLowerCase(),
+      ) +
+        " × " +
+        crew.length * 10,
+      "leaf",
+      J.benefit(k),
+      hr(12),
+    ) +
+    '<div class="rest-row">' +
+    (p.fatigue || crew.some((h) => missingHp(h))
+      ? action(
+          g,
+          "camp",
+          t("Отдых и лечение", "Rest and heal"),
+          "camp",
+          t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") +
+            (1 + (c?.resourseLevel.herbs || 0)),
+          hr(5),
+        )
+      : "") +
+    (p.fatigue && (Math.min(p.fatigue, p.move) !== 5 || p.fatigue > 20)
+      ? action(
+          g,
+          "recover",
+          t("Снять усталость", "Recover"),
+          "moon",
+          "",
+          hr(Math.max(0, Math.min(p.fatigue, p.move))),
+        )
+      : "") +
+    "</div>"
+  );
+}
+export function mapView(g, ui) {
+  const p = W.party(g),
+    team = W.crew(g),
+    sel = ui.cell || p,
+    seen = g.seen[W.idx(sel.x, sel.y, g)],
+    local = W.distance(sel, p) === 0,
+    en = W.enemyAt(g),
+    s = W.siteAt(g, sel),
+    tr = W.tile(g, sel),
+    e = W.enemyAt(g, sel),
+    other = g.parties.find((q) => q.id !== p.id && W.distance(q, sel) === 0);
+  const canMove = W.distance(sel, p) === 1 ? W.can(g, "move", sel) : "adjacent";
+  const name = seen
+    ? s
+      ? W.siteName(s, lang)
+      : terrainName(tr)
+    : t("Туман войны", "Fog of war");
+  return (
+    '<main class="map-main"><section class="map-pane" aria-label="' +
+    t("Интерактивная карта", "Interactive map") +
+    '"><canvas id="world-map" tabindex="0" aria-label="' +
+    t(
+      "Карта мира. Стрелки — ход, колесо — масштаб.",
+      "World map. Arrow keys move, scroll to zoom.",
+    ) +
+    '"></canvas><div class="map-readout" hidden></div>' +
+    J.mission(g, ui) +
+    '<div class="map-compass"><span>N</span>' +
+    compassRose() +
+    '</div><canvas class="mini-map" width="200" height="200" aria-label="' +
+    t(
+      "Обзор мира. Нажмите, чтобы переместить обзор.",
+      "World overview. Click to move the camera.",
+    ) +
+    '" title="' +
+    t("Переместить обзор", "Move camera") +
+    '"></canvas><div class="map-tools">' +
+    '<span class="grip" data-drag="pane" title="' +
+    t("Переместить карту", "Move map window") +
+    '">⠿</span>' +
+    ib("map:dock", t("Вернуть карту", "Dock map"), "undo") +
+    ib(
+      "map:full",
+      t("На весь экран / обратно", "Full screen / restore"),
+      "fit",
+    ) +
+    ib(
+      "map:rich",
+      t("Богатство клеток · 1,8–2,0 золотом", "Tile yield · 1.8–2.0 in gold"),
+      "eye",
+    ) +
+    ib("map:roads", t("Дороги и снабжение", "Roads and supplies"), "map") +
+    ib("map:plus", t("Приблизить", "Zoom in"), "plus") +
+    ib("map:minus", t("Отдалить", "Zoom out"), "minus") +
+    ib("map:focus", t("К отряду", "Center on company"), "focus") +
+    ib("map:fit", t("Весь мир", "World overview"), "compass") +
+    ib(
+      "map:layer",
+      t("Рельеф или сила Пелены", "Terrain or Veil strength"),
+      "layers",
+    ) +
+    '</div><div class="map-caption"><span id="mapscale">100%</span><i></i>' +
+    t(
+      "Колесо — масштаб · Перетаскивание — обзор",
+      "Scroll to zoom · Drag to pan",
+    ) +
+    "</div></section>" +
+    '<aside class="map-side">' +
+    (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
+    (W.captured(g)
+      ? '<section class="encounter" role="status">' + T.rescue(g) + "</section>"
+      : "") +
+    (en && !W.captured(g) ? field(g, ui) : "") +
+    '<section class="tile-card">' +
+    (seen
+      ? '<img src="assets/' +
+        (s?.type === "city" ? "citadel" : "terrain-" + tr) +
+        '.webp" alt="">'
+      : "") +
+    '<div><span class="eyebrow">' +
+    (seen && s?.type === "city"
+        ? [t("Лагерь", "Camp"), t("Деревня", "Village"), t("Город", "City"), t("Великий город", "Great city")][
+            W.townStage(s)
+          ] +
+          t(" · ур. ", " · Lv. ") +
+          W.townLevel(s)
+      : local ? t("Клетка отряда", "Company tile") : t("Выбранная клетка", "Selected tile")) +
+    " · " +
+    sel.x +
+    ", " +
+    sel.y +
+    "</span><h3>" +
+    esc(name) +
+    "</h3>" +
+    (seen
+      ? "<small>" +
+        (s?.type === "city"
+          ? t("Ежедневно · ", "Daily · ") +
+            resName(W.RES[tr]) +
+            " ×" +
+            g.rich[W.idx(sel.x, sel.y, g)] / 5 +
+            t(" · дороги ур. ", " · roads Lv. ") +
+            s.resourseLevel.stones
+          : resName(W.RES[tr]) +
+            " · " +
+            t("для поселения ×", "town yield ×") +
+            (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang)) +
+        "</small>"
+      : "") +
+    "</div></section>" +
+    (seen && s?.type === "city" ? cityOverview(g,s) : "") +
+    (!local && seen && e ? T.warning(g, e) : "") +
+    (other && !local
+      ? '<p class="counsel">' +
+        esc(W.partyName(other, lang)) +
+        " · " +
+        t(
+          "Выберите отряд в списке. Для объединения перейдите на его клетку.",
+          "Select it in the list. Move to its tile to merge.",
+        ) +
+        "</p>"
+      : "") +
+    (!local && s?.type === "city" && seen
+      ? btn(
+          "inspectCity:" + s.id,
+          t("Сведения о поселении", "Settlement details"),
+          "castle",
+          "soft full",
+        )
+      : "") +
+    (!local && W.distance(p, sel) === 1
+      ? btn(
+          "step:" + sel.x + ":" + sel.y,
+          t("Перейти · ", "Move · ") + hr(W.moveCost(g, p, sel)),
+          "shoe",
+          "soft full",
+          canMove ? 'aria-disabled="true"' : "",
+        )
+      : "") +
+    (!en ? field(g, ui) : "") +
+    (local && !en && (p.move < 3 || p.fatigue >= 24)
+      ? '<div class="risk">' +
+        (p.move < 3
+          ? g.parties.length === 1
+            ? t("Мало времени. Завершите день.", "Time is short. End the day.")
+            : t("У этого отряда осталось ", "This company has ") +
+              hr(p.move) +
+              t(
+                ". Проверьте остальные отряды.",
+                " left. Check your other companies.",
+              )
+          : t(
+              "Отдохните, чтобы снова двигаться.",
+              "Rest before moving again.",
+            )) +
+        "</div>"
+      : "") +
+    '<div class="side-links">' +
+    btn(
+      "cargo",
+      t("Груз ", "Cargo ") + W.sum(p.res) + "/" + team.length * 100,
+      "bag",
+      "soft",
+    ) +
+    (g.parties.length > 1 || W.cities(g).length > 1
+      ? btn("split", t("Отряды", "Companies"), "split", "soft")
+      : "") +
+    "</div>" +
+    '<button class="party-preview" data-act="nav:heroes"><span class="portrait-stack">' +
+    team
+      .filter((h) => h.groupId === 1)
+      .sort((a, b) => a.partyPosition - b.partyPosition)
+      .slice(0, 5)
+      .map((h) => portrait(h))
+      .join("") +
+    "</span><span>" +
+    t("Строй ", "Line ") +
+    team.filter((h) => h.groupId === 1).length +
+    " / 5<br>" +
+    t("Резерв ", "Reserve ") +
+    team.filter((h) => h.groupId !== 1).length +
+    "</span>" +
+    icon("chevron", 16) +
+    "</button>" +
+    partySelector(g) +
+    "</aside></main>"
+  );
+}
+function townOrders(g, ui, here, list, cost, rec) {
+  const p = W.party(g),
+    k = W.RES[W.tile(g, p)];
+  if (!here) {
+    const order = action(
+      g,
+      "build",
+      t("Основать поселение", "Found settlement"),
+      "castle",
+      t("Ежедневная добыча · ", "Daily harvest · ") + resName(k),
+      hr(cost),
+    );
+    return (
+      "<p>" +
+      (order ? J.benefit(k) : esc(W.refusal(W.can(g, "build"))[lang])) +
+      "</p>" +
+      order +
+      btn("here", t("К отряду на карте", "Back to company"), "map", "soft full")
+    );
+  }
+  const bag = W.sum(p.res);
+  const transfer = bag
+    ? '<p class="bag-copy">' +
+      icon("bag", 17) +
+      J.cargo(p) +
+      "</p>" +
+      action(
+        g,
+        "deliver",
+        t("Передать ресурсы", "Deliver supplies"),
+        "bag",
+        J.delivery(g, here),
+        hr(3),
+        "priority",
+      )
+    : "";
+  const services =
+    action(
+      g,
+      "forge",
+      t("Кузница", "Smithy"),
+      "hammer",
+      t("Сменить снаряжение", "Change equipment"),
+    ) +
+    action(
+      g,
+      "recruit",
+      t("Нанять рекрута", "Recruit a hero"),
+      "people",
+      t("Новый герой в резерв", "Add a hero to the reserve"),
+      hr(rec.hours),
+    ) +
+    action(
+      g,
+      "family",
+      t("Семья", "Family"),
+      "family",
+      t("Герои всех отрядов в городе · ", "All heroes in town · ") + W.garrison(g,here).length,
+    );
+  const net = list.length > 1 || here.capital || here.hub;
+  const advanced = net
+    ? '<section class="network open-network"><h3>' + t("Сеть поселений", "Settlement network") + "</h3>" +
+      (list.length > 1 || here.capital
+        ? action(
+            g,
+            "capital",
+            here.capital
+              ? t("Снять статус столицы", "Remove capital status")
+              : t("Назначить столицей", "Establish capital"),
+            "flag",
+            here.capital
+              ? t(
+                  "Другие города смогут улучшать здания.",
+                  "Other towns can upgrade again.",
+                )
+              : t(
+                  "Только столица улучшает здания и собирает запасы по дорогам.",
+                  "Only the capital upgrades and collects supplies by road.",
+                ),
+          )
+        : "") +
+      action(
+        g,
+        "hub",
+        here.hub
+          ? t("Снять статус склада", "Remove hub status")
+          : t("Назначить складом", "Designate hub"),
+        "bag",
+        here.hub
+          ? t("Возобновить развитие", "Resume upgrades")
+          : t(
+              "Приостановить улучшения и копить запасы.",
+              "Pause upgrades to stockpile supplies.",
+            ),
+      ) +
+      "</section>"
+    : "";
+  return (
+    transfer +
+    services +
+    advanced +
+    btn("here", t("К отряду на карте", "Back to company"), "map", "soft full")
+  );
+}
+export function townView(g, ui) {
+  const p = W.party(g),
+    here = cityAt(g),
+    list = W.cities(g),
+    s = list.find((c) => c.id === ui.cityId) || here,
+    cost = W.buildCost(g),
+    rec = recruitmentCost(g.heroes, p.id);
+  return (
+    '<main class="content-wrap">' +
+    titleBlock(
+      t("Поселения", "Settlements"),
+      t(
+        "Жители добывают местный ресурс. Доставьте остальные, чтобы открыть новые постройки.",
+        "Residents harvest a local resource. Deliver other supplies to unlock new facilities.",
+      ),
+    ) +
+    tutorial(g, true) +
+    '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
+    icon("castle") +
+    "<h2>" +
+    t("На этой клетке", "At this location") +
+    "</h2></div><p>" +
+    esc(here ? W.siteName(here, lang) : terrainName(W.tile(g, p))) +
+    " · " +
+    p.x +
+    ", " +
+    p.y +
+    "</p>" +
+    townOrders(g, ui, here, list, cost, rec) +
+    '</section><section class="panel"><div class="section-title">' +
+    icon("map") +
+    "<h2>" +
+    t("Ваши поселения", "Your settlements") +
+    "</h2></div>" +
+    (list.length
+      ? (list.length > 1
+          ? '<select aria-label="' +
+            t("Поселение", "Settlement") +
+            '" data-change="city">' +
+            options(
+              list.map((c) => [c.id, W.siteName(c, lang)]),
+              (s || list[0]).id,
+            ) +
+            "</select>"
+          : "") + cityDetail(g, s || list[0])
+      : '<div class="empty-scene"><div>' +
+        icon("tent", 45) +
+        "</div><h3>" +
+        t("Первое поселение", "Your first settlement") +
+        "</h3><p>" +
+        t(
+          "Основать поселение можно на свободной клетке. Равнина даст еду, лес — древесину, горы — руду для кузницы.",
+          "Found a settlement on an empty tile. Plains provide food, forests yield wood, and mountains produce ore for the smithy.",
+        ) +
+        "</p></div>") +
+    "</section></div></main>"
+  );
+}
+function supplyRows(k, rows) {
+  const labels = {
+    harvest: t("Добыча", "Harvest"),
+    delivery: t("Отряд", "Delivery"),
+    roads: t("Обмен по дорогам", "Road exchange"),
+    capital: t("Снабжение столицы", "Capital supplies"),
+    meals: t("Питание", "Meals"),
+  };
+  return rows
+    .slice()
+    .reverse()
+    .map((r) =>
+      labelLine(
+        t("День ", "Day ") +
+          Number(r.day) +
+          " · " +
+          (r.kind === "upgrade"
+            ? W.NAMES.facilities[W.RES.indexOf(k)][lang === "ru" ? 0 : 1] +
+              " " +
+              Number(r.level)
+            : labels[r.kind] || ""),
+        (r.amount > 0 ? "+" : "") + Number(r.amount),
+      ),
+    )
+    .join("");
+}
+export function smithyHistory(g, c) {
+  if (!c?.resourseLevel.ore) return "";
+  const start = c.smithyStart;
+  let history = "";
+  if (start) history = supplyRows("ore", start);
+  else {
+    const logs = g.log.filter((e) => (e.world ?? 1) === g.jumps + 1);
+    const opened = logs.findIndex((e) => e.ru === c.name.ru + " · Ремесло 1.");
+    const clues = logs
+      .slice(0, opened < 0 ? logs.length : opened + 1)
+      .filter(
+        (e) =>
+          e.ru?.startsWith("Собрано: руда ×") ||
+          e.ru?.startsWith("В поселение доставлено припасов:") ||
+          e.ru === c.name.ru + " · Ремесло 1.",
+      );
+    history =
+      "<p>" +
+      t(
+        "Кузница уже была в сохранении. Состав старых доставок неизвестен.",
+        "The smithy predates these records. Past deliveries were not itemised.",
+      ) +
+      "</p>";
+    if (opened >= 0 && clues.length)
+      history +=
+        "<p>" +
+        t(
+          "Из журнала экспедиции. Сбор руды не подтверждает доставку в этот город.",
+          "From the expedition journal. Gathering ore does not confirm a delivery to this town.",
+        ) +
+        "</p>" +
+        clues
+          .slice(-4)
+          .map(
+            (e) =>
+              "<p>" +
+              t("День ", "Day ") +
+              Number(e.day) +
+              " · " +
+              esc(e[lang]) +
+              "</p>",
+          )
+          .join("");
+  }
+  return (
+    '<details class="prospects"><summary>' +
+    t("Откуда взялась кузница?", "How was the smithy built?") +
+    "</summary><p>" +
+    t(
+      "Для кузницы нужна руда из гор. Камень тратится на дороги.",
+      "A smithy requires mountain ore. Stone is used for roads.",
+    ) +
+    "</p><b>" +
+    t("Руда · ", "Ore · ") +
+    esc(W.siteName(c, lang)) +
+    "</b>" +
+    history +
+    "</details>"
+  );
+}
+function supplies(c) {
+  const rows = W.RES.filter((k) => c.ledger?.[k]?.length)
+    .map(
+      (k) =>
+        "<details><summary>" +
+        resName(k) +
+        " · " +
+        Number(c.resourseCurrent[k]) +
+        "</summary>" +
+        supplyRows(k, c.ledger[k]) +
+        "</details>",
+    )
+    .join("");
+  return rows
+    ? '<details class="prospects"><summary>' +
+        t("Приход и расход ресурсов", "Supply history") +
+        "</summary>" +
+        rows +
+        "</details>"
+    : "";
+}
+export function cityDetail(g, c) {
+  const level = c.resourseLevel,
+    p = W.party(g);
+  const local = !W.distance(c, p),
+    key = W.RES[W.tile(g, c)];
+  const active = (k) =>
+    k === key || level[k] || c.resourseCurrent[k] || (local && p.res[k]);
+  const facility = (k) => {
+    const i = W.RES.indexOf(k),
+      stock = c.resourseCurrent[k],
+      need = c.resourseNeed[k];
+    const hint =
+      stock >= need && !J.townBlock(g, c)
+        ? t("Сейчас запасов хватает", "Enough in stock now")
+        : J.benefit(k);
+    return (
+      '<div class="supply-track">' +
+      labelLine(
+        W.NAMES.facilities[i][lang === "ru" ? 0 : 1],
+        t("ур. ", "Lv. ") + level[k],
+      ) +
+      meter(stock, need) +
+      "<small>" +
+      resName(k) +
+      " · " +
+      stock +
+      " / " +
+      need +
+      '</small><small class="facility-purpose">' +
+      hint +
+      "</small></div>"
+    );
+  };
+  const policy = c.policy || W.cityPolicy(c);
+  const cheap = W.RES.find(k => policy[k] === 0.5), costly = W.RES.find(k => policy[k] === 2);
+  const post = g.militia.filter(m=>m.cityId === c.id).reduce((n,m)=>n+m.level,0);
+  const future = W.RES;
+  return (
+    '<div class="city-title"><h3>' +
+    esc(W.siteName(c, lang)) +
+    "</h3><span>" +
+    c.x +
+    ", " +
+    c.y +
+    "</span></div>" +
+    labelLine(t("Уровень поселения", "Settlement level"), W.townLevel(c)) +
+    labelLine(t("Жители", "Inhabitants"), c.humans) +
+    labelLine(t("Гарнизон + укрепления","Garrison + fortifications"), (W.defence(g,c)-level.gems) + " + " + level.gems + " = " + W.defence(g,c)) +
+    labelLine(t("Ополчение на постах","Militia on duty"), post * 10 + t(" чел. · сила "," people · strength ") + post) +
+    '<div class="city-policy">' + (cheap && costly
+      ? '<span>' + t("Улучшения · скидка 50% · ","Upgrades · half price · ") + resName(cheap) + '</span><span>' + t("Двойная цена · ","Double cost · ") + resName(costly) + '</span>'
+      : t("Улучшения по обычным ценам", "Standard upgrade costs")) + "</div>" +
+    J.network(g, c) +
+    labelLine(
+      t("Прирост при наличии еды", "Growth with food"),
+      "+" + (c.growth + level.wood),
+    ) +
+    labelLine(t("Производство", "Production"), resName(W.RES[W.tile(g, c)])) +
+    (c.capital
+      ? labelLine(t("Статус", "Status"), t("Столица", "Capital"))
+      : "") +
+    (c.hub
+      ? labelLine(t("Режим", "Mode"), t("Ресурсный склад", "Resource hub"))
+      : "") +
+    (g.stage
+      ? labelLine(
+          t("Кровь на алтаре", "Altar blood"),
+          c.altar + " / " + (g.closed + 1) * 100,
+        )
+      : "") +
+    (J.townBlock(g, c) ? '<p class="risk">' + J.townBlock(g, c) + "</p>" : "") +
+    '<div class="facilities current-supplies">' +
+    W.RES.filter(active).map(facility).join("") +
+    "</div>" +
+    smithyHistory(g, c) +
+    supplies(c) +
+    (future.length
+      ? '<details class="prospects"><summary>' +
+        t(
+          "Все шесть ресурсов и их польза",
+          "All six resources and their uses",
+        ) +
+        "</summary>" +
+        future
+          .map(
+            (k) =>
+              '<div class="future"><img alt="" src="assets/terrain-' +
+              W.RES.indexOf(k) +
+              '.webp"><span><b>' +
+              terrainName(W.RES.indexOf(k)) +
+              " · " +
+              resName(k) +
+              " × " +
+              c.resourseNeed[k] +
+              "</b><small>" +
+              J.benefit(k) +
+              "</small></span></div>",
+          )
+          .join("") +
+        "</details>"
+      : "") +
+    btn(
+      "showCity:" + c.id,
+      t("Показать на карте", "Show on map"),
+      "pin",
+      "soft",
+    )
+  );
+}
+export function magicView(g) {
+  const p = W.party(g),
+    phase = g.stage;
+  return (
+    '<main class="content-wrap">' +
+    titleBlock(
+      t("За Пеленой", "Beyond the Veil"),
+      t(
+        "Найдите и закройте пять порталов вторжения.",
+        "Find and seal the five invasion rifts.",
+      ),
+    ) +
+    '<div class="two-cols"><section class="panel rift-panel"><div class="rift-emblem">' +
+    compassRose() +
+    '</div><span class="eyebrow">' +
+    t("Вторжение", "The invasion") +
+    "</span><h2>" +
+    t("Печати мира", "Seals of the world") +
+    '</h2><div class="rift-tracker">' +
+    Array.from(
+      { length: 5 },
+      (_, i) =>
+        '<i class="' +
+        (i < g.closed ? "sealed" : "") +
+        '">' +
+        icon(i < g.closed ? "check" : "portal", 24) +
+        "</i>",
+    ).join("") +
+    "</div><p>" +
+    t("Закрыто порталов: ", "Rifts sealed: ") +
+    g.closed +
+    " / 5</p>" +
+    labelLine(
+      t("Текущая задача", "Current objective"),
+      g.finished
+        ? t("Мир спасён", "World saved")
+        : [
+            t("Найти печать", "Find the seal"),
+            t("Наполнить алтарь", "Fill the altar"),
+            t("Закрыть портал", "Close the rift"),
+          ][phase],
+    ) +
+    labelLine(t("Размер мира","World size"),g.size+" × "+g.size) +
+    labelLine(t("Кровь у отряда", "Company blood"), p.blood) +
+    (phase === 1
+      ? labelLine(
+          t("Нужно на одном алтаре", "Needed at one altar"),
+          (g.closed + 1) * 100,
+        )
+      : "") +
+    '</section><section class="panel"><div class="section-title">' +
+    icon("spark") +
+    "<h2>" +
+    t("Магия экспедиции", "Expedition magic") +
+    "</h2></div>" +
+    action(
+      g,
+      "scry",
+      t("Заглянуть за Пелену", "Read the Veil"),
+      "spark",
+      t(
+        "Узнать силу стаи, которую привлечёт основание поселения здесь сегодня.",
+        "Predict the pack strength if you found a town here today.",
+      ),
+      hr(2),
+    ) +
+    scryResult(g) +
+    (!g.finished && phase === 0
+      ? action(
+          g,
+          "seal",
+          t("Найти печать", "Seek the seal"),
+          "compass",
+          t(
+            "Узнать направление. При открытии в мире появится страж. После этого победы дадут кровь для закрытия портала.",
+            "Locate a seal. Opening it summons a guardian. Victories then yield blood to seal the rift.",
+          ),
+          hr(4),
+        )
+      : "") +
+    (phase === 1
+      ? action(
+          g,
+          "offer",
+          t("Кровь на алтарь", "Offer blood"),
+          "heart",
+          t(
+            "Подношение безопасно. Наполните один алтарь в любом поселении для закрытия портала.",
+            "Offer safely at one town altar to unlock rift closure.",
+          ),
+          hr(4),
+        )
+      : "") +
+    (phase === 2
+      ? action(
+          g,
+          "rift",
+          t("Найти портал вторжения", "Seek the invasion rift"),
+          "portal",
+          t(
+            "Вдали указывает путь и призывает врага. На месте закрывает портал.",
+            "Senses its direction and summons an enemy. Cast on the rift to seal it.",
+          ),
+          hr(4),
+        )
+      : "") +
+    action(
+      g,
+      "exit",
+      W.siteAt(g)?.type === "exit"
+        ? t("Пройти через Врата", "Cross the waygate")
+        : t("Искать врата исхода", "Seek the waygate"),
+      "portal",
+      t(
+        "К Вратам достаточно привести один отряд. Перейдут все с любого расстояния, появятся в разных местах.",
+        "Only one company needs to reach the gate. All cross from any distance and arrive separately.",
+      ),
+      hr(4),
+    ) +
+    "</section></div></main>"
+  );
+}
+export function guide(page = "basics") {
+  const rows = [
+    ["basics", t("Первые шаги", "First steps")],
+    ["terrain", t("Местность", "Terrain")],
+    ["squad", t("Отряд и бой", "Company & combat")],
+    ["settle", t("Поселения", "Settlements")],
+    ["goal", t("Порталы", "Rifts")],
+  ];
+  const txt = (a, b) => "<p>" + t(a, b) + "</p>";
+  let body = "";
+  if (page === "basics")
+    body =
+      txt(
+        "Всадник ведёт всех десятерых. Четверо сражаются, пятый командует. Ещё пятеро в резерве. Все собирают и несут груз. Нажмите соседнюю клетку с ценой хода. Щелчок по соседнему врагу начинает столкновение, по соседнему союзнику — позволяет перейти на клетку или выбрать его отряд. Для прогноза нажмите правой кнопкой.",
+        "One rider moves all ten heroes. Four fight, one leads and five stay in reserve. Everyone gathers and carries supplies. Click an adjacent tile with a move cost. Click an adjacent enemy to engage or an adjacent ally to move there or select their company. Right-click for a forecast.",
+      ) +
+      txt(
+        "Колесо мыши меняет масштаб под курсором. Тяните карту, чтобы осмотреться. Правый щелчок показывает клетку. На сенсорном экране используйте два пальца для масштаба. Кнопка с прицелом возвращает к отряду. На большом экране нажмите на мини-карту, чтобы перенести обзор, не расходуя время.",
+        "Scroll to zoom around the cursor, drag to pan, and right-click to inspect. On touchscreens pinch with two fingers. Use the crosshair to return to your company. On larger screens, click the minimap to look around without spending hours.",
+      ) +
+      txt(
+        "Стрелки или WASD двигают отряд. Цифры 1–9 выбирают отряд по порядку в списке. Перетащите отряд, чтобы изменить порядок. Зелёные часы отмечают тех, кто ещё не действовал. Флажок у завершения дня показывает число других отрядов с часами. Каждое действие сохраняется в этом браузере. В меню игры можно вернуться к предыдущему дню или начать заново.",
+        "Arrow keys or WASD move the company. Use 1–9 to select a company by list position. Drag companies to reorder them. Green hours mark idle companies. The flag counts other companies with time left. Each action is saved in this browser. The game menu lets you return to the previous day or start over.",
+      );
+  if (page === "terrain")
+    body =
+      '<div class="biomes">' +
+      W.RES.map(
+        (k, i) =>
+          '<div><img src="assets/terrain-' +
+          i +
+          '.webp" alt=""><b>' +
+          terrainName(i) +
+          "</b><small>" +
+          resName(k) +
+          " · " +
+          hr([1, 2, 3, 4, 5, 5][i]) +
+          "</small></div>",
+      ).join("") +
+      "</div>" +
+      txt(
+        "Поселения вдвое снижают стоимость своих клеток, минимум до часа. Для движения вдоль реки постройте поселение-мост на речной клетке.",
+        "Settlement tiles cost half as much, with a one-hour minimum. To move along a river, build a settlement on the starting river tile as a bridge.",
+      );
+  if (page === "squad")
+    body =
+      txt(
+        "В строю от одного до пяти героев. Первые четыре бойца атакуют, а пятый командует, перевязывает раны и меняется местами с союзником. Урон сначала расходует бонусы доспехов, лидерства и талантов. Перевязка даёт временные HP. Когда они остаются единственным запасом, дальнейшие потери становятся красными ранениями. Отдых сначала погашает их, затем возвращает основные и бонусные HP. Рядом с целью видны шанс попадания и ожидаемый урон.",
+        "One to five heroes can fight. The first four attack. The fifth commands, bandages wounds and swaps places with an ally. Damage uses armour, leadership and talent bonuses first. Bandages grant temporary HP. Once real HP run out, further losses become red wounds. Rest clears wounds before restoring base and bonus HP. Hit chance and expected damage appear by the target.",
+      ) +
+      txt(
+        "Знак ▲ показывает преимущество оружия. Меч сильнее лука, лук сильнее посоха, посох сильнее меча. Подходящий доспех увеличивает итоговый урон на 50%. Для меча нужны латы, для лука — кожа, для посоха — роба. Сравните сочетания на манекене в разделе героев. Очки навыков зависят от успеха и неудачи. Уровень добавляет единицу инициативы. Таланты выдаются на уровнях 1, 5, 10, 15 и далее через пять. Флаг показывает сумму уровней всех героев, мечи — силу монстров. Цвет учитывает текущий строй.",
+        "▲ marks a weapon advantage. Swords beat bows, bows beat staves and staves beat swords. Matching armour adds 50% to final damage. Use plate with a sword, leather with a bow and a robe with a staff. Try combinations on the training dummy in Heroes. Skills learn from success and failure. Each level adds one initiative. Talents arrive at level 1 and multiples of five. Flags show total hero levels, swords show monster strength. Colours reflect this line.",
+      ) +
+      txt(
+        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Каждый отдаёт одно очко плодовитости. Для смены снаряжения войдите в любое поселение. Кузницы вне осады получают по 24 очка в день. Стоимость предмета равна его уровню × 100, делённому на уровень кузницы. Врата переносят хранилище и надетые вещи.",
+        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Each spends one fertility point. Change equipment in any town. Each unbesieged smithy earns 24 points daily. Items cost their level × 100 divided by the smithy level. Equipped and stored items cross the gate.",
+      ) + randomTalents();
+  if (page === "settle")
+    body =
+      txt(
+        "Равнины производят еду. Без неё рост останавливается. Древесина увеличивает прирост населения, камень развивает дороги, травы ускоряют лечение, руда открывает кузницу, а самоцветы укрепляют оборону.",
+        "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
+      ) +
+      txt(
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Без героев в городе и рядом кузница выставляет ополчение навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in or next to town, militia deploy against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege.",
+      );
+  if (page === "goal")
+    body =
+      txt(
+        "Ищите печать в разделе «Пелена». Заклинание укажет направление по двум осям и примерную дальность. Повторите его на самой печати, чтобы открыть портал.",
+        "Seek a seal in The Veil. The spell gives a direction along each axis and a rough distance. Cast it again on the seal to open a rift.",
+      ) +
+      txt(
+        "Побеждайте монстров и приносите кровь на алтарь одного поселения. Для первой печати нужно 100 единиц, затем на 100 больше за каждую закрытую. Найдите портал и закройте его на месте. Пятый закрытый портал останавливает вторжение.",
+        "Defeat monsters and carry their blood to one settlement altar. The first seal needs 100 blood, then 100 more for each sealed rift. Find the rift and close it on its tile. Sealing the fifth ends the invasion.",
+      );
+  return (
+    '<div class="tabs">' +
+    rows
+      .map(([id, title]) =>
+        btn("guide:" + id, title, "", "tab " + (id === page ? "selected" : "")),
+      )
+      .join("") +
+    '</div><div class="guide-body">' +
+    body +
+    "</div>"
+  );
+}

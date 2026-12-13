@@ -1,0 +1,740 @@
+import {
+  ATTACK_SKILLS as ATTACK,
+  DEFENCE_SKILLS as DEFENSE,
+  SKILLS as TRAINABLE,
+  levelTalent,
+  gainExperience,
+  heroName,
+  leadershipBonus,
+  maxHealth,
+  availableHp,
+  baseHp,
+  woundDebt,
+  syncHealth,
+  skillUp,
+  talentBonus,
+} from "./hero.mjs";
+
+const PLAYER = 1;
+const ENEMY = 666;
+const FIELD_SLOTS = [1, 2, 3, 4];
+const ALL_SLOTS = [...FIELD_SLOTS, 5];
+const ATTRIBUTE = ["", "str", "dex", "mag"];
+import * as Gear from "./gear.mjs";
+
+export const combatTiming = Object.freeze({
+  enemy: 3000,
+  fastEnemy: 100,
+  auto: 2000,
+});
+
+const monsterNames = [
+  ["Ночной волк", "Night wolf"],
+  ["Древень", "Elder treant"],
+  ["Горный дракон", "Mountain drake"],
+  ["Пепельный ворон", "Ash raven"],
+  ["Болотный тролль", "Mire troll"],
+  ["Лесной гоблин", "Woodland goblin"],
+  ["Рогатая пантера", "Horned panther"],
+  ["Призрачный олень", "Spectral stag"],
+];
+
+const ruleText = {
+  fiveFighters: [
+    "Поставьте в строй от одного до пяти героев.",
+    "Assign one to five fighters to the formation.",
+  ],
+  woundedLeader: [
+    "Поместите тяжелораненого бойца на пятую позицию.",
+    "Move a severely wounded fighter to the fifth position.",
+  ],
+  noFighters: [
+    "Все бойцы тяжело ранены. Отряду нужен отдых или замена.",
+    "All fighters are severely wounded. Rest or assign replacements.",
+  ],
+  formationSlots: [
+    "Каждому бойцу нужна отдельная позиция от 1 до 5.",
+    "Place each fighter in a different position from 1 to 5.",
+  ],
+  finished: ["Бой завершён.", "The battle is over."],
+  monsterTurn: ["Сейчас ход противника.", "It is the enemy’s turn."],
+  leaderAttack: [
+    "С пятой позиции бойцы командуют и перевязывают раны.",
+    "Fighters in the fifth position command and bandage wounds.",
+  ],
+  notLeader: [
+    "Действие доступно только на пятой позиции.",
+    "This action requires the fifth position.",
+  ],
+  fullHealth: [
+    "Здоровье уже полностью восстановлено.",
+    "Health is already full.",
+  ],
+  invalidTarget: ["Выберите доступную цель.", "Choose an available target."],
+  invalidAction: [
+    "Выберите действие для этого бойца.",
+    "Choose an action for this fighter.",
+  ],
+  unfinished: ["Бой ещё продолжается.", "The battle is still in progress."],
+  alreadyApplied: [
+    "Итоги этого боя уже учтены.",
+    "This battle has already been settled.",
+  ],
+};
+
+export function combatRuleText(code, lang = "ru") {
+  return ruleText[code]?.[lang === "en" ? 1 : 0] ?? code;
+}
+
+function roll(rng, from, to) {
+  return from + Math.min(to - from, Math.floor(rng() * (to - from + 1)));
+}
+
+function sample(list, rng) {
+  return list[roll(rng, 0, list.length - 1)];
+}
+
+function side(units, unit) {
+  return units.filter(
+    (member) =>
+      member.groupId === unit.groupId && member.partyId === unit.partyId,
+  );
+}
+
+function fightersOf(heroes, partyId) {
+  const selected =
+    partyId ?? heroes.find((hero) => hero.groupId === PLAYER)?.partyId;
+  return heroes.filter(
+    (hero) => hero.groupId === PLAYER && hero.partyId === selected,
+  );
+}
+
+function severelyWounded(unit) {
+  return unit.health.damage >= unit.health.mainStat * 100;
+}
+
+export function assignFormation(heroes, partyId) {
+  const fighters = fightersOf(heroes, partyId);
+  const occupied = new Set();
+  const unassigned = [];
+  for (const fighter of fighters) {
+    if (
+      ALL_SLOTS.includes(fighter.partyPosition) &&
+      !occupied.has(fighter.partyPosition)
+    ) {
+      occupied.add(fighter.partyPosition);
+    } else {
+      unassigned.push(fighter);
+    }
+  }
+  const available = ALL_SLOTS.filter((slot) => !occupied.has(slot));
+  unassigned.forEach((fighter, index) => {
+    fighter.partyPosition = available[index] ?? 0;
+  });
+  return fighters;
+}
+
+export function validateFormation(heroes, partyId) {
+  const fighters = fightersOf(heroes, partyId);
+  if (!fighters.length || fighters.length > 5)
+    return { ok: false, error: "fiveFighters" };
+  const ranks = new Set(fighters.map((unit) => unit.partyPosition));
+  if (
+    ranks.size !== fighters.length ||
+    !fighters.every((h) => ALL_SLOTS.includes(h.partyPosition))
+  )
+    return { ok: false, error: "formationSlots" };
+  if (fighters.every(severelyWounded))
+    return { ok: false, error: "noFighters" };
+  const leader = fighters.find((unit) => unit.partyPosition === 5);
+  if (
+    fighters.length === 5 &&
+    fighters.some(severelyWounded) &&
+    !severelyWounded(leader) &&
+    fighters.some((h) => h !== leader && !severelyWounded(h))
+  )
+    return { ok: false, error: "woundedLeader" };
+  return { ok: true };
+}
+
+export function swapFormation(heroes, firstSlot, secondSlot, partyId) {
+  if (
+    !ALL_SLOTS.includes(firstSlot) ||
+    !ALL_SLOTS.includes(secondSlot) ||
+    firstSlot === secondSlot
+  ) {
+    return { ok: false, error: "formationSlots" };
+  }
+  const fighters = fightersOf(heroes, partyId);
+  const first = fighters.find((unit) => unit.partyPosition === firstSlot);
+  const second = fighters.find((unit) => unit.partyPosition === secondSlot);
+  if (!first && !second) return { ok: false, error: "formationSlots" };
+  if (first) first.partyPosition = secondSlot;
+  if (second) second.partyPosition = firstSlot;
+  return { ok: true };
+}
+
+function skill(value, rng) {
+  return {
+    mainStat: value,
+    currentExp: 0,
+    expingPlus: roll(rng, 1, 10),
+    expingMinus: roll(rng, 1, 10),
+    damage: 0,
+  };
+}
+
+export function monsterLevels(strength) {
+  return {
+    globalLevel: Math.floor(strength / 10),
+    smallLevel: (strength % 10) + 1,
+  };
+}
+
+export function createMonsterPack(
+  strength,
+  enemyPartyId = -1,
+  rng = Math.random,
+) {
+  const { globalLevel, smallLevel } = monsterLevels(strength);
+  const available = monsterNames.map((_, index) => index);
+  return ALL_SLOTS.map((partyPosition) => {
+    const portrait = available.splice(roll(rng, 0, available.length - 1), 1)[0];
+    const [nameRu, nameEn] = monsterNames[portrait];
+    const monster = {
+      id: -partyPosition,
+      partyId: enemyPartyId,
+      groupId: ENEMY,
+      partyPosition,
+      portrait,
+      nameRu,
+      nameEn,
+      name: nameRu,
+      surname: "",
+      sex: roll(rng, 1, 2),
+      level: globalLevel,
+      fertility: 0,
+      currentExp: 0,
+      str: roll(rng, 1, 6),
+      dex: roll(rng, 1, 6),
+      mag: roll(rng, 1, 6),
+      chr: roll(rng, 1, 6) + roll(rng, 1, 6) + roll(rng, 1, 6),
+      talentList: Array(21).fill(null),
+      weapon: { level: globalLevel, equipmentClass: 1 },
+      armour: { level: Math.floor(globalLevel / 2), equipmentClass: 0 },
+      maxHp: 1,
+      currentHp: 1,
+    };
+    for (const key of [...ATTACK.slice(1), ...DEFENSE.slice(1)])
+      monster[key] = skill(roll(rng, 1, 5), rng);
+    monster.health = skill(roll(rng, 1, 6) + globalLevel, rng);
+    monster.leadership = skill(
+      globalLevel + roll(rng, 0, 5) + roll(rng, 0, smallLevel),
+      rng,
+    );
+    for (let step = 0; step < strength; step++) {
+      const key = sample(["str", "dex", "mag", "health"], rng);
+      if (key === "health") monster.health.mainStat++;
+      else monster[key]++;
+    }
+    for (let level = 1; level <= globalLevel; level++)
+      levelTalent(monster, level, rng);
+    const specialty = (type) =>
+      monster[ATTRIBUTE[type]] + monster[ATTACK[type]].mainStat;
+    for (const type of [2, 3]) {
+      if (specialty(type) > specialty(monster.weapon.equipmentClass))
+        monster.weapon.equipmentClass = type;
+    }
+    if (monster.armour.level > 0)
+      monster.armour.equipmentClass = roll(rng, 1, 3);
+    return monster;
+  });
+}
+
+export function initiative(unit) {
+  const weapon = unit.weapon.equipmentClass;
+  return unit.level + unit[ATTACK[weapon]].mainStat + unit[ATTRIBUTE[weapon]]*2 +
+    Gear.stats(unit.weapon,"weapon",unit).initiative + Gear.stats(unit.armour,"armour",unit).initiative;
+}
+
+function rollOrder(battle, rng) {
+  battle.initiative = {};
+  const living = battle.units.filter((unit) => unit.currentHp > 0);
+  for (const unit of living)
+    battle.initiative[unit.id] = initiative(unit) + roll(rng, 0, 10);
+  battle.order = living
+    .sort((a, b) => battle.initiative[b.id] - battle.initiative[a.id])
+    .map((unit) => unit.id);
+  battle.cursor = 0;
+}
+
+function addEvent(battle, code, actor, target, value) {
+  battle.sequence++;
+  battle.log.push({
+    sequence: battle.sequence,
+    round: battle.round,
+    code,
+    actor: actor?.id,
+    target: target?.id,
+    value,
+  });
+  if (battle.log.length > 100) battle.log.shift();
+}
+
+export function createBattle(
+  heroes,
+  monsterLevel,
+  { enemyPartyId = -1, partyId, rng = Math.random } = {},
+) {
+  const fighters = structuredClone(fightersOf(heroes, partyId));
+  assignFormation(fighters, partyId);
+  const validation = validateFormation(fighters, partyId);
+  if (!validation.ok)
+    return {
+      status: "invalid",
+      error: validation.error,
+      units: fighters,
+      log: [],
+    };
+  const strength = Math.max(0, Math.trunc(monsterLevel));
+  const monsters = createMonsterPack(strength, enemyPartyId, rng);
+  const restoreFormation = fighters.every((unit) => !severelyWounded(unit));
+  const battle = {
+    units: [...fighters, ...monsters],
+    round: 1,
+    completedRounds: 0,
+    order: [],
+    cursor: 0,
+    monsterLevel: strength,
+    enemyPartyId,
+    partyId: fighters[0].partyId,
+    status: "active",
+    log: [],
+    sequence: 0,
+    formation: restoreFormation
+      ? fighters.map((unit) => [unit.id, unit.partyPosition])
+      : [],
+  };
+  // The rear cannot be targeted and cannot attack. A lone commander must take the field.
+  const leader = fighters.find(
+    (h) => h.partyPosition === 5 && !severelyWounded(h),
+  );
+  if (
+    leader &&
+    !fighters.some((h) => h.partyPosition < 5 && !severelyWounded(h))
+  ) {
+    const first = fighters.find((h) => h.partyPosition === 1);
+    if (first) exchange(leader, first);
+    else leader.partyPosition = 1;
+  }
+  // Seed both sides' availability before calculating leadership and adjacent equipment bonuses.
+  for (const unit of battle.units)
+    unit.currentHp = unit.maxHp = severelyWounded(unit) ? 0 : 1;
+  for (const unit of battle.units)
+    unit.maxHp = maxHealth(unit, side(battle.units, unit));
+  for (const unit of battle.units) {
+    unit.battleBase = baseHp(unit);
+    unit.currentHp = availableHp(unit, unit.maxHp);
+    unit.bonusLeft = Math.max(
+      0,
+      unit.currentHp - Math.max(0, unit.battleBase - unit.health.damage),
+    );
+  }
+  rollOrder(battle, rng);
+  addEvent(battle, "start");
+  return battle;
+}
+
+function getUnit(battle, unitOrId) {
+  return typeof unitOrId === "object" && unitOrId !== null
+    ? unitOrId
+    : battle.units.find((unit) => unit.id === unitOrId);
+}
+
+export function currentUnit(battle) {
+  return battle?.status === "active"
+    ? getUnit(battle, battle.order[battle.cursor])
+    : null;
+}
+
+function damageBonus(unit, allies) {
+  const type = unit.weapon.equipmentClass;
+  const slot = unit.partyPosition;
+  const idealPosition = slot === type || slot === type + 1;
+  return (
+    10 * (unit[ATTACK[type]].mainStat + unit[ATTRIBUTE[type]]) +
+    (idealPosition ? 50 : 0) +
+    leadershipBonus(allies)
+  );
+}
+
+function damageWithSet(unit, base, bonus) {
+  const damage = base + Math.trunc((base * bonus) / 100);
+  return unit.armour.level > 0 && unit.armour.equipmentClass === unit.weapon.equipmentClass
+    ? Math.floor(damage * 1.5) : damage;
+}
+
+export function baseDamage(unit, allies) {
+  const base = Gear.stats(unit.weapon,"weapon",unit).base;
+  return damageWithSet(unit, base, damageBonus(unit, allies)) + Gear.extraDamage(unit);
+}
+
+export function forecast(battle, attackerOrId, targetOrId) {
+  const attacker = getUnit(battle, attackerOrId);
+  const target = getUnit(battle, targetOrId);
+  if (!attacker || !target) return { chance: 0, damage: 0, expected: 0 };
+  const allies = side(battle.units, attacker);
+  const defenders = side(battle.units, target);
+  const weapon = attacker.weapon.equipmentClass;
+  const counter = target.weapon.equipmentClass === (weapon % 3) + 1;
+  const base = Gear.stats(attacker.weapon,"weapon",attacker).base;
+  const bonus =
+    damageBonus(attacker, allies) +
+    (counter ? 50 : 0) +
+    talentBonus(attacker, 1, allies, target);
+  const damage = Math.max(1,damageWithSet(attacker,base,bonus) +
+    Gear.extraDamage(attacker,target) - Gear.value(target.armour,"absorb",target));
+  const attack =
+    attacker[ATTRIBUTE[weapon]] + attacker[ATTACK[weapon]].mainStat;
+  const defense = target[ATTRIBUTE[weapon]] + target[DEFENSE[weapon]].mainStat;
+  let chance =
+    50 +
+    5 * (attack - defense) +
+    (counter ? 25 : 0) +
+    talentBonus(attacker, 2, allies, target) -
+    talentBonus(target, 3, defenders, attacker) +
+    Gear.value(attacker.weapon,"accuracy",attacker) -
+    Gear.value(target.weapon,"guard",target,weapon) -
+    Gear.value(target.armour,"guard",target,weapon);
+  if (chance > 90) chance = Math.min(99, 90 + Math.trunc((chance - 90) / 5));
+  if (chance < 10) chance = Math.max(1, 10 - Math.trunc((10 - chance) / 5));
+  return { chance, damage, counter, expected: Math.round((chance * damage) / 100) };
+}
+
+export function allowedTargets(battle, action) {
+  const actor = currentUnit(battle);
+  if (!actor) return [];
+  if (action === "attack" && actor.partyPosition !== 5) {
+    return battle.units.filter(
+      (unit) =>
+        unit.groupId !== actor.groupId &&
+        unit.partyPosition < 5 &&
+        unit.currentHp > 0,
+    );
+  }
+  if (action === "swap" && actor.partyPosition === 5) {
+    return side(battle.units, actor).filter(
+      (unit) => unit.id !== actor.id && unit.currentHp > 0,
+    );
+  }
+  if (
+    action === "bandage" &&
+    actor.partyPosition === 5 &&
+    actor.currentHp < actor.maxHp
+  )
+    return [actor];
+  return [];
+}
+
+function exchange(first, second) {
+  [first.partyPosition, second.partyPosition] = [
+    second.partyPosition,
+    first.partyPosition,
+  ];
+}
+
+// Only HP actually spent count. The killing blow cannot create overkill debt.
+export function takeDamage(target, damage) {
+  const applied = Math.min(target.currentHp, Math.max(0, damage));
+  const absorbed = Math.min(applied, target.bonusLeft);
+  target.bonusLeft -= absorbed;
+  target.currentHp -= applied;
+  target.health.bonusDamage = (target.health.bonusDamage || 0) + absorbed;
+  target.health.damage += applied - absorbed;
+  const debt = woundDebt(target);
+  if (debt)
+    target.health.peakDebt = Math.max(target.health.peakDebt || 0, debt);
+}
+function strike(battle, actor, target, rng) {
+  const { chance, damage } = forecast(battle, actor, target);
+  const hit = roll(rng, 1, 100) <= chance;
+  const type = actor.weapon.equipmentClass;
+  skillUp(actor[ATTACK[type]], hit);
+  skillUp(target[DEFENSE[type]], !hit);
+  skillUp(target.health, !hit);
+  addEvent(
+    battle,
+    hit ? "hit" : "miss",
+    actor,
+    target,
+    hit ? damage : undefined,
+  );
+  if (!hit) return;
+  takeDamage(target, damage);
+  if (target.currentHp > 0) return;
+  addEvent(battle, "down", target);
+  if (actor.groupId === PLAYER) actor.currentExp += battle.monsterLevel;
+  const leader = side(battle.units, target).find(
+    (unit) => unit.partyPosition === 5 && unit.currentHp > 0,
+  );
+  if (leader) {
+    skillUp(leader.leadership, false);
+    exchange(leader, target);
+    addEvent(battle, "reinforce", leader, target, leader.partyPosition);
+  }
+}
+
+function advance(battle, rng) {
+  do {
+    battle.cursor++;
+  } while (
+    battle.cursor < battle.order.length &&
+    getUnit(battle, battle.order[battle.cursor]).currentHp <= 0
+  );
+  if (battle.cursor === battle.order.length) battle.completedRounds++;
+  const living = battle.units.filter((unit) => unit.currentHp > 0);
+  if (!living.some((unit) => unit.groupId === ENEMY)) {
+    battle.status = "victory";
+    const winners = living.filter((unit) => unit.groupId === PLAYER);
+    if (winners.length === 5)
+      skillUp(
+        winners.find((unit) => unit.partyPosition === 5).leadership,
+        true,
+      );
+  } else if (!living.some((unit) => unit.groupId === PLAYER)) {
+    battle.status = "defeat";
+  }
+  if (battle.status !== "active") {
+    addEvent(battle, battle.status);
+  } else if (battle.cursor === battle.order.length) {
+    battle.round++;
+    rollOrder(battle, rng);
+  }
+}
+
+function automaticMove(battle, actor, rng) {
+  if (actor.partyPosition !== 5) {
+    const targets = allowedTargets(battle, "attack");
+    if (targets.length)
+      return { action: "attack", targetId: sample(targets, rng).id };
+    return { action: "wait" };
+  }
+  if (actor.groupId === ENEMY || actor.currentHp === actor.maxHp) {
+    const injured = allowedTargets(battle, "swap").filter(
+      (unit) => unit.currentHp < unit.maxHp && unit.currentHp < actor.currentHp,
+    );
+    injured.sort((first, second) => first.currentHp - second.currentHp);
+    if (injured.length) return { action: "swap", targetId: injured[0].id };
+  }
+  return { action: actor.currentHp < actor.maxHp ? "bandage" : "wait" };
+}
+
+export function takeAction(battle, action, targetId = null, rng = Math.random) {
+  const actor = currentUnit(battle);
+  if (!actor) return { ok: false, error: "finished" };
+  if (action === "auto") {
+    ({ action, targetId } = automaticMove(battle, actor, rng));
+  } else if (actor.groupId === ENEMY) {
+    return { ok: false, error: "monsterTurn" };
+  }
+  if (action === "attack" || action === "swap") {
+    if (action === "attack" && actor.partyPosition === 5)
+      return { ok: false, error: "leaderAttack" };
+    if (action === "swap" && actor.partyPosition !== 5)
+      return { ok: false, error: "notLeader" };
+    const target = allowedTargets(battle, action).find(
+      (unit) => unit.id === targetId,
+    );
+    if (!target) return { ok: false, error: "invalidTarget" };
+    if (action === "attack") strike(battle, actor, target, rng);
+    else {
+      skillUp(actor.leadership, true);
+      exchange(actor, target);
+      addEvent(battle, "swap", actor, target);
+    }
+  } else if (action === "bandage") {
+    if (actor.partyPosition !== 5) return { ok: false, error: "notLeader" };
+    if (actor.currentHp >= actor.maxHp)
+      return { ok: false, error: "fullHealth" };
+    const restored = Math.min(
+      actor.maxHp - actor.currentHp,
+      Math.trunc(actor.maxHp / 5),
+    );
+    actor.currentHp += restored;
+    actor.temporaryHp = (actor.temporaryHp || 0) + restored;
+    skillUp(actor.health, true);
+    addEvent(battle, "bandage", actor, null, restored);
+  } else if (action === "wait") {
+    addEvent(battle, "wait", actor);
+  } else {
+    return { ok: false, error: "invalidAction" };
+  }
+  advance(battle, rng);
+  return { ok: true, status: battle.status };
+}
+
+export function applyBattleResult(
+  battle,
+  originalHeroes,
+  { portalStage = 0, rng = Math.random } = {},
+) {
+  if (battle.settled) return { ok: false, error: "alreadyApplied" };
+  if (battle.status !== "victory" && battle.status !== "defeat")
+    return { ok: false, error: "unfinished" };
+  const won = battle.status === "victory";
+  const enemiesAlive = battle.units.filter(
+    (unit) => unit.groupId === ENEMY && unit.currentHp > 0,
+  ).length;
+  const hours = Math.max(1, battle.completedRounds);
+  const result = {
+    ok: true,
+    status: battle.status,
+    hours,
+    fatigue: hours * 2,
+    gold: won ? (Math.floor((battle.monsterLevel + 1) / 10) + 1) * 5 : 0,
+    blood: won && portalStage === 1 ? battle.monsterLevel : 0,
+    experience: won ? Math.max(2, battle.monsterLevel * 5) : 0,
+    enemyRemaining: won
+      ? null
+      : Math.floor((battle.monsterLevel * enemiesAlive) / 5),
+    levelUps: [],
+    skillUps: [],
+  };
+  const startRanks = new Map(battle.formation);
+  for (const fighter of battle.units.filter(
+    (unit) => unit.groupId === PLAYER,
+  )) {
+    const hero = originalHeroes.find(
+      (unit) => unit.id === fighter.id && unit.partyId === fighter.partyId,
+    );
+    if (!hero) continue;
+    for (const key of TRAINABLE) {
+      if (fighter[key].mainStat > hero[key].mainStat)
+        result.skillUps.push({
+          id: hero.id,
+          key,
+          from: hero[key].mainStat,
+          to: fighter[key].mainStat,
+        });
+      hero[key] = { ...fighter[key] };
+    }
+    hero.currentExp = fighter.currentExp;
+    // Preserve zero and negative real HP even when vitality grew during this battle.
+    if (fighter.health.damage >= fighter.battleBase)
+      hero.health.damage = baseHp(hero) + woundDebt(fighter);
+    hero.partyPosition = startRanks.get(hero.id) ?? fighter.partyPosition;
+    const previous = hero.level;
+    if (won)
+      gainExperience(hero, fighter.currentHp > 0 ? result.experience : 0, rng);
+    if (hero.level > previous)
+      result.levelUps.push({ id: hero.id, from: previous, to: hero.level });
+  }
+  syncHealth(originalHeroes.filter((h) => h.partyId === battle.partyId));
+  battle.settled = true;
+  return result;
+}
+
+export function formatBattleEvent(battle, event, lang = "ru") {
+  const a = getUnit(battle, event.actor);
+  const b = getUnit(battle, event.target);
+  const actor = a ? heroName(a, lang) : "";
+  const target = b ? heroName(b, lang) : "";
+  const n = event.value;
+  const messages = {
+    start: ["Бой начался.", "Battle started."],
+    hit: [
+      `${actor} наносит ${n} урона. Цель — ${target}.`,
+      `${actor} hits ${target} for ${n} damage.`,
+    ],
+    miss: [
+      `${actor} промахивается. Цель — ${target}.`,
+      `${actor} misses ${target}.`,
+    ],
+    down: [`${actor} теряет боеспособность.`, `${actor} falls.`],
+    reinforce: [
+      `${actor} занимает позицию ${n}.`,
+      `${actor} steps into position ${n}.`,
+    ],
+    swap: [
+      `${actor} и ${target} меняются местами.`,
+      `${actor} swaps positions with ${target}.`,
+    ],
+    bandage: [
+      `${actor} перевязывает раны и восстанавливает ${n} здоровья.`,
+      `${actor} applies a bandage and recovers ${n} health.`,
+    ],
+    wait: [`${actor} пропускает ход.`, `${actor} waits.`],
+    victory: ["Ваш отряд одержал победу.", "Your party won."],
+    defeat: ["Ваш отряд потерпел поражение.", "Your party was defeated."],
+  };
+  return messages[event.code]?.[lang === "en" ? 1 : 0] ?? "";
+}
+
+export function dummyReport(
+  hero,
+  allies,
+  {
+    weapon = 1,
+    armor = 0,
+    position = 1,
+    armorLevel = 1,
+    secondsPerAttack = 1,
+  } = {},
+) {
+  const dummy = {
+    id: -100,
+    nameRu: "Тренировочное чучело",
+    nameEn: "Training dummy",
+    partyId: -1,
+    groupId: 600,
+    str: 10,
+    dex: 10,
+    mag: 10,
+    chr: 10,
+    level: 0,
+    partyPosition: position,
+    currentHp: 1000,
+    maxHp: 1000,
+    talentList: [],
+    weapon: { level: 0, equipmentClass: weapon },
+    armour: { level: armor ? armorLevel : 0, equipmentClass: armor },
+  };
+  for (const key of TRAINABLE)
+    dummy[key] = { mainStat: key === "health" ? 10 : 5, damage: 0 };
+  // The C# training target has no leader of its own. The attacking hero keeps the bonuses of their selected formation.
+  const units = allies.some((ally) => ally.id === hero.id)
+    ? [...allies, dummy]
+    : [...allies, hero, dummy];
+  function measure(targetPosition, targetWeapon, targetArmor) {
+    const target = {
+      ...dummy,
+      partyPosition: targetPosition,
+      weapon: { level: 0, equipmentClass: targetWeapon },
+      armour: {
+        level: targetArmor ? armorLevel : 0,
+        equipmentClass: targetArmor,
+      },
+    };
+    target.maxHp = maxHealth(target, [target]);
+    target.currentHp = target.maxHp;
+    const result = forecast({ units }, hero, target);
+    const expected = (result.chance * result.damage) / 100;
+    return {
+      ...result,
+      position: targetPosition,
+      weapon: targetWeapon,
+      armor: targetArmor,
+      maxHp: target.maxHp,
+      dps: Math.round(expected / Math.max(0.01, secondsPerAttack)),
+      turns: Math.ceil(
+        Math.ceil(target.maxHp / result.damage) / (result.chance / 100),
+      ),
+    };
+  }
+  return {
+    selected: measure(position, weapon, armor),
+    positions: FIELD_SLOTS.map((slot) => measure(slot, weapon, armor)),
+    weapons: [1, 2, 3].map((type) => measure(position, type, armor)),
+    armor: [0, 1, 2, 3].map((type) => measure(position, weapon, type)),
+  };
+}

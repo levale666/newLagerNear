@@ -1,0 +1,2008 @@
+import * as D from "./display.mjs";
+import {battleMarks} from "./battle-marks.mjs";
+import * as T from "./tactics.mjs";
+import * as J from "./journey.mjs";
+import { openForge, forgeDialog, handleForge } from "./forge.mjs";
+import * as W from "./world.mjs";
+import * as H from "./hero.mjs";
+import * as B from "./combat.mjs";
+import {
+  t,
+  lang,
+  setLang,
+  esc,
+  btn,
+  ib,
+  icon,
+  langs,
+  labelLine,
+} from "./ui.mjs";
+import {
+  home,
+  shell,
+  mapView,
+  townView,
+  magicView,
+  guide,
+  cityAt,
+  cityDetail,
+  resName,
+  terrainName,
+  hr,
+} from "./views.mjs";
+import { familyDialog, familySelection, startFamily } from "./family.mjs";
+import {
+  heroesView,
+  chosenHero,
+  splitDialog,
+  rebirthDialog,
+  dummyDialog,
+  prepareDialog,
+  battleView,
+  battleReport,
+  unitDetails,
+} from "./companies.mjs";
+import {
+  mountMap,
+  refreshMap,
+  disposeMap,
+  setInspect,
+  centerOn,
+  atlasAction,
+} from "./atlas.mjs";
+import * as S from "./saves.mjs";
+import {
+  enterView,
+  worldFeedback,
+  playCombat,
+  layout,
+  showHero,
+} from "./motion.mjs";
+
+const screen = document.querySelector("#screen"),
+  dialog = document.querySelector("#overlay"),
+  flash = document.querySelector("#toast");
+setLang(S.readLanguage());
+let g = S.readSlot() || S.readSlot("previous");
+const speedKey = "wayfarers.expedition.speed";
+function savedSpeed() {
+  try {
+    const n = Number(localStorage.getItem(speedKey));
+    return [2, 4].includes(n) ? n : 1;
+  } catch {
+    return 1;
+  }
+}
+let ui = {
+  view: "home",
+  modal: null,
+  guide: "basics",
+  auto: false,
+  speed: savedSpeed(),
+  rates: false,
+  checked: [],
+  heroId: null,
+  cell: null,
+};
+const pauseKey = "wayfarers.expedition.pauseHidden";
+let pauseHidden = false,
+  animating = null,
+  nextTurnAt = 0;
+try {
+  pauseHidden = localStorage.getItem(pauseKey) === "true";
+} catch {}
+let combatTimer = 0,
+  toastTimer = 0,
+  scrollTarget = "";
+function msg(text) {
+  if (!text) return;
+  flash.textContent = text;
+  flash.classList.add("shown");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => flash.classList.remove("shown"), 4400);
+}
+let pendingSave = null;
+let importNote = "";
+function oldReserves() {
+  if (!g || g.battle || !Array.isArray(g.reserveReview)) return [];
+  return g.heroes.filter(h=>h.groupId===0 && g.reserveReview.some(v=>
+    v?.id===h.id && v.level===h.level && v.currentExp===h.currentExp));
+}
+function saveControls() {
+  return '<div class="file-actions">' +
+    (g ? btn("exportSave",t("Сохранить в файл","Save to file"),"book","soft") : "") +
+    btn("importSave",t("Загрузить из файла","Load from file"),"undo","soft") +
+    '<input id="save-file" type="file" accept=".json,application/json" hidden></div>' +
+    (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
+}
+async function readFile(file) {
+  if (!file) return;
+  try {
+    if (file.size > 16*1024*1024) throw Error();
+    const bundle = S.importSave(await file.text());
+    if (!bundle) throw Error();
+    // Render into strings before accepting a file, without touching the live expedition.
+    for (const game of [bundle.current,bundle.previous].filter(Boolean)) {
+      const trial = structuredClone(game);
+      const state = {view:"map",checked:[],speed:1,guide:"basics"};
+      if (trial.battle) battleView(trial,state);
+      else {
+        mapView(trial,state);
+        heroesView(trial,state);
+        townView(trial,state);
+        magicView(trial,state);
+        for (const c of W.cities(trial)) cityDetail(trial,c);
+      }
+    }
+    if (ui.modal !== "settings") return;
+    pendingSave = bundle;
+    modal("confirmImport");
+  } catch {
+    if (ui.modal !== "settings") return;
+    importNote = t("Файл повреждён или его формат не поддерживается. Поход сохранён.", "Invalid or unsupported save. Your expedition is unchanged.");
+    drawDialog();
+  }
+}
+function timeDebt(p) {
+  const debt = -p.move, ready = Math.floor((debt+p.fatigue)/24)+1;
+  return '<div class="chapter-art debt-art"><b>−'+hr(debt)+'</b></div><p>' +
+    t("Отряд закончил работу за счёт будущих дней. Каждое утро даёт 24 часа. Сначала погашается долг, затем усталость.",
+      "Your company borrowed time from future days. Each dawn adds 24 hours, paying off debt first, then fatigue.") +
+    '</p><div class="debt-math">' + labelLine(t("Долг времени","Time owed"), hr(debt)) +
+    labelLine(t("Усталость","Fatigue"),hr(p.fatigue)) +
+    labelLine(t("Свободные часы появятся утром дня","Free hours on day"),g.day+ready) +
+    '</div><p>'+t("Пока отряд отдыхает, управляйте остальными или завершайте день.", "Use your other companies or end the day while this one rests.")+'</p>';
+}
+function persist() {
+  const p = g && W.party(g);
+  if (p && !g.debtSeen && p.move < 0 && !g.battle && !W.captured(g)) {
+    g.debtSeen = true;
+    ui.debt = timeDebt(p);
+    queueMicrotask(() => {
+      if (!ui.debt) return;
+      if (ui.modal === "result") drawDialog();
+      else modal("debt");
+    });
+  }
+  if (g && !S.writeSlot(g))
+    msg(
+      t(
+        "Память браузера недоступна. Прогресс сохранится только до закрытия игры.",
+        "Browser storage is unavailable. Progress lasts until this page is closed.",
+      ),
+    );
+}
+function close() {
+  if (["result","debt"].includes(ui.modal)) ui.debt = null;
+  if (ui.modal === "confirmImport") pendingSave = null;
+  ui.modal = null;
+  if (dialog.open) dialog.close();
+}
+function modal(name) {
+  ui.modal = name;
+  drawDialog();
+  scheduleCombat();
+}
+function stepTutorial(event) {
+  const j = J.progress(g, event);
+  if (j.track && J.completed(g)[j.track - 1]) j.track = 0;
+}
+function navigation(view, top = true) {
+  flash.classList.remove("shown");
+  close();
+  if (
+    g?.battle &&
+    view !== "home" &&
+    g.battle.status !== "active" &&
+    !animating
+  ) {
+    finishBattle();
+    return;
+  }
+  if (g?.battle && view !== "home") view = "battle";
+  ui.view = view;
+  if (view === "heroes")
+    ui.reserveOpen = !!W.crew(g).find(
+      (h) => h.id === ui.heroId && h.groupId !== 1,
+    );
+  if (view === "map" && g && !ui.cell) {
+    ui.cell = { x: W.party(g).x, y: W.party(g).y };
+    centerOn(W.party(g), true);
+  }
+  render();
+  if (top) window.scrollTo({ top: 0, behavior: "instant" });
+}
+// Keep the active canvas and its gesture/animation state alive between turns.
+function updateMap(key) {
+  screen
+    .querySelectorAll(".guided")
+    .forEach((el) => el.classList.remove("guided"));
+  if (ui.view !== "map" || !screen.querySelector("#world-map")) {
+    render();
+    return;
+  }
+  const fragment = document.createElement("template");
+  fragment.innerHTML = shell(g, ui, mapView(g, ui));
+  const side = screen.querySelector(".map-side");
+  const scroll = side.scrollTop;
+  side.replaceChildren(
+    ...fragment.content.querySelector(".map-side").childNodes,
+  );
+  side.scrollTop = ["move", "build", "end"].includes(key) ? 0 : scroll;
+  for (const selector of [".status-set", ".map-hud"]) {
+    screen
+      .querySelector(selector)
+      .replaceWith(fragment.content.querySelector(selector));
+  }
+  placeWindows();
+  refreshMap(key);
+}
+let previousView = "";
+function render() {
+  if (animating) animating.abort();
+  disposeMap();
+  clearTimeout(combatTimer);
+  document.title = t("За Пеленой · Wayfarers", "Beyond the Veil · Wayfarers");
+  if (ui.view === "home") screen.innerHTML = home(g);
+  else {
+    if (!g) {
+      ui.view = "home";
+      render();
+      return;
+    }
+    if (g.battle) ui.view = "battle";
+    else if (ui.view === "battle") ui.view = "map";
+    const renderBody =
+      {
+        map: mapView,
+        heroes: heroesView,
+        town: townView,
+        magic: magicView,
+        battle: battleView,
+      }[ui.view] || mapView;
+    screen.innerHTML = shell(g, ui, renderBody(g, ui));
+    if (ui.view === "map") {
+      setInspect(ui.cell);
+      mountMap(document.querySelector("#world-map"), g, {
+        pick: pickCell,
+        motion: D.motion,
+        labelScale: D.labelScale,
+        path: () => ui.path,
+        roads: () => ui.roads,
+        rich: () => ui.rich,
+      });
+    }
+  }
+  placeWindows();
+  if (previousView !== ui.view) enterView(screen, ui.view);
+  previousView = ui.view;
+  if (ui.modal) drawDialog();
+  scheduleCombat();
+  if (scrollTarget) {
+    document
+      .querySelector(scrollTarget)
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollTarget = "";
+  }
+}
+function setCell(p, center = false) {
+  ui.cell = { x: p.x, y: p.y };
+  setInspect(ui.cell);
+  if (center) centerOn(p);
+}
+function selectParty(id) {
+  const p = g.parties.find((q) => q.id === Number(id));
+  if (!p || g.battle) return;
+  const side = screen.querySelector(".map-side")?.scrollTop || 0;
+  const top = screen.querySelector("#company-choice")?.scrollTop || 0;
+  g.selected = p.id;
+  ui.heroId = null;
+  ui.cityId = null;
+  setCell(p, true);
+  persist();
+  render();
+  if (screen.querySelector(".map-side"))
+    screen.querySelector(".map-side").scrollTop = side;
+  if (screen.querySelector("#company-choice"))
+    screen.querySelector("#company-choice").scrollTop = top;
+}
+function pickCell(c, inspect) {
+  const p = W.party(g);
+  if (!g.seen[W.idx(c.x, c.y, g)]) {
+    setCell(c);
+    updateMap();
+    return;
+  }
+  if (W.enemyAt(g, c) && (ui.pane || ui.full)) {
+    ui.pane = null;
+    ui.full = false;
+  }
+  if (!inspect) {
+    const other = g.parties.find(
+      (q) => q.id !== p.id && W.distance(q, c) === 0,
+    );
+    if (other) {
+      if (W.distance(p, c) === 1) {
+        ui.cross = { x: c.x, y: c.y };
+        modal("cross");
+        return;
+      }
+      selectParty(other.id);
+      return;
+    }
+    if (W.distance(p, c) === 1) {
+      walk(c);
+      return;
+    }
+  }
+  setCell(c);
+  updateMap();
+  if (W.siteAt(g,c)?.type==="city") {
+    const side=screen.querySelector(".map-side");
+    const card=side?.querySelector(".tile-card");
+    if (card) side.scrollTop += card.getBoundingClientRect().top-side.getBoundingClientRect().top-12;
+  }
+}
+function walk(c) {
+  flash.classList.remove("shown");
+  const r = W.move(g, c.x, c.y);
+  if (r.ok) {
+    setCell(W.party(g));
+    stepTutorial("move");
+    persist();
+  } else setCell(c);
+  if (r[lang]) msg(r[lang]);
+  updateMap(r.ok ? "move" : null);
+}
+function showResult(r) {
+  if (!r) return false;
+  if (r[lang]) msg(r[lang]);
+  else if (!r.ok && r.reason) msg(H.label(r.reason, lang));
+  else if (!r.ok && r.error) msg(B.combatRuleText(r.error, lang));
+  return r.ok;
+}
+function act(key, confirmed = false) {
+  if (!g) return;
+  const err = W.can(g, key);
+  if (err) {
+    msg(W.refusal(err)[lang]);
+    if (err === "lockDay") {
+      const p = W.blockedParty(g);
+      selectParty(p.id);
+      navigation("map");
+    }
+    return;
+  }
+  if (key === "family" || key === "forge") {
+    if (key === "family") startFamily(g, ui);
+    if (key === "forge") openForge(g,ui);
+    modal(key);
+    return;
+  }
+  if (key === "exit" && !confirmed && W.siteAt(g)?.type === "exit") {
+    modal("leaveWorld");
+    return;
+  }
+  if (key === "end" && !S.writeSlot(g, "previous"))
+    msg(
+      t("Не удалось записать копию дня.", "Could not save the day checkpoint."),
+    );
+  const previousStage = g.stage,
+    prevWorld = g.jumps,
+    delivered = key === "deliver" ? W.RES.filter((k) => W.party(g).res[k]) : [];
+  const r = W.act(g, key);
+  if (!showResult(r)) return;
+  if (key === "build") ui.cityId = W.siteAt(g)?.id;
+  if (r.jump) {
+    disposeMap();
+    setCell(W.party(g), true);
+    ui.cityId = null;
+    ui.view = "map";
+  }
+  if (g.jumps !== prevWorld) {
+    const off = g.journey?.off;
+    g.journey = { off };
+    g.tutorial = 0;
+    delete g.dawn;
+  } else {
+    const j = J.progress(g);
+    if (key === "deliver")
+      j.lastDelivery = { city: W.siteAt(g).id, keys: delivered };
+    if (key === "exit") {
+      j.track = 8;
+      j.exitHint = J.bearing(g, key, r);
+    }
+    if (key === "seal" || key === "rift") {
+      j.seeking = true;
+      j.hint = g.stage === previousStage ? J.bearing(g, key, r) : null;
+    }
+    stepTutorial(
+      key === "seal" && !g.stage
+        ? "search"
+        : key === "offer" && g.stage !== 2
+          ? "offering"
+          : key,
+    );
+    if (key === "end" && g.dawn) msg(J.dayHeadline(g));
+    if (key === "build" || key === "deliver" || key === "end")
+      setCell(W.party(g));
+  }
+  persist();
+  if (r.jump) render();
+  else updateMap(key);
+  if (D.motion() || ui.view !== "map") worldFeedback(screen, key, r.jump);
+  if (g.finished && key === "rift") modal("win");
+  else if (r.jump) modal("arrival");
+  else if (W.captured(g)) modal("loss");
+}
+function applySlot(n) {
+  ui.reserveOpen = !!document.querySelector(".reserve-list[open]");
+
+  const h = chosenHero(g, ui),
+    old = h.groupId === 1 ? h.partyPosition : 0;
+  const existing = W.crew(g).find(
+    (q) => q !== h && q.groupId === 1 && q.partyPosition === n,
+  );
+  if (existing) {
+    existing.partyPosition = old;
+    existing.groupId = old ? 1 : 0;
+  }
+  if (existing && J.severe(existing) && !J.severe(h)) stepTutorial("replace");
+  h.partyPosition = n;
+  h.groupId = n ? 1 : 0;
+  B.assignFormation(g.heroes, g.selected);
+  persist();
+  if (ui.view !== "heroes" || ui.modal) {
+    render();
+    return;
+  }
+  // Keep the screen, scroll containers and header mounted through a swap.
+  const top = window.scrollY,
+    list = screen.querySelector(".roster-list");
+  const keep = list.scrollTop;
+  const openDetails = [...screen.querySelectorAll(".hero-detail details")].map(el=>el.open);
+  const next = document.createElement("template");
+  next.innerHTML = heroesView(g, ui);
+  for (const selector of [
+    "#company-choice",
+    ".formation",
+    ".roster-list",
+    ".hero-detail",
+  ]) {
+    const live = screen.querySelector(selector),
+      replacement = next.content.querySelector(selector);
+    if (!live || !replacement) continue;
+    if (selector === ".formation") {
+      live.previousElementSibling.replaceWith(
+        replacement.previousElementSibling,
+      );
+      live.nextElementSibling?.remove();
+      if (replacement.nextElementSibling)
+        live.after(replacement.nextElementSibling);
+    }
+    live.replaceChildren(...replacement.childNodes);
+  }
+  screen.querySelectorAll(".hero-detail details").forEach((el,i)=>el.open=!!openDetails[i]);
+  list.scrollTop = keep;
+  window.scrollTo({ left: 0, top, behavior: "instant" });
+}
+function updatePace() {
+  const next = document.createElement("template");
+  next.innerHTML = battleView(g, ui);
+  const pace = next.content.querySelector(".pace");
+  if (pace) screen.querySelector(".pace")?.replaceWith(pace);
+}
+function scheduleCombat() {
+  clearTimeout(combatTimer);
+  const b = g?.battle;
+  if (
+    !b ||
+    animating ||
+    ui.modal ||
+    ui.view !== "battle" ||
+    (document.hidden && pauseHidden)
+  )
+    return;
+  if (b.status !== "active") {
+    finishBattle();
+    return;
+  }
+  if (ui.rates) return;
+  const enemy = B.currentUnit(b)?.groupId === 666;
+  if (!enemy && !ui.auto) return;
+  const wait = nextTurnAt
+    ? Math.max(90, nextTurnAt - performance.now())
+    : (enemy ? B.combatTiming.enemy : B.combatTiming.auto) / ui.speed;
+  combatTimer = setTimeout(() => {
+    if (
+      g?.battle === b &&
+      !ui.modal &&
+      !animating &&
+      !(document.hidden && pauseHidden)
+    )
+      doCombat("auto");
+  }, wait);
+}
+async function doCombat(a, id) {
+  const battle = g?.battle;
+  if (!battle || animating || battle.status !== "active") return;
+  clearTimeout(combatTimer);
+  ui.rates = false;
+  const sequence = battle.sequence,
+    cards = layout(".combatant");
+  const before = new Map(battle.units.map((q) => [q.id, q.currentHp]));
+  const r = B.takeAction(battle, a, id, () => W.random(g));
+  if (!showResult(r)) {
+    scheduleCombat();
+    return;
+  }
+  persist();
+  const control = (animating = new AbortController());
+  nextTurnAt =
+    performance.now() +
+    (B.currentUnit(battle)?.groupId === 666
+      ? B.combatTiming.enemy
+      : B.combatTiming.auto) /
+      ui.speed;
+  const field = screen.querySelector(".arena");
+  field.inert = true;
+  screen
+    .querySelectorAll('[data-act^="combat:"]')
+    .forEach((el) => (el.disabled = true));
+  try {
+    if (!document.hidden)
+      await playCombat(
+        battle,
+        sequence,
+        before,
+        cards,
+        ui.speed,
+        control.signal,
+      );
+  } finally {
+    if (animating === control) animating = null;
+    if (g?.battle === battle && ui.view === "battle") {
+      if (battle.status !== "active" && !ui.modal) finishBattle();
+      else render();
+    }
+  }
+}
+function finishBattle() {
+  const b = g.battle;
+  if (!b || b.status === "active") return;
+  nextTurnAt = 0;
+  const prior = g.heroes
+    .filter((h) => b.units.some((q) => q.id === h.id && q.groupId === 1))
+    .map((h) => ({
+      id: h.id,
+      level: h.level,
+      xp: h.currentExp,
+      limit: H.xpForLevel(h),
+    }));
+  const r = B.applyBattleResult(b, g.heroes, {
+    portalStage: g.stage,
+    rng: () => W.random(g),
+  });
+  if (!showResult(r)) return;
+  const p = W.party(g),
+    e = g.enemies.find((q) => q.id === b.enemyPartyId);
+  p.acted = true;
+  p.move -= r.hours;
+  p.fatigue += r.fatigue;
+  p.blood += r.blood;
+  g.gold += r.gold;
+  if (e) {
+    if (r.enemyRemaining === null) {
+      W.guardianFell(g,e);
+      g.enemies = g.enemies.filter(q => q !== e);
+    }
+    else {
+      e.level = r.enemyRemaining;
+      e.hold = true;
+    }
+  }
+  const won = r.status === "victory";
+  if (won) stepTutorial("victory");
+  W.note(
+    g,
+    W.partyName(p,"ru")+" · Сила врага "+b.monsterLevel+" · "+(won ? "Победа" : "Поражение") +
+      ". Золото " +
+      r.gold +
+      ", опыт выжившим " +
+      r.experience +
+      ", кровь " +
+      r.blood +
+      ".",
+    W.partyName(p,"en")+" · Enemy strength "+b.monsterLevel+" · "+(won ? "Victory" : "Defeat") +
+      ". Gold " +
+      r.gold +
+      ", survivor XP " +
+      r.experience +
+      ", blood " +
+      r.blood +
+      ".", "battle",
+  );
+  r.fighters = prior;
+  ui.result = r;
+  g.battle = null;
+  ui.auto = false;
+  ui.view = "map";
+  setCell(p, true);
+  persist();
+  render();
+  modal("result");
+}
+function drawDialog() {
+  let title = "",
+    body = "",
+    wide = false;
+  const m = ui.modal,
+    p = g && W.party(g),
+    h = g && chosenHero(g, ui);
+  if (!m) {
+    close();
+    return;
+  }
+  switch (m) {
+    case "next":
+      title = t("Путь экспедиции", "Expedition path");
+      body = J.roadmap(g);
+      break;
+    case "dawn":
+      wide = true;
+      title = t("Итоги к утру дня ", "Dawn of day ") + g.day;
+      body = J.report(g, true);
+      break;
+    case "guide":
+      title = t("Полевой справочник", "Field guide");
+      body =
+        guide(ui.guide) +
+        (g && ui.view !== "home" && !g.battle
+          ? btn(
+              "tutorialAgain",
+              t("Вернуть подсказки на карту", "Resume guidance"),
+              "compass",
+              "soft",
+            )
+          : "");
+      wide = true;
+      break;
+    case "reviewReserve":
+      title = t("Обнулить опыт резерва?", "Reset reserve XP?");
+      body = "<p>"+t("В прежней версии резерв получал опыт при осаде. Сохранение не различает его и боевой опыт. У перечисленных героев уровень и опыт станут нулевыми. Таланты, навыки и снаряжение сохранятся.",
+        "Reserves used to earn siege XP. The save cannot separate it from combat XP. These heroes will return to level 0 with zero XP. Talents, skills and equipment remain.")+"</p>"+
+        oldReserves().map(h=>labelLine(esc(H.heroName(h,lang)),t("ур. ","Lv. ")+h.level+" · "+h.currentExp+" XP")).join("")+
+        '<div class="dialog-actions confirm-actions">'+btn("clearReserve",t("Обнулить опыт","Reset XP"),"undo","danger")+
+        btn("skipReview",t("Оставить опыт","Keep XP"),"","soft")+"</div>";
+      break;
+    case "settings":
+      title = t("Настройки", "Settings");
+      body = '<div class="tabs">'+btn("settingsTab:main",t("Общие","General"),"","tab "+(!ui.typeTab?"selected":""))+
+        btn("settingsTab:type",t("Размер текста","Text sizes"),"","tab "+(ui.typeTab?"selected":""))+'</div>'+
+        (ui.typeTab ? D.displayControls(true) :
+        D.displayControls()+
+        '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
+        (pauseHidden ? "checked" : "") +
+        ">" +
+        t("Пауза при сворачивании окна", "Pause when minimized") +
+        "</label><p>" +
+        t(
+          "Также действует при переключении вкладок. Меню игры всегда приостанавливает бой.",
+          "Also applies when switching tabs. Opening the game menu always pauses combat.",
+        ) +
+        "</p>" +
+        saveControls() +
+        (oldReserves().length ? btn("reviewReserve",t("Проверить опыт резерва","Review reserve XP")+" · "+oldReserves().length,"people","soft full") : "")) +
+        btn("settingsDone", t("Готово", "Done"), "check", "primary");
+      break;
+    case "confirmImport": {
+      const save = pendingSave.current;
+      title = t("Загрузить поход?", "Load expedition?");
+      body = labelLine(t("Мир","World"),save.jumps + 1) + labelLine(t("День","Day"),save.day) +
+        labelLine(t("Герои","Heroes"),save.heroes.length) +
+        (g ? "<p>"+t("Файл заменит текущий поход и копию предыдущего дня.", "This replaces your expedition and previous-day checkpoint.")+"</p>" : "") +
+        '<div class="file-actions">'+btn("installSave",t("Загрузить","Load"),"check","primary")+
+        btn("settings",t("Отмена","Cancel"),"","soft")+"</div>";
+      break;
+    }
+    case "loss":
+      title = t("Поход окончен","Expedition lost");
+      body = T.rescue(g);
+      break;
+    case "debt":
+      title = t("Долг времени","Time debt");
+      body = ui.debt + btn("close",t("Понятно","Got it"),"check","primary");
+      break;
+    case "arrival": {
+      title = t("Новый мир · ", "New world · ") + (g.jumps+1);
+      const counts = W.RES.map((_,i)=>g.terrain.filter(v=>v===i).length);
+      const leading = counts.indexOf(Math.max(...counts));
+      const worldType = [
+        t("Равнинный мир","Plains world"), t("Холмистый мир","Hill world"),
+        t("Лесной мир","Forest world"), t("Болотный мир","Marsh world"),
+        t("Горный мир","Mountain world"),t("Озёрный мир","Lake world"),
+      ][leading];
+      const category = [t("Маленький","Small"), t("Компактный","Compact"), t("Средний","Medium"),
+        t("Большой","Large"), t("Огромный","Vast"), t("Гигантский","Gigantic")]
+        [[65,80,100,120,135,150].findIndex(n => g.size<=n)];
+      body = '<div class="chapter-art" style="background-image:url(assets/terrain-'+leading+'.webp)"><b>' +
+        worldType + " · " + Math.round(counts[leading]*100/g.terrain.length) + '%</b></div>' +
+        labelLine(t("Размер карты","Map size"), category+" · "+g.size+" × "+g.size) +
+        (g.biomeRegion == null
+          ? labelLine(t("Основа мира","Base terrain"),terrainName(g.biome ?? 0))
+          : labelLine(t("Особая область","Special region"), terrainName(g.biome) + " · " +
+            t(["северо-запад","север","северо-восток","запад","центр","восток","юго-запад","юг","юго-восток"],
+              ["northwest","north","northeast","west","center","east","southwest","south","southeast"])[g.biomeRegion])) +
+        "<p>"+t("День 0. Поселения и алтари остались в прошлом мире. Все отряды свободны и прибыли в разные места.", "Day 0. You left towns and altars behind. All companies are free and landed separately.")+
+        "</p>"+btn("close",t("К карте","View map"),"map","primary");
+      break;
+    }
+    case "pause": {
+      title = t("Меню экспедиции", "Expedition menu");
+      const prev = S.readSlot("previous");
+      body =
+        '<div class="pause-info">' +
+        icon("sun") +
+        t("День ", "Day ") +
+        g.day +
+        " · " +
+        t("Мир ", "World ") +
+        (g.jumps + 1) +
+        langs() +
+        '</div><div class="menu-list">' +
+        btn(
+          "close",
+          t("Вернуться в игру", "Return to game"),
+          "play",
+          "primary",
+        ) +
+        btn("settings", t("Настройки", "Settings"), "gear", "soft") +
+        btn("home", t("Быстрый запуск", "Quick launch"), "compass", "soft") +
+        btn("guide", t("Полевой справочник", "Field guide"), "book", "soft") +
+        btn(
+          "rewind",
+          t("Загрузить предыдущий день", "Load previous day") +
+            (prev ? " · " + prev.day : ""),
+          "undo",
+          "soft",
+          !prev ? "disabled" : "",
+        ) +
+        btn("reset", t("Сбросить игру", "Reset game"), "undo", "danger") +
+        "</div>";
+      break;
+    }
+    case "reset":
+      title = t("Начать заново?", "Start over?");
+      body =
+        "<p>" +
+        t(
+          "Текущий поход и копия предыдущего дня будут удалены из этого браузера. Вы вернётесь к выбору языка и началу новой экспедиции.",
+          "Your expedition and its previous-day checkpoint will be removed from this browser. You will return to quick launch to choose a language and start a new expedition.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn("doReset", t("Сбросить игру", "Reset game"), "undo", "danger") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    case "rewind": {
+      const prev = S.readSlot("previous");
+      title =
+        t("Вернуться к дню ", "Return to day ") + (prev?.day ?? "—") + "?";
+      body =
+        "<p>" +
+        t(
+          "Действия после этой точки сохранения будут отменены.",
+          "Actions after this checkpoint will be undone.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn(
+          "doRewind",
+          t("Загрузить день", "Load checkpoint"),
+          "undo",
+          "primary",
+        ) +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
+    case "surrender":
+      title = t("Сдать отряд?", "Surrender this company?");
+      body =
+        "<p>" +
+        t(
+          "Все участники получат тяжёлые ранения, а противник останется на клетке.",
+          "Every member will be severely wounded. The enemy will hold the tile.",
+        ) +
+                  "</p>" +
+          (g.parties.every(q => q === p || (W.enemyAt(g,q) && W.crew(g,q.id).every(J.severe)))
+          ? '<p class="reason">' + t("Это последний свободный отряд. Сдача завершит поход поражением.", "Last free company. Surrender ends the expedition in defeat.") + "</p>" : "") +
+                  '<div class="dialog-actions confirm-actions">' +
+          btn("doSurrender", t("Сдаться", "Surrender"), "flag", "danger") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    case "leaveWorld":
+      title = t("Перейти в другой мир?", "Cross into a new world?");
+      body =
+        "<p>" +
+        t(
+          "Все отряды, включая пленных, перейдут с любого расстояния и появятся в разных местах. Вы потеряете поселения, кровь, разведанную карту и прогресс порталов. Счёт дней начнётся с нуля.",
+          "All companies, including captives, cross from any distance and arrive separately. Towns, blood, exploration and rift progress are lost. The new world starts on day zero.",
+        ) +
+        (g.forge.pile.length ? t(" В кузне останутся предметы, включая защищённые. Перенесите их в хранилище. Всего — "," Items left in the smithy, including locked ones, will be lost. Move them to storage. Total — ")+g.forge.pile.length : "") +
+        '</p><div class="dialog-actions confirm-actions">' +
+        (g.forge.pile.length && !W.can(g,"forge") ? btn("world:forge",t("Кузня","Smithy"),"hammer","soft") : "") +
+        btn(
+          "doJump",
+          t("Пройти через врата", "Cross the waygate"),
+          "portal",
+          "primary",
+        ) +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    case "win":
+      title = t("Победа над Пеленой", "Victory over the Veil");
+      body = '<div class="chapter-art win-art"><b>' + t("Пять порталов закрыты", "Five rifts sealed") + '</b></div>' +
+        labelLine(t("Спасённый мир","World saved"), (g.jumps+1) + t(" · день "," · day ") + (g.victoryDay ?? g.day)) +
+        labelLine(t("Оставлено без спасения","Left unsaved"),g.worlds.filter(w=>w && !w.saved).length +
+          (g.worlds.includes(null) ? t(" · часть истории неизвестна", " · partial history") : "")) +
+        g.worlds.map((w,i)=>labelLine(t("Мир ","World ")+(i+1),w ?
+          (w.saved ? t("Спасён · день ","Saved · day ") : t("Покинут · день ","Left · day ")) +
+          (w.victoryDay ?? w.day) : t("Нет данных", "Unknown"))).join("") +
+        "<p>" + t("Новых вторжений не будет. Оставшиеся монстры всё ещё опасны. Поход продолжается.",
+          "No new invaders will appear. Surviving enemies remain dangerous. Your expedition continues.") + "</p>" +
+        btn("close", t("Вернуться к миру","Return to the world"),"map","primary");
+      break;
+    case "log":
+      wide = true;
+      title = t("Журнал экспедиции", "Expedition journal");
+      body =
+        J.report(g) +
+        '<div class="journal-list">' +
+        [...g.log]
+          .reverse()
+          .map(
+            (e) =>
+              "<article><small>" +
+              t("Мир ", "World ") +
+              (e.world || 1) +
+              " · " +
+              t("День ", "Day ") +
+              e.day +
+              "</small>" + J.journalEntry(e) + "</article>",
+          )
+          .join("") +
+        "</div>";
+      break;
+    case "cargo":
+      title = t("Походный груз", "Company supplies");
+      body =
+        "<p>" +
+        esc(W.partyName(p, lang)) +
+        " · " +
+        W.sum(p.res) +
+        " / " +
+        W.crew(g).length * 100 +
+        "</p>" +
+        W.RES.map((k) => labelLine(resName(k), p.res[k])).join("") +
+        labelLine(t("Кровь монстров", "Monster blood"), p.blood) +
+        (cityAt(g) && !W.can(g, "deliver")
+          ? btn(
+              "unload",
+              t("Передать ресурсы · 3 ч", "Deliver supplies · 3 h"),
+              "bag",
+              "primary",
+            )
+          : btn(
+              "next",
+              t("Что делать дальше?", "What should I do next?"),
+              "compass",
+              "soft",
+            ));
+      break;
+    case "split":
+      wide = true;
+      title = t("Управление отрядами", "Manage companies");
+      body = splitDialog(g, ui);
+      break;
+    case "cross": {
+      const c = ui.cross,
+        err = W.can(g, "move", c),
+        s = W.siteAt(g, c);
+      title =
+        (s?.type === "city" ? esc(W.siteName(s, lang)) + " · " : "") +
+        c.x +
+        ", " +
+        c.y;
+      body =
+        '<div class="order-choice">' +
+        btn(
+          "crossTile",
+          t("Перейти", "Move") +
+            " · " +
+            esc(W.partyName(p, lang)) +
+            " · " +
+            hr(W.moveCost(g, p, c)),
+          "shoe",
+          "primary",
+          err ? "disabled" : "",
+        ) +
+        (err ? "<small>" + esc(W.refusal(err)[lang]) + "</small>" : "") +
+        g.parties
+          .filter((q) => !W.distance(q, c))
+          .map((q) =>
+            btn(
+              "selectAlly:" + q.id,
+              t("Выбрать ", "Select ") + esc(W.partyName(q, lang)),
+              "flag",
+              "soft",
+            ),
+          )
+          .join("") +
+        "</div>";
+      break;
+    }
+    case "partyRename": {
+      const q = g.parties.find((o) => o.id === ui.renameParty);
+      title = t("Переименовать отряд", "Rename company");
+      body =
+        `<label class="form-field">${t("Название", "Name")}<input id="party-name" maxlength="36" value="${esc(W.partyName(q, lang))}"></label>` +
+        btn("nameParty", t("Сохранить", "Save"), "check", "primary");
+      break;
+    }
+    case "inspectCity": {
+      const s = W.cities(g).find((q) => q.id === ui.cityId);
+      if (!s) {
+        close();
+        return;
+      }
+      title = t("Поселение", "Settlement");
+      body = cityDetail(g, s);
+      break;
+    }
+    case "rename":
+      title = t("Имя героя", "Hero name");
+      body =
+        '<label class="form-field">' +
+        t("Имя", "Given name") +
+        '<input maxlength="32" id="given" value="' +
+        esc(h.name) +
+        '"></label><label class="form-field">' +
+        t("Фамилия", "Family name") +
+        '<input maxlength="32" id="surname" value="' +
+        esc(h.surname) +
+        '"></label>' +
+        btn("saveName", t("Сохранить", "Save"), "check", "primary");
+      break;
+    case "rebirth":
+      title = t("Перерождение", "Rebirth");
+      body = rebirthDialog(g, ui);
+      break;
+    case "family":
+      wide = true;
+      title = t("Семья и наследники", "Family and heirs");
+      body = familyDialog(g, ui);
+      break;
+    case "forge":
+      wide = true;
+      title = t("Снаряжение", "Equipment");
+      body = forgeDialog(g, ui);
+      break;
+    case "dummy":
+      title = t("Тренировочный манекен", "Training dummy");
+      body = dummyDialog(g, ui);
+      break;
+    case "prepare":
+      title = t("Подготовка к бою", "Battle preparations");
+      body = prepareDialog(g, ui);
+      wide = true;
+      break;
+    case "unit":
+      title = t("Сведения о бойце", "Fighter details");
+      body = unitDetails(g, ui.inspectedId);
+      if (!body) {
+        close();
+        return;
+      }
+      break;
+    case "result": {
+      const r = ui.result;
+      title =
+        r.status === "victory"
+          ? t("Победа", "Victory")
+          : t("Поражение", "Defeat");
+      body = (ui.debt ? "<h3>" + t("Долг времени","Time debt") + "</h3>" + ui.debt : "") + battleReport(g, r);
+      break;
+    }
+    default:
+      close();
+      return;
+  }
+  const pos =
+    dialog.open && dialog.dataset.view === m
+      ? dialog.querySelector(".dialog-body")?.scrollTop || 0
+      : 0;
+  dialog.dataset.view = m;
+  dialog.className = wide ? "wide" : "";
+  dialog.innerHTML =
+    '<div class="dialog-head"><h2 id="dialog-title">' +
+    title +
+    "</h2>" +
+    ib("close", t("Закрыть", "Close"), "cross") +
+    '</div><div class="dialog-body">' +
+    body +
+    "</div>";
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector(".dialog-body").scrollTop = pos;
+  if (m === "family") {
+    for (const row of dialog.querySelectorAll('.parent-row[aria-pressed="true"]')) {
+      const list = row.parentElement;
+      list.scrollTop = row.getBoundingClientRect().top - list.getBoundingClientRect().top - 6;
+    }
+  }
+}
+// Guidance only changes the view and keyboard focus. It never executes the suggested order.
+function pointToGoal() {
+  flash.classList.remove("shown");
+  const a = J.advice(g);
+  let target = a.act;
+  const p = W.party(g);
+  if (!a.path.length && ui.cell && W.distance(ui.cell, p)) {
+    setCell(p, true);
+    updateMap();
+  }
+  if (ui.full || ui.pane) {
+    ui.full = false;
+    ui.pane = null;
+    placeWindows();
+  }
+  if (a.path.length) {
+    const q = a.path[0];
+    setCell(q);
+    centerOn(p, true);
+    updateMap();
+    document.querySelector("#world-map")?.scrollIntoView({ block: "nearest" });
+  } else if (target === "world:hub") {
+    ui.cityId = W.siteAt(g)?.id;
+    navigation("town");
+  } else if (
+    target === "world:exit" ||
+    ((target === "world:seal" || target === "world:rift") &&
+      target !== "world:" + W.siteAt(g)?.type)
+  ) {
+    navigation("magic");
+  } else if (target === "map:fit") {
+    atlasAction("fit");
+    return;
+  } else if (target === "next") {
+    modal("next");
+    return;
+  }
+  const el =
+    target === "company"
+      ? screen.querySelector("#company-choice")
+      : screen.querySelector('[data-act="' + target + '"]');
+  if (!el) return;
+  screen
+    .querySelectorAll(".guided")
+    .forEach((v) => v.classList.remove("guided"));
+  el.classList.add("guided");
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  setTimeout(() => el.classList.remove("guided"), 6500);
+}
+function autoMembers() {
+  const team = W.crew(g);
+  const spare = team.filter((h) => h.groupId !== 1).length;
+  const count = ui.transferId
+    ? Math.max(1, 5 - W.crew(g, ui.transferId).length)
+    : Math.min(team.length - 1, 5, spare || Math.floor(team.length / 2));
+  const rank = (h) =>
+    Number(J.severe(h)) * 4 +
+    Number(h.groupId === 1) +
+    Number(h.partyPosition === 5);
+  return team
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, count)
+    .map((h) => h.id);
+}
+function action(value) {
+  const [key, arg, extra] = value.split(":");
+  if (key === "exportSave" && g) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
+    a.download = "Wayfarers-" + W.VERSION + "-W" + (g.jumps+1) + "-D" + g.day + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return;
+  }
+  if (key === "importSave") {
+    dialog.querySelector("#save-file").click();
+    return;
+  }
+  if (key === "installSave" && pendingSave) {
+    if (!S.installSave(pendingSave)) {
+      importNote = t("Не хватает места для сохранения.", "Not enough storage to import.");
+      pendingSave = null;
+      modal("settings");
+      return;
+    }
+    g = pendingSave.current;
+    pendingSave = null;
+    close();
+    ui = {view:"home",guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null};
+    navigation(g.battle ? "battle" : "map");
+    return;
+  }
+  if (key === "settingsTab") {
+    ui.typeTab = arg==="type";
+    drawDialog();
+    dialog.querySelector(".dialog-body").scrollTop=0;
+    return;
+  }
+  if (key === "resetType") {
+    D.setDisplay("reset");
+    refreshMap();
+    drawDialog();
+    return;
+  }
+  if (key === "reviewReserve" && oldReserves().length) return modal("reviewReserve");
+  if ((key==="clearReserve" || key==="skipReview") && ui.modal==="reviewReserve" && oldReserves().length) {
+    const next = structuredClone(g);
+    if (key==="clearReserve") {
+      const ids = new Set(oldReserves().map(h=>h.id));
+      for (const h of next.heroes) if(ids.has(h.id)) h.level = h.currentExp = 0;
+    }
+    delete next.reserveReview;
+    if (!S.writeSlot(next)) return msg(t("Не удалось сохранить изменения.","Could not save changes."));
+    g = next;
+    ui.modal = "settings";
+    render();
+    return;
+  }
+  if (key === "settings") {
+    ui.typeTab = false;
+    pendingSave = null;
+    importNote = "";
+    modal("settings");
+    return;
+  }
+  if (key === "settingsDone") {
+    if (ui.view === "home") close();
+    else modal("pause");
+    return;
+  }
+  if (key === "lang") {
+    setLang(arg);
+    S.writeLanguage(lang);
+    render();
+    return;
+  }
+  if (key === "close") {
+    close();
+    scheduleCombat();
+    return;
+  }
+  if (key === "guide") {
+    if (arg) ui.guide = arg;
+    modal("guide");
+    return;
+  }
+  if (key === "start") {
+    ui.full = false;
+    ui.pane = null;
+    ui.rates = false;
+    if (!g) {
+      g = W.newGame();
+      persist();
+    }
+    ui.cell = null;
+    ui.auto = false;
+    navigation(g.battle ? "battle" : "map");
+    return;
+  }
+  if (key === "reset") {
+    modal("reset");
+    return;
+  }
+  if (key === "doReset") {
+    if (!S.clearSlots()) {
+      msg(
+        t(
+          "Браузер не разрешил очистить сохранение.",
+          "The browser could not clear the save.",
+        ),
+      );
+      return;
+    }
+    g = null;
+    ui = {
+      view: "home",
+      modal: null,
+      guide: "basics",
+      auto: false,
+      speed: savedSpeed(),
+      rates: false,
+      checked: [],
+      heroId: null,
+      cell: null,
+    };
+    close();
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (!g) return;
+  switch (key) {
+    case "pause":
+    case "log":
+    case "cargo":
+    case "prepare":
+    case "surrender":
+    case "rewind":
+    case "rename":
+      modal(key);
+      return;
+    case "home":
+      persist();
+      navigation("home");
+      return;
+    case "nav":
+      navigation(arg);
+      return;
+    case "doRewind": {
+      const prev = S.readSlot("previous");
+      if (prev) {
+        g = prev;
+        ui.cell = null;
+        ui.heroId = null;
+        ui.auto = false;
+        persist();
+        navigation(g.battle ? "battle" : "map");
+      }
+      return;
+    }
+    case "world":
+      act(arg);
+      return;
+    case "doJump":
+      close();
+      act("exit", true);
+      return;
+    case "map":
+      if (arg === "dock") {
+        ui.full = false;
+        ui.pane = null;
+        placeWindows();
+        return;
+      }
+      if (arg === "full") {
+        ui.full = !ui.full;
+        ui.pane = null;
+        placeWindows();
+        return;
+      }
+      if (arg === "rich") {
+        ui.rich = !ui.rich;
+        placeWindows();
+        refreshMap();
+        return;
+      }
+      if (arg === "roads") {
+        ui.roads = !ui.roads;
+        updateMap();
+        return;
+      }
+      if (arg === "focus") {
+        setCell(W.party(g));
+        updateMap();
+      }
+      atlasAction(arg);
+      return;
+    case "step":
+      walk({ x: Number(arg), y: Number(extra) });
+      return;
+    case "crossTile":
+      close();
+      walk(ui.cross);
+      return;
+    case "selectAlly":
+      close();
+      selectParty(arg);
+      return;
+    case "partyRename":
+      ui.renameParty = Number(arg);
+      modal("partyRename");
+      dialog.querySelector("#party-name").select();
+      return;
+    case "company":
+      selectParty(arg);
+      return;
+    case "next":
+    case "dawn":
+      modal(key);
+      return;
+    case "unload":
+      close();
+      act("deliver");
+      return;
+    case "study":
+      ui.heroId = Number(arg);
+      navigation("heroes");
+      if (extra === "rebirth") return action("rebirth");
+      {
+        const d = document.querySelector(
+          '.hero-detail details[data-topic="' + extra + '"]',
+        );
+        if (d) {
+          d.open = true;
+          d.scrollIntoView({ block: "center" });
+        }
+      }
+      return;
+    case "here":
+    case "follow":
+    case "track":
+    case "tutorialAgain": {
+      const j = J.progress(g);
+      if (key !== "here") {
+        j.off = false;
+        j.fold = false;
+      }
+      if (key === "track" || key === "tutorialAgain") {
+        j.track = Number(arg) || 0;
+        j.roadRead = !!j.track && J.completed(g)[4];
+        j.passSmith = j.passExpand = j.passHeal = false;
+      }
+      setCell(W.party(g), true);
+      persist();
+      navigation("map");
+      if (key === "follow") pointToGoal();
+      return;
+    }
+    case "locate": {
+      pointToGoal();
+      return;
+    }
+    case "localTown":
+      ui.cityId = cityAt(g)?.id;
+      navigation("town");
+      return;
+    case "replace": {
+      const swap = J.replacement(g);
+      if (!swap) return;
+      ui.heroId = swap.fresh.id;
+      stepTutorial("replace");
+      applySlot(swap.slot);
+      msg(
+        H.heroName(swap.fresh, lang) +
+          t(" в строю · место ", " in formation · slot ") +
+          swap.slot,
+      );
+      return;
+    }
+    case "fold":
+    case "passSmith":
+    case "passExit":
+    case "passHeal":
+    case "passExpand":
+    case "skipTutorial": {
+      const j = J.progress(g);
+      if (key === "fold") j.fold = !j.fold;
+      else if (key === "skipTutorial") {
+        j.off = true;
+        close();
+      } else {
+        j.track = 0;
+        j[key] = true;
+      }
+      persist();
+      updateMap();
+      return;
+    }
+    case "doSurrender":
+      close();
+      showResult(W.surrender(g));
+      persist();
+      render();
+      if (W.captured(g)) modal("loss");
+      return;
+    case "split":
+      ui.transferId = 0;
+      ui.checked = autoMembers();
+      modal("split");
+      return;
+    case "dest":
+      ui.transferId = Number(arg);
+      ui.checked = ui.transferId ? [] : autoMembers();
+      drawDialog();
+      return;
+    case "fillParty":
+      ui.checked = autoMembers();
+      drawDialog();
+      return;
+    case "clearParty":
+      ui.checked = [];
+      drawDialog();
+      return;
+    case "allParty":
+      ui.checked = W.crew(g).map((q) => q.id);
+      drawDialog();
+      return;
+    case "transfer": {
+      const r = W.transfer(g, ui.checked, ui.transferId);
+      if (showResult(r)) {
+        close();
+        if (!ui.transferId) g.selected = g.parties.at(-1).id;
+        ui.heroId = null;
+        stepTutorial("transfer");
+        setCell(W.party(g), true);
+        persist();
+        render();
+      }
+      return;
+    }
+    case "nameParty": {
+      const name = document.querySelector("#party-name").value.trim();
+      if (name) {
+        g.parties.find((q) => q.id === ui.renameParty).name = name.slice(0, 36);
+        close();
+        persist();
+        render();
+        msg(t("Название сохранено.", "Company renamed."));
+      }
+      return;
+    }
+    case "showCity": {
+      const c = W.cities(g).find((s) => s.id === Number(arg));
+      if (c) {
+        setCell(c, true);
+        navigation("map");
+      }
+      return;
+    }
+    case "inspectCity":
+      ui.cityId = Number(arg);
+      modal("inspectCity");
+      return;
+    case "hero":
+      ui.heroId = Number(arg);
+      if (ui.modal === "prepare") navigation("heroes");
+      else render();
+      showHero(screen);
+      if (window.innerWidth < 760)
+        document
+          .querySelector(".hero-detail")
+          ?.scrollIntoView({ behavior: "smooth" });
+      return;
+    case "openRoster":
+      navigation("heroes");
+      return;
+    case "heroOrder": {
+      const team = W.crew(g),
+        h = chosenHero(g, ui),
+        to = team[team.indexOf(h) + Number(arg)];
+      if (to) {
+        const a = g.heroes.indexOf(h),
+          b = g.heroes.indexOf(to);
+        [g.heroes[a], g.heroes[b]] = [to, h];
+        ui.heroId = h.id;
+        persist();
+        render();
+      }
+      return;
+    }
+    case "saveName": {
+      const r = H.renameHero(
+        chosenHero(g, ui),
+        document.querySelector("#given").value,
+        document.querySelector("#surname").value,
+      );
+      if (showResult(r)) {
+        close();
+        persist();
+        render();
+      }
+      return;
+    }
+    case "reroll": {
+      const r = H.rerollTalent(chosenHero(g, ui), Number(arg), () =>
+        W.random(g),
+      );
+      if (showResult(r)) {
+        stepTutorial(key);
+        persist();
+        render();
+        msg(H.talentText(r.talent, lang));
+      }
+      return;
+    }
+    case "rebirth":
+      ui.donor = 0;
+      modal("rebirth");
+      return;
+    case "confirmRebirth": {
+      const h = chosenHero(g, ui),
+        candidates = W.rebirthCandidates(g, h),
+        donor = candidates.find((q) => q.id === ui.donor) || candidates[0];
+      if (showResult(W.rebirth(g, h.id, donor?.id))) {
+        close();
+        W.fillRanks(g, g.selected);
+        stepTutorial("rebirth");
+        persist();
+        render();
+        msg(t("Перерождение завершено.", "Rebirth complete."));
+      }
+      return;
+    }
+    case "parentA":
+    case "parentB": {
+      if (ui.modal !== "family") return;
+      const tops = [...dialog.querySelectorAll(".parent-list")].map(el => el.scrollTop);
+      if (key === "parentA" && ui.parentA !== Number(arg)) {
+        ui.parentB = null;
+        tops[1] = 0;
+      }
+      ui[key] = Number(arg);
+      drawDialog();
+      dialog.querySelectorAll(".parent-list").forEach((el,i) => el.scrollTop = tops[i]);
+      dialog.querySelector('[data-act="'+key+':'+Number(arg)+'"]')?.focus({preventScroll:true});
+      return;
+    }
+    case "makeChild": {
+      if (ui.modal !== "family" || W.can(g, "family")) return;
+      const {a, b} = familySelection(g, ui);
+      const r = H.makeChild(
+        a,
+        b,
+        { id: g.nextHero, party: W.party(g), settlement: cityAt(g), parties: g.parties },
+        () => W.random(g),
+      );
+      if (showResult(r)) {
+        g.nextHero++;
+        g.heroes.push(r.hero);
+        g.selected = r.hero.partyId;
+        W.fillRanks(g, g.selected);
+        stepTutorial("makeChild");
+        ui.heroId = r.hero.id;
+        W.note(g, "В семье появился наследник.", "An heir joined the family.");
+        persist();
+        navigation("heroes");
+        msg(H.heroName(r.hero, lang));
+      }
+      return;
+    }
+    case "inventory":
+      if (!g.battle) { openForge(g,ui,Number(arg)); modal("forge"); }
+      return;
+    case "ig": {
+      if(ui.modal!=="forge") return;
+      const saved = [".ig-faces",".ig-strip",".ig-donors"].map(s=>[s,dialog.querySelector(s)?.scrollLeft||0]);
+      const changed=handleForge(g,ui,arg,extra);
+      if (changed) {
+        if (arg==="equip") stepTutorial("upgradeGear");
+        persist();
+        render();
+      } else drawDialog();
+      for (const [selector,left] of saved) {
+        const row=dialog.querySelector(selector);
+        if(row) row.scrollLeft=left;
+      }
+      if (["tab","item","slot","craft","back","donor","off","recycle","storeBulk"].includes(arg))
+        dialog.querySelector(".dialog-body").scrollTop=0;
+      return;
+    }
+    case "dummy":
+      modal("dummy");
+      return;
+    case "launchBattle": {
+      const e = W.enemyAt(g);
+      if (!e || g.battle) return;
+      const b = B.createBattle(g.heroes, e.level, {
+        partyId: g.selected,
+        enemyPartyId: e.id,
+        rng: () => W.random(g),
+      });
+      if (b.status === "invalid") {
+        msg(B.combatRuleText(b.error, lang));
+        return;
+      }
+      nextTurnAt = 0;
+      battleMarks(b);
+      g.battle = b;
+      ui.rates = false;
+
+      ui.auto = false;
+      persist();
+      navigation("battle");
+      return;
+    }
+    case "inspectUnit":
+      ui.inspectedId = Number(arg);
+      modal("unit");
+      return;
+    case "lineup":
+      T.plan(g).forEach((h, i) => {
+        g.heroes.find((q) => q.id === h.id).partyPosition = i + 1;
+      });
+      persist();
+      render();
+      return;
+    case "rate":
+      ui.speed = Number(arg);
+      try {
+        localStorage.setItem(speedKey, String(ui.speed));
+      } catch {}
+      ui.rates = false;
+      nextTurnAt = 0;
+      if (animating) updatePace();
+      else render();
+      return;
+    case "speed":
+      ui.rates = !ui.rates;
+      if (animating) updatePace();
+      else render();
+      return;
+    case "auto":
+      ui.rates = false;
+      ui.auto = !ui.auto;
+      if (animating) {
+        const btn = screen.querySelector('[data-act="auto"]');
+        btn.lastChild.textContent = ui.auto
+          ? t("Остановить авто", "Stop auto")
+          : t("Автобой", "Auto battle");
+      } else render();
+      return;
+    case "combat":
+      doCombat(arg);
+      return;
+    case "battleTarget": {
+      const a = B.currentUnit(g.battle);
+      if (a?.groupId === 1)
+        doCombat(a.partyPosition === 5 ? "swap" : "attack", Number(arg));
+      return;
+    }
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b && !b.disabled) action(b.dataset.act);
+});
+dialog.addEventListener("click", (e) => {
+  if (e.target === dialog) {
+    const r = dialog.getBoundingClientRect();
+    if (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    ) {
+      close();
+      scheduleCombat();
+    }
+  }
+});
+dialog.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  close();
+  scheduleCombat();
+});
+document.addEventListener("input",e=>{
+  const input=e.target;
+  if (!input.dataset.scale) return;
+  D.setDisplay(input.dataset.scale,input.value);
+  input.previousElementSibling.textContent=input.value+"%";
+  refreshMap();
+});
+document.addEventListener("change", (e) => {
+  const c = e.target,
+    k = c.dataset.change;
+  if (c.id === "save-file") {
+    readFile(c.files[0]);
+    c.value = "";
+    return;
+  }
+  if (k === "mapMotion") {
+    D.setDisplay("motion",c.checked);
+    refreshMap();
+    return;
+  }
+  if (k === "pauseHidden") {
+    pauseHidden = c.checked;
+    try {
+      localStorage.setItem(pauseKey, String(pauseHidden));
+    } catch {}
+    return;
+  }
+  if (c.dataset.transferHero) {
+    const id = Number(c.dataset.transferHero);
+    ui.checked = ui.checked.filter((n) => n !== id);
+    if (c.checked) ui.checked.push(id);
+    drawDialog();
+    return;
+  }
+  if (!k) return;
+  const n = Number(c.value);
+  if (k === "company") {
+    selectParty(n);
+    return;
+  }
+  if (k === "slot") {
+    applySlot(n);
+    return;
+  }
+  if (k === "city") {
+    ui.cityId = n;
+    render();
+    return;
+  }
+  if (k.startsWith("dummy-")) {
+    ui.dummy = ui.dummy || { weapon: 1, armor: 0, position: 1 };
+    ui.dummy[k.slice(6)] = n;
+  } else ui[k] = n;
+  if (ui.modal) drawDialog();
+  else render();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && ui.modal === "partyRename" && !e.isComposing) {
+    e.preventDefault();
+    action("nameParty");
+    return;
+  }
+  if (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    e.repeat ||
+    /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
+  )
+    return;
+  if (e.key === "Escape" && !ui.modal && ui.view !== "home") {
+    e.preventDefault();
+    if (ui.full || ui.pane) {
+      ui.full = false;
+      ui.pane = null;
+      placeWindows();
+      return;
+    }
+    modal("pause");
+    return;
+  }
+  if (!ui.modal && g && !g.battle && ui.view !== "home") {
+    const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (n) {
+      e.preventDefault();
+      const company = T.companyList(g)[Number(n[1])-1];
+      if (company) selectParty(company.id);
+      return;
+    }
+  }
+  if (ui.modal || ui.view !== "map" || !g) return;
+  const dir = {
+    ArrowLeft: [-1, 0],
+    KeyA: [-1, 0],
+    ArrowRight: [1, 0],
+    KeyD: [1, 0],
+    ArrowUp: [0, -1],
+    KeyW: [0, -1],
+    ArrowDown: [0, 1],
+    KeyS: [0, 1],
+  }[e.code];
+  if (dir) {
+    e.preventDefault();
+    const p = W.party(g),
+      c = { x: p.x + dir[0], y: p.y + dir[1] };
+    if (W.valid(c.x, c.y, g)) walk(c);
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) animating?.abort();
+  scheduleCombat();
+});
+render();
+
+function placeWindows() {
+  const pane = document.querySelector(".map-pane"),
+    hud = pane?.querySelector(".trail-head");
+  if (!pane) return;
+  pane.querySelector('[data-act="map:dock"]').hidden = !(ui.pane || ui.full);
+  pane
+    .querySelector('[data-act="map:rich"]')
+    .setAttribute("aria-pressed", !!ui.rich);
+  pane.classList.toggle("expanded", !!ui.full);
+  pane.classList.toggle("floating", !!ui.pane && !ui.full);
+  pane
+    .querySelector('[data-act="map:full"]')
+    .setAttribute("aria-pressed", !!ui.full);
+  pane
+    .querySelector('[data-act="map:roads"]')
+    .setAttribute("aria-pressed", !!ui.roads);
+  for (let [win, state] of [
+    [pane, ui.full ? null : ui.pane],
+    [hud, ui.pathBox],
+  ]) {
+    if (!win) continue;
+    win.classList.toggle("moved", !!state);
+    if (!state) {
+      win.removeAttribute("style");
+      continue;
+    }
+    const maxW = win === pane ? innerWidth : pane.clientWidth,
+      maxH = win === pane ? innerHeight : pane.clientHeight;
+    if (state.width && !win.classList.contains("slim")) {
+      win.style.width = Math.min(maxW, state.width) + "px";
+      win.style.height = Math.min(maxH, state.height) + "px";
+    }
+    win.style.left =
+      Math.max(0, Math.min(maxW - win.offsetWidth, state.x)) + "px";
+    win.style.top =
+      Math.max(0, Math.min(maxH - win.offsetHeight, state.y)) + "px";
+  }
+}
+window.addEventListener("resize", placeWindows);
+let drag = null,
+  skipClick = false;
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  skipClick = false;
+  const entry = e.target.closest('.company-entry > [data-act^="company:"]')?.closest(".company-entry");
+  if (entry && g && !g.battle && g.parties.length>1) {
+    drag = {type:"company",id:e.pointerId,x:e.clientX,y:e.clientY,entry};
+    return;
+  }
+  let hero = e.target.closest("[data-hero]"),
+    grip = e.target.closest("[data-drag]"),
+    win = e.target.closest(".trail-head,.floating");
+  const rect = win?.getBoundingClientRect();
+  let size =
+    rect && e.clientX > rect.right - 20 && e.clientY > rect.bottom - 20;
+  if (!grip && !hero?.dataset.hero && !size) return;
+  if (
+    hero &&
+    e.pointerType === "touch" &&
+    !e.target.closest(".portrait,.fighter-art")
+  )
+    return;
+  if (hero && e.target.closest(".portrait")) e.preventDefault();
+  const type =
+    grip?.dataset.drag ||
+    (hero ? "hero" : win.matches(".floating") ? "pane" : "path");
+  if (type === "pane" && ui.full) return;
+  if (type !== "hero")
+    win = document.querySelector(type === "pane" ? ".map-pane" : ".trail-head");
+  let r = win?.getBoundingClientRect();
+  drag = {
+    wasResized: ui.pathBox?.resized,
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    type,
+    hero,
+    size,
+    win,
+    init: r && {
+      x: type === "pane" ? r.left : win.offsetLeft,
+      y: type === "pane" ? r.top : win.offsetTop,
+      width: r.width,
+      height: r.height,
+    },
+  };
+});
+document.addEventListener("dragstart", (e) => {
+  if (e.target.closest("[data-hero]")) e.preventDefault();
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  let d = drag,
+    x = e.clientX - d.x,
+    y = e.clientY - d.y;
+  if (!d.started && Math.hypot(x, y) < 5) return;
+  d.started = skipClick = true;
+  if (d.entry) {
+    d.entry.classList.add("reordering");
+    d.drop?.classList.remove("insert-before","insert-after");
+    d.drop = document.elementFromPoint(e.clientX,e.clientY)?.closest(".company-entry");
+    const list = d.entry.closest(".map-side") || d.entry.parentElement, rect = list.getBoundingClientRect();
+    if (e.clientY < rect.top+24) list.scrollTop -= 12;
+    if (e.clientY > rect.bottom-24) list.scrollTop += 12;
+    if (d.drop && d.drop!==d.entry) {
+      d.after = !!(d.entry.compareDocumentPosition(d.drop) & Node.DOCUMENT_POSITION_FOLLOWING);
+      d.drop.classList.add(d.after?"insert-after":"insert-before");
+    }
+    return;
+  }
+  if (d.hero) {
+    // Scroll gradually at the viewport edges without recentering the whole panel.
+    if (!dialog.open && d.hero.closest(".roster-row") && e.clientY < 48)
+      window.scrollBy({ top: -12, behavior: "instant" });
+    if (!d.copy) {
+      const hero = g.heroes.find(h=>h.id===+d.hero.dataset.hero);
+      if (hero) for (const slot of document.querySelectorAll(".fighter[data-slot]")) {
+        const n = +slot.dataset.slot, w = hero.weapon.equipmentClass;
+        if (n!==5) slot.classList.add(n===w || n===w+1 ? "role-fit" : "role-dim");
+      }
+      let copy = d.hero.querySelector(".portrait").cloneNode(true);
+      copy.className = "carried";
+      Object.assign(copy.style, {
+        top: e.clientY + "px",
+        left: e.clientX + "px",
+      });
+      d.copy = copy;
+      (dialog.open ? dialog : document.body).append(copy);
+    }
+    Object.assign(d.copy.style, {
+      top: e.clientY + "px",
+      left: e.clientX + "px",
+    });
+    d.drop?.classList.remove("drop-here");
+    d.drop = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest("[data-slot]");
+    d.drop?.classList.add("drop-here");
+  } else {
+    let a = d.init;
+    ui[d.type === "pane" ? "pane" : "pathBox"] = d.size
+      ? {
+          ...a,
+          width: Math.max(245, a.width + x),
+          height: Math.max(125, a.height + y),
+        }
+      : { ...a, x: a.x + x, y: a.y + y };
+    if (d.type === "path") {
+      ui.pathBox.resized = d.size || d.wasResized;
+      if (!ui.pathBox.resized) ui.pathBox.height = null;
+    }
+    placeWindows();
+  }
+});
+function release(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  if (d.entry) {
+    d.entry.classList.remove("reordering");
+    d.drop?.classList.remove("insert-before","insert-after");
+    if (e.type==="pointerup" && d.started && d.drop && d.drop!==d.entry && d.entry.isConnected && d.drop.parentNode===d.entry.parentNode) {
+      const list = d.entry.parentNode, scrollBox = list.closest(".map-side") || list, top = scrollBox.scrollTop;
+      list.insertBefore(d.entry,d.after?d.drop.nextSibling:d.drop);
+      g.companyOrder = [...list.querySelectorAll("[data-company-row]")].map(el=>+el.dataset.companyRow);
+      persist();
+      const fresh = document.createElement("template");
+      fresh.innerHTML = T.companies(g);
+      list.replaceChildren(...fresh.content.firstElementChild.childNodes);
+      scrollBox.scrollTop = top;
+    }
+    return;
+  }
+  if (d.hero) document.querySelectorAll(".role-fit,.role-dim").forEach(slot=>slot.classList.remove("role-fit","role-dim"));
+  d.copy?.remove();
+  d.drop?.classList.remove("drop-here");
+  if (
+    e.type === "pointerup" &&
+    d.started &&
+    d.hero &&
+    d.drop &&
+    d.drop !== d.hero
+  ) {
+    let from = d.hero,
+      to = d.drop;
+    if (+from.dataset.slot === +to.dataset.slot) return;
+    if (+to.dataset.slot === 0) [from, to] = [to, from];
+    ui.heroId = Number(from.dataset.hero);
+    applySlot(Number(to.dataset.slot));
+  }
+}
+document.addEventListener("pointerup", release);
+document.addEventListener("pointercancel", release);
+document.addEventListener(
+  "click",
+  (e) => {
+    if (skipClick) {
+      skipClick = false;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  },
+  true,
+);

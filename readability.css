@@ -1,0 +1,72 @@
+/* Keep hit areas and map tiles independent from type preferences. */
+body {
+  --type: var(--text-ui,1);
+  font-size: calc(1rem * var(--type));
+}
+.map-readout { --type:var(--text-map,1); max-width:calc(100% - 16px); overflow-wrap:anywhere }
+.map-side,.map-hud,.map-caption { --type:var(--text-panels,1) }
+.view-battle { --type:var(--text-combat,1) }
+#overlay { --type:var(--text-windows,1); overflow-wrap:anywhere }
+.map-side,.map-hud,.view-battle,#overlay {
+  font-size:calc(1rem * var(--type));
+}
+.map-side,.trail-head,.tile-card,.company-entry,.dialog-body { overflow-wrap:anywhere }
+#overlay:is([data-view="dawn"],[data-view="log"]) { width:min(960px,calc(100vw - 24px)) }
+#overlay[data-view="rebirth"] { width:min(670px,calc(100vw - 24px)) }
+#overlay[data-view="settings"] .tabs { flex-wrap:wrap }
+.scale-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:4px 12px;
+  margin:12px 0;
+}
+.scale-row output { color:var(--gold2); font-variant-numeric:tabular-nums }
+.scale-row input { grid-column:1/-1; width:100%; padding:0; height:24px; accent-color:#efc477; cursor:pointer }
+#overlay .event-line { display:flex; align-items:flex-start; gap:.7em; line-height:1.45 }
+#overlay .event-line svg { flex:none; margin-top:.17em }
+#overlay .event-battle { color:#ff9389 }
+#overlay .event-heal { color:#8ae6b2 }
+#overlay .event-build { color:#ffdb8e }
+#overlay .event-stock { color:#cbdbed }
+#overlay .event-time { color:#9ed3f7 }
+#overlay .event-event { color:#e4ebf6 }
+#overlay .journal-list article { padding:12px 0; display:grid; grid-template-columns:minmax(8em,auto) 1fr; align-items:baseline; gap:10px }
+#overlay .journal-list article small { color:#a9bcd5; font-variant-numeric:tabular-nums }
+.finished-goals { margin:14px 0 }
+.finished-goals > summary { color:#98ddba }
+.finished-goals details { margin-left:10px }
+.company-entry > [data-act^="company:"] { cursor:grab; user-select:none; touch-action:none }
+.company-entry.reordering { opacity:.55 }
+.company-entry.insert-before { box-shadow:0 -3px #ffd685 }
+.company-entry.insert-after { box-shadow:0 3px #ffd685 }
+.fighter strong { display:flex; align-items:center; gap:4px; min-height:1.9em; max-width:100% }
+.fighter strong .ic { width:1.05em; height:1.05em }
+.fighter.off-role { border-color:#e8ac53; box-shadow:inset 0 0 0 1px #f8b34166 }
+.fighter.off-role > small { color:#ffce76; font-weight:600 }
+.fighter.on-role .role-dot,.talent-lamp {
+  display:inline-block; width:.5em; height:.5em; border-radius:50%; flex:none;
+  background:#6c7f92; vertical-align:.08em; margin-right:.3em
+}
+.fighter.on-role .role-dot,.talent-lamp.on { background:#74dfad; box-shadow:0 0 7px #51bf8466 }
+.talent-lamp.conditional { background:#ffcf77 }
+.fighter.role-fit { border-color:#91f6bf; box-shadow:0 0 0 2px #69c298,0 0 18px #5dd69855 }
+.fighter.role-dim:not(.drop-here) { opacity:.47 }
+.fighter.drop-here { outline:2px solid #ffe092 }
+.learning { display:inline-block; letter-spacing:-.1em; color:#89dfbd; margin-left:.45em; font-size:.73em }
+.talent-preview { padding:12px 14px; border-radius:6px; background:#08192c99; margin:12px 0 }
+.talent-preview li { margin:.4em 0 }
+.talent-preview b { color:#9de7c1; font-variant-numeric:tabular-nums }
+.talent-preview ul { padding:0; margin:0; list-style:none }
+.talent-preview li + li { border-top:1px solid var(--line); padding-top:.5em }
+.status-set,.game-nav,.town-stock { flex-wrap:wrap }
+.map-side .town-stock { row-gap:5px }
+@media(min-width:1050px) {
+  .view-map .map-main { grid-template-columns:minmax(0,1fr) clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))) }
+}
+@media(max-width:660px) {
+  #overlay .journal-list article { grid-template-columns:1fr; gap:3px }
+  .fighter strong { gap:2px; justify-content:center; width:100% }
+  .fighter.on-role .role-dot { margin:0 }
+  .formation { overflow-x:auto; padding:3px; grid-template-columns:repeat(5,minmax(calc(59px * var(--type)),1fr)) }
+}

@@ -1,0 +1,64 @@
+/* Float above the nameplate, level with the weapon badge on the other side. */
+.arena .field-tag .combat-seals {
+  position: absolute;
+  right: -3px;
+  bottom: calc(100% - 4px);
+  display: inline-flex;
+  gap: 2px;
+  z-index: 2;
+}
+.combat-seal {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid #88ddec;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 25%, #1b4960, #081827 74%);
+  box-shadow: 0 1px 3px #070c17d9, inset 0 0 0 1px #021520;
+}
+.combat-seal.seal-skull,
+.combat-seal.seal-blade {
+  border-color: #ff8580;
+  background: radial-gradient(ellipse at 50% 25%, #612437, #260e1c 74%);
+}
+.combat-seal.seal-fragile {
+  border-color: #ffc380;
+  background: radial-gradient(ellipse at 50% 25%, #533323, #271516 74%);
+}
+.combat-seal svg {
+  display: block;
+  width: 78%;
+  height: 78%;
+  pointer-events: none;
+}
+.combat-seal-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0.65rem 0;
+  padding: 0.65rem;
+  border-radius: 6px;
+  background: #06101e77;
+  color: #ffe2ac;
+}
+.combat-seal-notes > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.combat-seal-notes small {
+  color: #c5d4df;
+  line-height: 1.35;
+}
+@media (max-width: 850px), (max-height: 570px) {
+  .arena .field-tag .combat-seals {
+    right: 0;
+    bottom: calc(100% - 1px);
+    gap: 1px;
+  }
+  .arena .combat-seal {
+    width: 18px;
+    height: 18px;
+  }
+}

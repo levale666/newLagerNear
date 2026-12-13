@@ -1,0 +1,172 @@
+import * as W from "./world.mjs";
+import * as H from "./hero.mjs";
+import {t, lang, esc, btn, portrait} from "./ui.mjs";
+
+const name = h => esc(H.heroName(h, lang));
+const company = (g,h) => esc(W.partyName(g.parties.find(p => p.id === h.partyId), lang));
+const range = (low,high) => low === high ? String(low) : low + "–" + high;
+
+function roster(g) {
+  const town = W.siteAt(g);
+  if (town?.type !== "city") return [];
+  return W.garrison(g,town).sort((a,b) =>
+    Number(b.partyId === g.selected) - Number(a.partyId === g.selected) ||
+    Number(b.fertility > 0) - Number(a.fertility > 0));
+}
+
+const matches = (a,b) => a.sex !== b.sex && a.generation === b.generation;
+const ready = (a,b) => a.fertility > 0 && b.fertility > 0 && !H.closelyRelated(a,b);
+
+export function startFamily(g,ui) {
+  const team = roster(g);
+  const first = team.find(a => a.fertility && team.some(b => matches(a,b) && ready(a,b))) ||
+    team.find(a => team.some(b => matches(a,b))) || team[0];
+  ui.parentA = first?.id;
+  ui.parentB = first && team.find(b => matches(first,b) && ready(first,b))?.id;
+}
+
+export function familySelection(g,ui) {
+  const team = roster(g);
+  const a = team.find(h => h.id === ui.parentA);
+  const partners = a ? team.filter(h => matches(a,h))
+    .sort((x,y) => Number(ready(a,y)) - Number(ready(a,x))) : [];
+  return {team, partners, a, b: partners.find(h => h.id === ui.parentB)};
+}
+
+function column(g, list, selected, first) {
+  const side = first ? "parentB" : "parentA";
+  const heading = first ? t("Второй родитель","Second parent") : t("Все герои города","All heroes in town");
+  const caption = first
+    ? (first.sex === 1 ? t("Женщины","Women") : t("Мужчины")) + t(" · поколение "," · generation ") + first.generation
+    : t("Выберите первого родителя","Choose the first parent");
+  const rows = list.map(h => {
+    const kin = first && H.closelyRelated(first,h);
+    const chosen = selected === h;
+    const sex = h.sex === 1 ? t("Мужчина","Male") : t("Женщина","Female");
+    return `<button type="button" data-act="${side}:${h.id}" class="parent-row" aria-pressed="${chosen}" ${kin ? "disabled" : ""}>
+      ${portrait(h)}
+      <span><strong><i aria-label="${sex}" title="${sex}">${h.sex === 1 ? "♂" : "♀"}</i> ${name(h)}</strong>
+      <small>${company(g,h)} · ${t("ур. ","Lv. ")}${h.level} · ${t("пок. ","gen. ")}${h.generation}</small></span>
+      <span class="parent-points ${kin || !h.fertility ? "low" : ""}">${kin ? t("Родство","Related") : t("Плодовитость","Fertility") + "<b>"+h.fertility+"</b>"}</span>
+    </button>`;
+  }).join("");
+  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption}</p>
+    <div class="parent-list">${rows || '<p>'+t("В городе нет подходящего героя. Выберите другого родителя или приведите ещё один отряд.","No match here. Choose another parent or bring another company to town.")+'</p>'}</div></section>`;
+}
+
+function pointsLabel(n,random = false) {
+  if (lang === "en") return "+" + n + (random ? " random" : "") + (n === 1 ? " point" : " points");
+  const form = n % 100 >= 11 && n % 100 <= 14 ? 2 :
+    n % 10 === 1 ? 0 : [2,3,4].includes(n % 10) ? 1 : 2;
+  return "+" + n + (random ? [" случайное очко"," случайных очка"," случайных очков"] : [" очко"," очка"," очков"])[form];
+}
+
+function training(plan, bonus) {
+  const rows = H.SKILLS.map(key => {
+    const cells = plan.rates.filter(r => r.key === key)
+      .map(r => "<td>" + range(...r.range) + "</td>").join("");
+    return '<tr><th scope="row">'+H.label(key,lang)+'</th>'+cells+'</tr>';
+  });
+  return `<section class="heir-training">
+    <header><h3>${t("Обучение навыков","Skill training")}</h3>
+      <span>${pointsLabel(bonus,true)} ${t("(макс. 10)","(cap 10)")}</span>
+    </header>
+    <table><thead><tr><th>${t("Навык","Skill")}</th><th>${t("Успех","Success")}</th><th>${t("Неудача","Failure")}</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table>
+  </section>`;
+}
+
+export function randomTalents() {
+  const ranks = H.RARITY_CHANCES.map((chance,i) => (i+1)+" · "+chance+"%").join("　");
+  const groups = Array.from({length:6}, (_,i) => {
+    const talentType = i + 1;
+    const label = (firstCondition,bonusType,secondCondition=0) =>
+      H.talentText({talentType,firstCondition,bonusType,secondCondition,bonusLevel:1},lang).split(" · ");
+    const conditions = Array.from({length:talentType <= 2 ? 4 : 3}, (_,n) => label(n+1,1)[0]);
+    const effects = (talentType === 2 ? [[1],[2]] : [[1],[2],[3,1],[3,2],[3,3],[4]])
+      .map(args => label(1,...args)[1]);
+    return '<li><strong>'+conditions.map(esc).join(" / ")+'</strong><br>'+effects.map(esc).join(" · ")+'</li>';
+  });
+  return `<details><summary>${t("Какие таланты могут выпасть?","What can a random talent grant?")}</summary>
+    <p>${t("Для каждой пустой ячейки игра выбирает одно условие и один бонус из той же группы. Здесь показан эффект за один ранг.",
+      "For each empty slot, one condition and one effect are drawn from the same group. Values below are per rank.")}</p>
+    <ul>${groups.join("")}</ul>
+    <p>${t("Шанс по рангам","Chance by rank")}<br>${ranks}</p></details>`;
+}
+
+function talentOption(talent) {
+  const {talentType, firstCondition:n, secondCondition, bonusType, bonusLevel:rank} = talent;
+  const weapon = H.weaponName(n,lang).toLowerCase();
+  const armour = t(["","латах","коже","робе"],["","plate","leather","robes"])[n];
+  const condition = t(
+    ["","Позиция "+n,"Атака по поз. "+n,"У соседа "+weapon,"Сосед в "+armour,"Оружие — "+weapon,"В "+armour],
+    ["","Position "+n,"Target in pos. "+n,"Ally with "+weapon,"Ally in "+armour,"With "+weapon,"In "+armour]
+  )[talentType];
+  const against = t(["атак","меча","лука","магии"],["attacks","melee","ranged","magic"])[secondCondition || 0];
+  const effect = t(["","урон","попадание","защ. от "+against,"здоровье"],
+    ["","damage","hit chance","def. vs "+against,"health"])[bonusType];
+  const pct = level => "+" + H.talentAmount(bonusType,level) + "%";
+  const gain = rank < 5 ? " → " + pct(rank + 1) : t(" (макс.)"," (max)");
+  return esc(condition)+" · "+esc(effect)+' <b>'+pct(rank)+gain+'</b>';
+}
+
+function talentRows(plan) {
+  const inherited = plan.talents.filter(row => row.choices.length);
+  const rows = inherited.map(({level,choices}) => {
+    const options = [...new Set(choices.map(talentOption))];
+    return '<tr><th scope="row">'+t("Ур. ","Lv. ")+level+'</th><td>'+
+      options.join(' <em>'+t("или","or")+'</em> ')+'</td></tr>';
+  }).join("");
+  const firstEmpty = plan.talents.find(row => !row.choices.length);
+  let next = "";
+  if (!rows) next = t("Нет наследуемых талантов. Случайные — на ур. 1, 5 и далее каждые 5 уровней.",
+    "No inherited talents. Random talents at levels 1, 5 and every 5 levels after that.");
+  else if (firstEmpty) next = firstEmpty.level < inherited.at(-1).level
+    ? t("На остальных уровнях талантов — случайный выбор.","Other talent slots roll randomly.")
+    : t("Дальше — случайные таланты каждые 5 ур.","Then a random talent every 5 levels.");
+  return `<section class="heir-talents">
+    <h3>${t("Наследуемые таланты","Inherited talents")}</h3>
+    ${rows ? '<p>'+t("Действуют с ур. 0. На указанном уровне получают +1 ранг.","Active from level 0. Gain one rank at the listed level.")+'</p><table><tbody>'+rows+'</tbody></table>' : ""}
+    ${next ? '<p>'+next+'</p>' : ""}
+  </section>`;
+}
+
+function heir(g,a,b) {
+  const plan = H.inheritance(a,b);
+  const reason = H.familyStatus(a,b,W.party(g),W.siteAt(g),g.parties);
+  const surname = esc(H.heroName({name:"",surname:a.surname},lang));
+  const attrs = plan.attributes.map(({key,range:bounds}) =>
+    '<span>'+H.label(key,lang)+'<strong>'+range(...bounds)+'</strong></span>').join("");
+  const capacity = plan.rates.reduce((sum,r) => sum + 10 - r.range[0], 0);
+  const bonus = Math.min(plan.points, capacity);
+  const unknown = t("Пол неизвестен","Sex unknown");
+  return `<article class="heir-sheet">
+    <div class="heir-summary">
+      <span class="heir-unknown" role="img" title="${unknown}" aria-label="${unknown}">?</span>
+      <div class="heir-id"><h3>${t("Наследник","Heir")} · ${surname}</h3>
+        <p>${company(g,a)} · ${t("пок. ","gen. ")}${a.generation + 1} · ${t("ур. 0","Lv. 0")}</p></div>
+      <div class="heir-stats">
+        <div class="heir-attrs">${attrs}</div>
+        <div class="heir-cost"><b>${t("К обучению","Training bonus")} ${pointsLabel(bonus)}</b> · ${t("0 ч, −1 к плодовитости у каждого","0 h, −1 fertility each")}</div>
+      </div>
+      ${btn("makeChild",t("Завести наследника","Welcome an heir"),"family","primary",reason ? "disabled" : "")}
+    </div>
+    ${reason ? '<p class="low">'+H.label(reason,lang)+'</p>' : ""}
+    <div class="heir-columns">${training(plan,bonus)}${talentRows(plan)}</div>
+  </article>`;
+}
+
+export function familyDialog(g,ui) {
+  const {team,partners,a,b} = familySelection(g,ui);
+  if (!a) return '<p>'+H.label("familyTown",lang)+'</p>';
+  const available = b || team.some(x => x.fertility && team.some(y => matches(x,y) && ready(x,y)));
+  const hint = !available ? t("В городе пока нет подходящей пары. Нужны мужчина и женщина одного поколения без близкого родства, у обоих хотя бы по 1 очку плодовитости.",
+    "No eligible pair in town yet. Choose an unrelated man and woman of the same generation with at least 1 fertility each.")
+    : !a.fertility ? H.label("fertility",lang)
+    : !partners.some(h => ready(a,h)) ? t("Для этого героя нет доступной пары. Выберите другого первого родителя.","No eligible match for this hero. Choose another first parent.")
+    : t("Выберите второго родителя, чтобы увидеть прогноз наследника.","Choose the second parent to preview the heir.");
+  return `<div class="family-room">
+    <div class="parent-columns">${column(g,team,a,null)}${column(g,partners,b,a)}</div>
+    <div class="family-result">${b ? heir(g,a,b) : '<p class="family-help" role="status">'+hint+'</p>'}</div>
+  </div>`;
+}

@@ -1,0 +1,805 @@
+import {
+  t,
+  lang,
+  esc,
+  btn,
+  ib,
+  icon,
+  options,
+  portrait,
+  meter,
+  labelLine,
+} from "./ui.mjs";
+import {unitMarks} from "./battle-marks.mjs";
+import * as T from "./tactics.mjs";
+import * as H from "./hero.mjs";
+import * as W from "./world.mjs";
+import { loadout } from "./forge.mjs";
+import * as B from "./combat.mjs";
+import {
+  role,
+  hr,
+  titleBlock,
+  partySelector,
+  tutorial,
+} from "./views.mjs";
+const nm = (h) => esc(H.heroName(h, lang));
+const roleIcon = (h) =>
+  ["shield", "sword", "bow", "wand"][h.weapon.equipmentClass] || "shield";
+export const chosenHero = (g, ui) =>
+  W.crew(g).find((h) => h.id === ui.heroId) || W.crew(g)[0];
+const profiles = [[],[1],[1,2],[2,3],[3]];
+function profile(pos) {
+  return pos===5 ? t("Лидер","Leader") : profiles[pos].map(n=>n===3?t("Магия","Magic"):H.weaponName(n,lang)).join(" / ");
+}
+function talentLamp(g,h,a) {
+  const live = h.groupId === 1 && h.health.damage < H.baseHp(h);
+  const conditional = a.talentType === 2 || (a.bonusType===3 && a.secondCondition);
+  const team = W.crew(g).map(q=>({...q,currentHp:q.health.damage < H.baseHp(q)?1:0}));
+  const match = live && H.compatibleTalent(a,h,team,null);
+  const pending = conditional && live && (a.talentType===2 || H.compatibleTalent({...a,secondCondition:0},h,team,null));
+  const hint = match ? t("Активен в строю","Active in this formation") : pending ?
+    t("Зависит от противника","Depends on the opponent") : t("Неактивен","Inactive");
+  return '<i class="talent-lamp '+(match?'on':pending?'conditional':'')+'" title="'+hint+'" aria-label="'+hint+'"></i>';
+}
+export function formationSlots(g, ui) {
+  const team = W.crew(g);
+  return (
+    '<div class="formation">' +
+    [4, 0, 1, 2, 3]
+      .map((i) => {
+        const h = team.find(
+          (h) => h.groupId === 1 && h.partyPosition === i + 1,
+        );
+        const good = h && i<4 && profiles[i+1].includes(h.weapon.equipmentClass);
+        const wrong = h && i<4 && !good;
+        const hint = profile(i+1) + (good ? t(" · Родная позиция даёт +50% базового урона"," · Preferred slot adds 50% base damage") : "");
+        return (
+          '<button title="'+hint+'" class="fighter ' + (wrong ? "off-role " : good ? "on-role " : "") +
+          (h && chosenHero(g, ui)?.id === h.id ? "chosen" : "") +
+          '" data-act="' +
+          (h ? "hero:" + h.id : "openRoster") +
+          '" data-slot="' +
+          (i + 1) +
+          '" data-hero="' +
+          (h?.id || "") +
+          '"><strong>' +
+          (i === 4
+            ? t("⚑ Лидер", "⚑ Leader")
+            : (i+1)+" · "+ profiles[i+1].map(w=>icon(["","sword","bow","wand"][w],16)).join("") +
+              (good ? '<i class="role-dot"></i>' : "")) +
+          '</strong><div class="fighter-art">' +
+          (h ? portrait(h) : icon("plus", 30)) +
+          '<span class="slot-num">' +
+          (h ? t("ур. ", "Lv. ") + h.level : "—") +
+          "</span>" +
+          (h
+            ? '<span class="role-icon">' + icon(roleIcon(h), 18) + "</span>"
+            : "") +
+          "</div><b>" +
+          esc(h ? H.heroName(h, lang).split(" ")[0] : t("Свободно", "Empty")) +
+          "</b><small>" +
+          (i === 4
+            ? t("Командир", "Leader")
+            : h
+              ? wrong ? t("⚠ Поз. ","⚠ Slot ") + h.weapon.equipmentClass + "–" + (h.weapon.equipmentClass+1) : role(h)
+              : t("В строй", "Assign")) +
+          "</small>" +
+          (h ? T.bar(g, h) : "") +
+          "</button>"
+        );
+      })
+      .join("") +
+    "</div>" +
+    T.counsel(g)
+  );
+}
+export function heroesView(g, ui) {
+  const team = W.crew(g),
+    h = chosenHero(g, ui),
+    en = W.enemyAt(g);
+  return (
+    '<main class="content-wrap">' +
+    titleBlock(
+      t("Герои экспедиции", "Expedition heroes"),
+      t(
+        "Состав отряда, боевой строй и развитие героев.",
+        "Company roster, formation and hero development.",
+      ),
+    ) +
+    '<div class="roster-top">' +
+    btn(
+      "split",
+      t("Разделить или объединить", "Split or merge"),
+      "split",
+      "soft",
+    ) +
+    btn("dummy", t("Манекен", "Training dummy"), "focus", "soft") +
+    (en
+      ? btn("prepare", t("К бою", "Prepare for battle"), "swords", "primary")
+      : "") +
+    "</div>" +
+    tutorial(g, true) +
+    '<section class="panel"><div class="section-title"><h2>' +
+    t("Боевой строй", "Battle formation") +
+    '</h2><span class="quiet">' +
+    team.filter((h) => h.groupId === 1).length +
+    " / 5</span></div>" +
+    formationSlots(g, ui) +
+    '</section><div class="roster-grid"><section class="panel"><div class="section-title"><h2>' +
+    t("Состав", "Roster") +
+    '</h2><span class="quiet">' +
+    team.length +
+    '</span></div><div class="roster-list">' +
+    [1, 0]
+      .map((group) => {
+        const list = team.filter((q) => Number(q.groupId === 1) === group);
+        if (!list.length) return "";
+        const rows = list
+          .map(
+            (q) =>
+              '<button data-act="hero:' +
+              q.id +
+              '" data-hero="' +
+              q.id +
+              '" data-slot="' +
+              (q.groupId === 1 ? q.partyPosition : 0) +
+              '" class="roster-row ' +
+              (q === h ? "selected" : "") +
+              '">' +
+              portrait(q) +
+              "<span><b>" +
+              nm(q) +
+              "</b><small>" +
+              role(q) +
+              " · " +
+              t("ур. ", "Lv. ") +
+              q.level +
+              "</small>" +
+              T.bar(g, q) +
+              "</span><i>" +
+              (q.groupId === 1
+                ? "#" + q.partyPosition
+                : t("Резерв", "Reserve")) +
+              "</i></button>",
+          )
+          .join("");
+        return group
+          ? rows
+          : '<details class="reserve-list" ' +
+              (ui.reserveOpen || h?.groupId !== 1 ? "open" : "") +
+              "><summary>" +
+              t("Резерв", "Reserve") +
+              " · " +
+              list.length +
+              "</summary><p>" +
+              t(
+                "Идут со всеми, помогают собирать и нести груз. Выберите героя, чтобы поставить его в строй.",
+                "They travel together, gather and carry supplies. Select a hero to put them in formation.",
+              ) +
+              "</p>" +
+              rows +
+              "</details>";
+      })
+      .join("") +
+    "</div></section>" +
+    heroDetail(g, h) +
+    "</div>" +
+    partySelector(g) +
+    "</main>"
+  );
+}
+function learning(skill) {
+  const rate = (skill.expingPlus+skill.expingMinus)/2;
+  const hint = t("Средний опыт за попытку при равных шансах успеха и неудачи","Average XP per attempt at equal odds") + " · "+rate;
+  return rate < 6 ? "" : '<span class="learning" title="'+hint+'">'+(rate>=8?"▲▲":"▲")+'</span>';
+}
+function heroDetail(g, h) {
+  if (!h) return "";
+  const [health, hp] = T.healthPair(g, h);
+  const severe = h.health.damage >= H.baseHp(h);
+  const talents = h.talentList
+    .map((a, i) =>
+      a
+        ? '<div class="talent"><span>' +
+          talentLamp(g,h,a) +
+          esc(H.talentText(a, lang)) +
+          "</span>" +
+          btn(
+            "reroll:" + i,
+            t("Сменить", "Reroll"),
+            "undo",
+            "tiny-btn",
+            a.bonusLevel < 2 ? "disabled" : "",
+          ) +
+          "</div>"
+        : "",
+    )
+    .join("");
+  const fam = H.relatives(h, g.heroes);
+  const list = (a) => (a.length ? a.map(nm).join(", ") : "—");
+  return (
+    '<section class="panel hero-detail"><div class="hero-heading">' +
+    portrait(h) +
+    '<div><span class="eyebrow">' +
+    role(h) +
+    " · " +
+    t("ур. ", "Lv. ") +
+    h.level +
+    "</span><h2>" +
+    nm(h) +
+    "</h2><p>" +
+    t("Поколение ", "Generation ") +
+    h.generation +
+    '</p></div></div><div class="char-meter">' +
+    labelLine(t("Здоровье", "Health"), health + " / " + hp) +
+    meter(health, hp, "health") +
+    T.woundBar([h]) +
+    "</div>" +
+    (severe
+      ? '<p class="reason">' +
+        t(
+          "Отдых сначала снимает красную шкалу ранений, затем возвращает здоровье и бонусные HP.",
+          "Rest clears red wounds first, then restores health and bonus HP.",
+        ) +
+        "</p>"
+      : "") +
+    '<div class="char-meter">' +
+    labelLine(t("Опыт", "Experience"), h.currentExp + " / " + H.xpForLevel(h)) +
+    meter(h.currentExp, H.xpForLevel(h)) +
+    '</div><div class="attribs">' +
+    T.attributes(h) +
+    "</div>" +
+    '<div class="field-row"><label>' +
+    t("Место в строю", "Formation slot") +
+    '<select data-change="slot">' +
+    options(
+      [
+        [0, t("Резерв", "Reserve")],
+        ...[1, 2, 3, 4, 5].map((n) => [
+          n,
+          n + " · " + profile(n),
+        ]),
+      ],
+      h.groupId === 1 ? h.partyPosition : 0,
+    ) +
+    "</select></label>" +
+    btn("rename", t("Переименовать", "Rename"), "", "soft") +
+    "</div>" +
+    "<details open><summary>" +
+    t("Снаряжение", "Equipment") +
+    "</summary>" +
+    loadout(g,h) +
+    "</details>" +
+    "<details><summary>" +
+    t("Навыки и обучение", "Skills and training") +
+    "</summary>" +
+    H.SKILLS.map(
+      (k) =>
+        '<div class="skill-line"><div>' +
+        H.label(k, lang) +
+        learning(h[k]) +
+        " <b>" +
+        h[k].mainStat +
+        "</b></div>" +
+        meter(h[k].currentExp, H.xpForSkill(h[k])) +
+        "<small>" +
+        h[k].currentExp +
+        "/" +
+        H.xpForSkill(h[k]) +
+        " XP · " +
+        t("успех", "success") +
+        " +" +
+        h[k].expingPlus +
+        " / " +
+        t("неудача", "failure") +
+        " +" +
+        h[k].expingMinus +
+        "</small></div>",
+    ).join("") +
+    "</details>" +
+    '<details data-topic="talent"><summary>' +
+    t("Таланты", "Talents") +
+    "</summary>" +
+    (talents ||
+      "<p>" +
+        t(
+          "Первый талант откроется на первом уровне.",
+          "The first talent unlocks at level one.",
+        ) +
+        "</p>") +
+    "</details>" +
+    '<details data-topic="family"><summary>' +
+    t("Родословная и перерождение", "Lineage and rebirth") +
+    "</summary>" +
+    labelLine(t("Родители", "Parents"), list(fam.parents)) +
+    labelLine(t("Дети", "Children"), list(fam.children)) +
+    labelLine(t("Братья и сёстры", "Siblings"), list(fam.siblings)) +
+    labelLine(t("Плодовитость", "Fertility"), h.fertility) +
+    "</details>" +
+    btn("rebirth", t("Прогноз перерождения", "Rebirth preview"), "spark", "soft full") +
+    '<div class="side-links">' +
+    btn("heroOrder:-1", t("Выше в списке", "Move earlier"), "", "tiny-btn") +
+    btn("heroOrder:1", t("Ниже в списке", "Move later"), "", "tiny-btn") +
+    "</div></section>"
+  );
+}
+const selectField = (title, key, rows, v) =>
+  '<label class="form-field">' +
+  title +
+  '<select data-change="' +
+  key +
+  '">' +
+  options(rows, v) +
+  "</select></label>";
+const hopt = (heroes) => heroes.map((h) => [h.id, H.heroName(h, lang)]);
+export function splitDialog(g, ui) {
+  const p = W.party(g),
+    team = W.crew(g),
+    other = g.parties.filter((q) => q !== p && !W.distance(q, p));
+  const target = other.find((q) => q.id === ui.transferId),
+    existing = target ? W.crew(g, target.id) : [];
+  const moving = team.filter((h) => ui.checked.includes(h.id)),
+    staying = team.filter((h) => !ui.checked.includes(h.id));
+  const name = target
+    ? esc(W.partyName(target, lang))
+    : t("Новый отряд", "New company");
+  const row = (h, selected, locked = false) =>
+    `<label class="split-row ${selected ? "moving" : locked ? "existing" : ""}">${portrait(h)}<span>${nm(h)}<small>${positionName(h)} · ${role(h)} · ${t("ур. ", "Lv. ")}${h.level}</small></span>${locked ? icon("check") : `<input type="checkbox" data-transfer-hero="${h.id}" ${selected ? "checked" : ""}>`}</label>`;
+  const disabled = !moving.length || (!target && !staying.length);
+  return `<div class="split-targets">${[null, ...other].map((q) => btn("dest:" + (q?.id || 0), q ? esc(W.partyName(q, lang)) : t("Новый отряд", "New company"), q ? "flag" : "plus", q === target || (!q && !target) ? "primary" : "soft")).join("")}</div>
+ <div class="split-actions">${btn("fillParty", t("Автоподбор", "Auto-fill"), "people", "tiny-btn")}${btn("clearParty", t("Снять выбор", "Clear selection"), "", "tiny-btn")}${target ? btn("allParty", t("Перевести всех", "Move all"), "", "tiny-btn") : ""}</div>
+ <div class="split-columns"><section><h3>${esc(W.partyName(p, lang))}</h3><b>${t("Останутся", "Staying")} · ${staying.length}</b>${staying.map((h) => row(h, false)).join("")}</section>
+ <section><h3>${name}</h3><b>${t("Перейдут", "Moving")} · ${moving.length}</b>${moving.map((h) => row(h, true)).join("")}
+ ${existing.length ? "<b>" + t("Уже в отряде", "Already there") + " · " + existing.length + "</b>" + existing.map((h) => row(h, false, true)).join("") : ""}</section></div>
+ <div class="transfer-summary"><span>${!target && !staying.length ? t("Оставьте хотя бы одного героя.", "Leave at least one hero behind.") : t("Груз делится пропорционально числу героев.", "Supplies are split in proportion to company size.")}</span>
+ ${btn("transfer", (target ? t("Перевести", "Transfer") : t("Создать отряд", "Create company")) + " · " + moving.length, "split", "primary", disabled ? "disabled" : "")}</div>`;
+}
+function positionName(h) {
+  return h.groupId !== 1
+    ? t("Резерв", "Reserve")
+    : h.partyPosition === 5
+      ? t("Лидер · 5", "Leader · 5")
+      : t("В строю · ", "Front · ") + h.partyPosition;
+}
+function talentPreview(h) {
+  const rows = h.talentList.map((a,i)=>{
+    if (!a) return "";
+    const level = i===1 ? 1 : (i-1)*5;
+    const rank = a.bonusLevel;
+    const step = [1,4].includes(a.bonusType) ? 10 : 5;
+    const gain = rank===5 ? t("Ранг 5 · максимум","Rank 5 · maximum") :
+      t("Ур. ","Lv. ")+level+" · +"+(step*rank)+"% → +"+(step*(rank+1))+"% ("+t("ранг ","rank ")+rank+" → "+(rank+1)+")";
+    return "<li>"+esc(H.talentText(a,lang))+"<br><b>"+gain+"</b></li>";
+  }).join("");
+  return rows ? '<div class="talent-preview"><h3>'+t("Таланты при повторной прокачке","Talents when levelling again")+'</h3><ul>'+rows+'</ul></div>' : "";
+}
+export function rebirthDialog(g, ui) {
+  const h = chosenHero(g, ui),
+    others = W.rebirthCandidates(g, h),
+    donor = others.find(v => v.id === ui.donor) || others[0],
+    points = H.rebirthGain(h);
+  const cost = donor && W.crew(g, donor.partyId).length === 1
+    ? t("Груз, кровь, долг времени и усталость отряда донора перейдут к вам.", "You inherit the donor company’s cargo, blood, time debt and fatigue.") : "";
+  return '<div class="rebirth-card">' + portrait(h) + "<div><b>" + nm(h) + "</b>" +
+    labelLine(t("Уровень", "Level"), h.level + " → 0") +
+    labelLine(t("Опыт", "Experience"), h.currentExp + " → 0") +
+    labelLine(t("Очки характеристик", "Attribute points"), "+" + points) + "</div></div><p>" +
+    t("За каждые 10 уровней одна случайная характеристика растёт на 1, максимум до 18. Навыки и таланты сохраняются.",
+      "Every ten levels grant one random attribute point, up to 18 per attribute. Skills and talents stay.") + "</p>" +
+    (donor && (donor.weapon.id || donor.armour.id) ? '<p>'+t("Вещи донора перейдут в хранилище.","The donor’s items will go to storage.")+'</p>' : "") +
+    talentPreview(h) +
+    (!points ? '<p class="reason">' + (H.ATTRIBUTES.some(k=>h[k]<18) ?
+      t("Нет прироста. Первый бонус на 10-м уровне.", "No gain. First bonus at level 10.") :
+      t("Все характеристики уже на максимуме.", "All attributes are at their limit.")) + "</p>" :
+    !donor ? '<p class="reason">' + t("Приведите обоих героев в одно свободное поселение. Уровень донора не важен.", "Bring both heroes to the same uncontested town. The donor can be any level.") + "</p>" :
+    selectField(t("Герой-донор любого уровня","Donor of any level"), "donor", others.map(d=>[d.id,H.heroName(d,lang) + t(" · ур. "," · Lv. ")+d.level+
+      (d.partyId===h.partyId ? t(" · ваш отряд"," · your company") : t(" · другой отряд — "," · other company — ")+
+      W.partyName(g.parties.find(p=>p.id===d.partyId),lang))]), donor.id) +
+    '<p class="reason">' + nm(donor) + t(" покинет экспедицию навсегда. ", " will leave the expedition permanently. ") + cost + "</p>" +
+    btn("confirmRebirth",t("Подтвердить перерождение","Confirm rebirth"),"spark","danger"));
+}
+export function dummyDialog(g, ui) {
+  const h = chosenHero(g, ui),
+    v = ui.dummy || { weapon: 1, armor: 0, position: 1 };
+  const report = B.dummyReport(
+      h,
+      W.crew(g).filter((q) => q.groupId === 1),
+      v,
+    ),
+    m = report.selected;
+  return (
+    selectField(
+      t("Испытуемый герой", "Attacking hero"),
+      "heroId",
+      hopt(W.crew(g)),
+      h.id,
+    ) +
+    '<div class="field-row wrap">' +
+    selectField(
+      t("Оружие цели", "Target weapon"),
+      "dummy-weapon",
+      [1, 2, 3].map((n) => [n, H.weaponName(n, lang)]),
+      v.weapon,
+    ) +
+    selectField(
+      t("Броня цели", "Target armour"),
+      "dummy-armor",
+      [0, 1, 2, 3].map((n) => [n, H.armourName(n, lang)]),
+      v.armor,
+    ) +
+    selectField(
+      t("Позиция цели", "Target slot"),
+      "dummy-position",
+      [1, 2, 3, 4].map((n) => [n, n]),
+      v.position,
+    ) +
+    "</div>" +
+    '<div class="attribs"><div><small>' +
+    t("Попадание", "Hit chance") +
+    "</small><b>" +
+    m.chance +
+    "%</b></div><div><small>" +
+    t("Урон", "Damage") +
+    "</small><b>" +
+    m.damage +
+    "</b></div><div><small>DPS</small><b>" +
+    m.dps +
+    "</b></div><div><small>" +
+    t("Ожид. атак", "Expected attacks") +
+    "</small><b>" +
+    m.turns +
+    '</b></div></div><p class="quiet">' +
+    t(
+      "DPS рассчитан для одного удара в секунду. Показан потенциальный урон героя. Для атаки в бою он должен занять одну из первых четырёх позиций. Ожидаемое число атак учитывает промахи и последний удар.",
+      "DPS assumes one strike per second and shows the hero’s potential damage. To attack in battle, the hero must occupy one of the first four slots. Expected attacks include misses and the final hit.",
+    ) +
+    "</p><details><summary>" +
+    t("Сравнить позиции и снаряжение", "Compare positions and equipment") +
+    "</summary>" +
+    [
+      ...report.positions.map((r) => [
+        t("Позиция ", "Position ") + r.position,
+        r,
+      ]),
+      ...report.weapons.map((r) => [H.weaponName(r.weapon, lang), r]),
+      ...report.armor.map((r) => [H.armourName(r.armor, lang), r]),
+    ]
+      .map(([name, r]) =>
+        labelLine(
+          name,
+          r.chance +
+            "% · " +
+            r.expected +
+            " " +
+            t("ожид. урон", "expected damage"),
+        ),
+      )
+      .join("") +
+    "</details>"
+  );
+}
+export function prepareDialog(g, ui) {
+  const e = W.enemyAt(g),
+    v = B.validateFormation(g.heroes, g.selected);
+  return (
+    "<p>" +
+    t(
+      "Места 1–4 атакуют, пятое командует. Можно сражаться неполным строем. Если остался один лидер, он выйдет вперёд.",
+      "Slots 1–4 attack, slot 5 commands. Smaller groups can fight. A lone leader moves to the front.",
+    ) +
+    "</p>" +
+    formationSlots(g, ui) +
+    T.warning(g, e) +
+    (v.ok
+      ? ""
+      : '<p class="reason">' + B.combatRuleText(v.error, lang) + "</p>") +
+    '<div class="dialog-actions">' +
+    btn(
+      "launchBattle",
+      t("Вступить в бой", "Enter battle"),
+      "swords",
+      "primary",
+      v.ok && e ? "" : "disabled",
+    ) +
+    btn("nav:heroes", t("Изменить строй", "Edit formation"), "people", "soft") +
+    btn("dummy", t("Манекен", "Training dummy"), "focus", "soft") +
+    "</div>"
+  );
+}
+export function unitDetails(g, id) {
+  const battle = g.battle;
+  const unit = battle?.units.find((member) => member.id === id);
+  if (!unit) return "";
+  const actor = B.currentUnit(battle);
+  const prediction =
+    actor &&
+    B.allowedTargets(battle, "attack").some((target) => target.id === unit.id)
+      ? B.forecast(battle, actor, unit)
+      : null;
+  const talents = unit.talentList.filter(Boolean);
+  return (
+    '<div class="hero-heading">' +
+    portrait(unit) +
+    '<div><span class="eyebrow">' +
+    role(unit) +
+    " · " +
+    t("Позиция ", "Position ") +
+    unit.partyPosition +
+    "</span><h3>" +
+    nm(unit) +
+    "</h3></div></div>" +
+    unitMarks(battle,unit,true) +
+    labelLine(t("Здоровье", "Health"), unit.currentHp + " / " + unit.maxHp) +
+    T.woundBar([unit]) +
+    (unit.temporaryHp
+      ? labelLine(
+          t("Временные HP от перевязок", "Temporary HP from bandages"),
+          unit.temporaryHp,
+        )
+      : "") +
+    loadout(g,unit,true) +
+    labelLine(
+      t("Инициатива в раунде", "Round initiative"),
+      battle.initiative[unit.id] ?? "—",
+    ) +
+    (unit.partyPosition === 5
+      ? '<p class="reason">' +
+        t(
+          "Командир может менять позицию и перевязывать раны. Временные HP исчезнут после боя.",
+          "Leaders can swap positions and bandage wounds. Temporary HP expire after combat.",
+        ) +
+        "</p>"
+      : "") +
+    (prediction
+      ? labelLine(
+          t("Попадание активного бойца", "Active fighter hit chance"),
+          prediction.chance + "%",
+        ) +
+        labelLine(t("Урон при попадании", "Damage on hit"), prediction.damage)
+      : "") +
+    '<div class="attribs">' +
+    H.ATTRIBUTES.map(
+      (key) =>
+        "<div><small>" +
+        H.label(key, lang) +
+        "</small><b>" +
+        unit[key] +
+        "</b></div>",
+    ).join("") +
+    "</div>" +
+    H.SKILLS.map((key) =>
+      labelLine(H.label(key, lang), unit[key].mainStat),
+    ).join("") +
+    '<h3 class="detail-title">' +
+    t("Таланты", "Talents") +
+    "</h3>" +
+    (talents.length
+      ? talents
+          .map((talent) => "<p>" + esc(H.talentText(talent, lang)) + "</p>")
+          .join("")
+      : "<p>" + t("Пока нет талантов.", "No talents yet.") + "</p>")
+  );
+}
+export function battleView(g, ui) {
+  const b = g.battle,
+    actor = B.currentUnit(b),
+    turn = actor?.groupId === 1,
+    over = b.status !== "active";
+  const targets = actor
+    ? B.allowedTargets(b, actor.partyPosition === 5 ? "swap" : "attack")
+    : [];
+  const upcoming = b.order
+    .slice(b.cursor)
+    .map((id) => b.units.find((q) => q.id === id))
+    .filter((q) => q.currentHp > 0);
+  const order = over
+    ? ""
+    : '<div class="initiative-order"><span>' +
+      t("Порядок ходов", "Turn order") +
+      "</span>" +
+      upcoming
+        .map(
+          (q) =>
+            '<span class="initiative-unit ' +
+            (q.groupId === 666 ? "enemy" : "") +
+            '" title="' +
+            nm(q) +
+            " · " +
+            t("Инициатива ", "Initiative ") +
+            b.initiative[q.id] +
+            '">' +
+            portrait(q) +
+            "<small>" +
+            q.partyPosition +
+            "</small></span>",
+        )
+        .join("") +
+      "</div>";
+  function line(side) {
+    return (
+      '<div class="battle-line ' +
+      (side === 1 ? "west" : "east") +
+      '">' +
+      b.units
+        .filter((q) => q.groupId === side && q.currentHp > 0)
+        .sort((a, b) => a.partyPosition - b.partyPosition)
+        .map((q) => {
+          const legal = turn && targets.some((o) => o.id === q.id),
+            f = legal && q.groupId === 666 ? B.forecast(b, actor, q) : null;
+          return (
+            '<article style="--slot:' +
+            q.partyPosition +
+            '" class="combat-card rank-' +
+            q.partyPosition +
+            (actor?.id === q.id ? " playing" : "") +
+            '"><button type="button" class="combatant ' +
+            (actor?.id === q.id ? "acting " : "") +
+            (legal ? "targetable" : "") +
+            '" data-act="battleTarget:' +
+            q.id +
+            '" ' +
+            (!legal ? "disabled" : "") +
+            '><div class="card-picture">' +
+            '<span class="sprite" style="--row:' +
+            (side === 1
+              ? q.weapon.equipmentClass -
+                1 +
+                ((q.weapon.equipmentClass === 1) === (q.sex === 2) ? 11 : 0)
+              : q.portrait + 3) +
+            '"></span></div><div class="field-tag">' +
+            unitMarks(b,q) +
+            '<span class="battle-weapon" title="' + H.weaponName(q.weapon.equipmentClass,lang) + '">' + icon(roleIcon(q),15) + '</span><b>' +
+            (q.partyPosition === 5 ? "⚑ " : "") +
+            (side === 1 ? nm(q).split(" ")[0] : nm(q).split(" ").at(-1)) +
+            "</b> " +
+            '<small class="hp-value">' +
+            q.currentHp +
+            " / " +
+            q.maxHp +
+            "</small>" +
+            meter(q.currentHp, q.maxHp, side === 1 ? "health" : "red") +
+            (side === 1 ? T.woundBar([q], true) : "") +
+            (f
+              ? '<small class="gold-text' + (f.counter ? " edge-hit" : "") + '" title="' +
+                t("Шанс попадания · средний урон с учётом промахов", "Hit chance · average damage including misses") +
+                (f.counter ? t(" · преимущество оружия", " · weapon advantage") : "") + '">' +
+                (f.counter ? "▲ " : "") + f.chance + "% · " + t("ср. урон ", "avg dmg ") + f.expected +
+                "</small>"
+              : "") +
+            '</div></button><div class="unit-summary">' +
+            ib(
+              "inspectUnit:" + q.id,
+              t("Сведения о бойце ", "Inspect fighter ") + H.heroName(q, lang),
+              "info",
+              "tiny-icon",
+            ) +
+            "</div></article>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+  return (
+    '<main class="battle-wrap" style="--ground:url(assets/field-' +
+    W.tile(g, W.party(g)) +
+    '.webp)"><div class="round-line">' +
+    btn("pause", t("Меню", "Menu"), "book", "tiny-btn") +
+    "<b>" +
+    t("Раунд ", "Round ") +
+    b.round +
+    "</b>" +
+    order +
+    "<b>⚔ " +
+    b.monsterLevel +
+    '</b></div><section class="arena">' +
+    line(1) +
+    line(666) +
+    '<div class="battle-wounds">' +
+    T.woundBar(b.units.filter((q) => q.groupId === 1)) +
+    "</div></section>" +
+    '<div class="battle-controls">' +
+    (over
+      ? "<h2>" +
+        (b.status === "victory"
+          ? t("Победа", "Victory")
+          : t("Поражение", "Defeat")) +
+        "</h2>"
+      : '<div class="turn-title"><span class="eyebrow">' +
+        (turn ? t("Ваш ход", "Your turn") : t("Ход противника", "Enemy turn")) +
+        "</span><b>" +
+        nm(actor) +
+        '</b></div><div class="battle-buttons">' +
+        btn(
+          "combat:wait",
+          t("Пропуск", "Wait"),
+          "clock",
+          "soft",
+          turn ? "" : "disabled",
+        ) +
+        btn(
+          "combat:bandage",
+          t("Перевязка", "Bandage"),
+          "heart",
+          "soft",
+          turn && B.allowedTargets(b, "bandage").length ? "" : "disabled",
+        ) +
+        btn(
+          "auto",
+          ui.auto
+            ? t("Остановить авто", "Stop auto")
+            : t("Автобой", "Auto battle"),
+          "swords",
+          ui.auto ? "primary" : "soft",
+        ) +
+        '<div class="pace">' +
+        btn(
+          "speed",
+          "×" + ui.speed + " ▴",
+          "clock",
+          "tiny-btn",
+          'aria-expanded="' + !!ui.rates + '"',
+        ) +
+        (ui.rates
+          ? "<div>" +
+            [1, 2, 4]
+              .map((n) =>
+                btn(
+                  "rate:" + n,
+                  "×" + n,
+                  "",
+                  ui.speed === n ? "primary" : "soft",
+                ),
+              )
+              .join("") +
+            "</div>"
+          : "") +
+        "</div>" +
+        "</div>") +
+    "</div>" +
+    '<details class="combat-log"><summary>' +
+    icon("journal", 16) +
+    " " +
+    esc(B.formatBattleEvent(b, b.log.at(-1), lang)) +
+    "</summary><div>" +
+    b.log
+      .slice(-12)
+      .reverse()
+      .map((e) => "<p>" + esc(B.formatBattleEvent(b, e, lang)) + "</p>")
+      .join("") +
+    "</div></details></main>"
+  );
+}
+
+function experienceTrack(start, end) {
+  return `<span class="meter xp-track"><i style="width:${start}%"></i><i style="width:${Math.max(0, end - start)}%"></i></span>`;
+}
+export function battleReport(g, r) {
+  const won = r.status === "victory";
+  const cards = r.fighters
+    .map((old) => {
+      const hero = g.heroes.find((h) => h.id === old.id);
+      const [hp, max] = T.healthPair(g, hero);
+      const gained = hero.currentExp - old.xp +
+        50 * (hero.level - old.level) * (hero.level + old.level + 1);
+      const prev = Math.min(100, (100 * old.xp) / old.limit);
+      const end = Math.min(100, (100 * hero.currentExp) / H.xpForLevel(hero));
+      const up = hero.level > old.level;
+      const gains = r.skillUps
+        .filter((s) => s.id === old.id)
+        .map((s) => H.label(s.key, lang) + " +" + (s.to - s.from));
+      const talents = Math.floor(hero.level / 5) - Math.floor(old.level / 5) + Number(up && old.level === 0);
+      if (talents) gains.unshift(t("Таланты · улучшений ", "Talent advances ") + talents);
+      return `<article class="result-hero">${portrait(hero)}
+ <div><div class="result-name"><b>${nm(hero)}</b><span class="${up ? "gain" : ""}">${t("ур. ", "Lv. ")}${up ? old.level + " → " : ""}${hero.level}</span></div>
+ <div class="result-metrics"><div>HP ${hp} / ${max}${meter(hp, max, hp ? "health" : "red")}${T.woundBar([hero], true)}</div>
+ <div>${t("Опыт", "XP")} ${hero.currentExp} / ${H.xpForLevel(hero)} <strong>+${gained}</strong>${up ? experienceTrack(prev, 100) + experienceTrack(0, end) : experienceTrack(prev, end)}</div></div>
+ ${gains.length ? '<small class="gain">↑ ' + gains.join(" · ") + "</small>" : ""}</div></article>`;
+    })
+    .join("");
+  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
+<div class="result-team">${cards}</div>
+${won ? "<p>" + t("Здоровье после боя без временных HP перевязок. Отдых сначала снимает красные ранения.", "Health after temporary bandages expire. Rest clears red wounds first.") + "</p>" : T.rescue(g)}
+${W.captured(g) ? "" : btn("close", t("Продолжить поход", "Continue expedition"), "flag", "primary")}`;
+}

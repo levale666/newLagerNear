@@ -1,0 +1,149 @@
+/* Inventory shares the map's navy, brass and warm parchment palette. */
+#overlay[data-view="forge"] {
+  width:min(1170px,96vw); height:min(90dvh,920px);
+  background:linear-gradient(145deg,#192f49,#101d31 70%);
+}
+#overlay[data-view="forge"] .dialog-head {
+  background:linear-gradient(95deg,#101c30 14%,#101c3099),url(assets/guild.webp) 50% 56%/cover;
+  padding:10px 18px;
+}
+#overlay[data-view="forge"] .dialog-body {flex:1;padding:0 18px 18px;scrollbar-gutter:stable}
+.ig,.ig-slots {font-variant-numeric:tabular-nums;line-height:1.38}
+.ig {--br:1px solid #93b2d23d;--amber:#ffda91}
+.ig small,.ig-card small,.ig-hint {font-size:.9em;color:#b9cde1}
+.ig :is(h3,h4,p) {margin:.3em 0}
+.ig h3 {font-size:1.5em;color:#ffe4ad}
+.ig h4 {font-size:1.14em;color:var(--amber)}
+.ig button:not(:disabled):hover {border-color:#ffc76f;filter:brightness(1.15)}
+.ig button:disabled {opacity:.55}
+.ig-top,.ig-bar,.ig-line,.ig-worn,.ig-deltas,.ig-title,.ig-chip,.ig-top>b {display:flex;align-items:center;gap:7px}
+.ig-line,.ig-worn,.ig-deltas {flex-wrap:wrap}
+.ig-top {flex-wrap:wrap;justify-content:space-between;padding:12px 0;border-bottom:var(--br);position:sticky;top:0;z-index:2;background:#172b43}
+.ig-top>b {color:var(--amber);white-space:nowrap;padding-right:5px}
+.ig-chip {
+  font:inherit;font-size:.92em;font-weight:500;justify-content:center;padding:6px 10px;
+  color:#d7e5f4;border:var(--br);border-radius:7px;background:#102035;min-height:34px;
+}
+.ig-chip[aria-pressed=true] {color:#ffe3a7;border-color:#d8ad63;background:#4b4033}
+.ig-top .ig-chip {font-size:1em;font-weight:600;padding:8px 15px}
+.ig-top .ig-chip[aria-pressed=true] {background:linear-gradient(#fee6a8,#eabf76);color:#322411}
+.ig-production {padding:11px 0;border-bottom:var(--br)}
+.ig-store-bar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-bottom:var(--br)}
+.ig-bar>b {font-size:.94em}
+.ig-strip,.ig-donors,.ig-faces {display:flex;min-width:0;gap:6px;overflow:auto;scrollbar-width:thin;scrollbar-color:#637c98 transparent}
+.ig-strip {flex:1;padding-bottom:2px}
+.ig-strip>* {flex:none}
+.ig-progress,.ig-rules,.ig-inspect {background:#0815248c;border:var(--br);border-radius:8px;margin:10px 0;padding:12px}
+.ig-progress {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.ig-progress progress {display:block;width:100%;height:11px;margin:4px 0;accent-color:#ffce76}
+.ig-rules .ig-line+.ig-line {margin-top:8px}
+.ig-roster {display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto) auto;align-items:center;gap:14px;padding:12px 0;border-bottom:var(--br)}
+.ig-roster>span {max-width:240px}
+.ig-roster>span small,.ig-card>span,.ig-card small,.ig-card strong {display:block}
+.ig-roster .ig-worn .ig-art {width:30px;height:30px}
+.ig-faces {padding:2px}
+.ig-roster>span strong,.ig-mismatch {color:var(--amber)}
+.ig-mismatch {font-size:.9em}
+.ig-worn .ig-chip {min-width:0;flex-wrap:wrap}
+.ig-worn .ig-mismatch {flex-basis:100%}
+.ig-faces button {flex:none;display:grid;justify-items:center;gap:4px;padding:2px;background:transparent;border:none;color:#c8d8ec;font:inherit;font-size:.85em}
+.ig-faces button[aria-pressed=true] {color:var(--amber);font-weight:700}
+.ig-faces button>span {display:block;position:relative;border:2px solid #56677d;border-radius:50%;background:#12213a;width:48px;height:48px}
+.ig-faces button[aria-pressed=true]>span {border-color:#ffdb87;box-shadow:0 0 0 2px #ac7c43}
+.ig-faces img.portrait {width:100%;height:100%;border:0;border-radius:50%}
+.ig-faces small {position:absolute;bottom:0;right:-1px;line-height:17px;min-width:17px;text-align:center;border-radius:50%;background:#102033;color:#ffe4a9}
+.ig-note,.ig-empty {color:#ffdf9d;padding:10px 0}
+.ig-filters {margin:12px 0 8px}
+.ig-hint {padding:6px 0 12px}
+.ig-grid,.ig-slots,.ig-compare,.ig-work,.ig-choices {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ig-grid {grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr))}
+.ig-slots {grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));margin:10px 0}
+.ig-card {
+  --rarity:#b1c6d9;
+  display:flex;flex-direction:column;gap:4px;padding:10px;
+  background:radial-gradient(ellipse at 10% 0%,color-mix(in srgb,var(--rarity) 16%,transparent),transparent 80%),#0b192b;
+  border:1px solid color-mix(in srgb,var(--rarity) 42%,#16263a);border-left:3px solid var(--rarity);
+  border-radius:8px;color:#e7eff8;text-align:left;overflow-wrap:anywhere;
+}
+.ig-card.tier-1 {--rarity:#e6edf9}
+.ig-card.tier-2 {--rarity:#75e5aa}
+.ig-card.tier-3 {--rarity:#7cbcff}
+.ig-card.tier-4 {--rarity:#d8a4ff}
+.ig-card.tier-5 {--rarity:#ffb94e}
+.ig-card .ig-title {display:flex;gap:9px;color:var(--rarity);margin-bottom:3px}
+.ig-title .ic {margin-left:auto;flex:none}
+.ig-title strong {font-size:1.02em}
+.ig-art {width:45px;height:45px;flex:none;color:inherit;filter:drop-shadow(0 2px 2px #0009)}
+.ig-card .ig-title small {color:inherit;font-size:.88em}
+.ig-card .ig-scaled {color:#ffd08a}
+.ig-card .ig-base {border-top:1px solid #baced32e;padding-top:5px;font-size:.94em}
+.ig-item {display:flex;flex-direction:column;gap:4px;padding:0;background:none;border:none;border-radius:9px;font:inherit}
+.ig-item .ig-card {width:100%;flex:1}
+.ig-item[aria-pressed=true] .ig-card,.ig-item:hover .ig-card {box-shadow:0 0 0 2px #f2c575}
+.ig-mod,.ig-deltas .gain {color:#8feabd;font-size:.92em}
+.ig-deltas .loss {color:#ff9890}
+.ig-deltas span {font-size:.92em;padding:4px 8px;border-radius:5px;background:#1b324b}
+.ig-compare {grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.35fr)}
+.ig-compare>div>small {display:block;margin-bottom:5px}
+.ig-controls {display:flex;flex-direction:column;justify-content:center;gap:9px;grid-column:auto/-1}
+.ig-compare>div:first-child:nth-last-child(2) {grid-column:1/3}
+.ig .ig-line button {min-width:0}
+.ig .ig-line button span {display:inline-flex;gap:5px;align-items:center}
+.ig-work {grid-template-columns:minmax(0,1fr) minmax(0,2fr);margin-top:14px}
+.ig-work>div {padding:14px;border:var(--br);border-radius:9px;background:#0a1729ad;min-width:0}
+.ig-work .ig-line,.ig-work .primary,.ig-work h4 {margin-top:12px}
+.ig-work>div>small {display:block}
+.ig-choices .ig-chip {width:100%;justify-content:flex-start;margin-top:6px;text-align:left}
+.ig-donors {padding:6px 3px 10px;gap:10px}
+.ig-donors button {flex:0 0 min(245px,94%)}
+@media(max-width:1150px){
+  .game-nav:has(.forge-nav) .nav-item {min-width:0;padding-inline:12px}
+  .ig-roster {grid-template-columns:minmax(0,1fr) auto}
+  .ig-faces {grid-column:1/-1}
+  .ig-compare {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ig-controls {grid-column:1/-1}
+}
+@media(max-width:860px){
+  .ig-bar {flex-wrap:wrap}
+  .ig-strip {flex-basis:85%}
+  .ig-work {grid-template-columns:minmax(0,1fr)}
+  .ig-top .ig-chip {font-size:.94em;padding:6px 8px}
+  .game-nav:has(.forge-nav) .nav-item {padding-inline:6px;flex:1}
+  .ig-roster {gap:6px}
+}
+@media(max-width:640px){
+  #overlay[data-view="forge"] {width:98vw;height:94dvh}
+  #overlay[data-view="forge"] .dialog-body {padding:0 9px 12px;scrollbar-gutter:auto}
+  .ig-top {position:static;flex-wrap:wrap;gap:5px;padding:6px 0}
+  .ig-top .ig-line {gap:3px}
+  .ig-top .ig-chip,.ig-chip {padding:5px 7px;font-size:.9em}
+  .ig-roster {grid-template-columns:minmax(0,1fr)}
+  .ig-roster>span {max-width:none}
+  .ig-roster>span small {display:block}
+  .ig-bar {gap:4px}
+  .ig-filters {gap:4px}
+  .ig-inspect,.ig-work>div {padding:7px}
+  .ig-compare {gap:6px}
+  .ig-compare .ig-card {padding:6px;font-size:.92em}
+  .ig-compare .ig-art {display:none}
+  .ig-choices {grid-template-columns:minmax(0,1fr)}
+  .game-nav:has(.forge-nav) .nav-item {font-size:calc(.85rem * var(--type,1));padding-inline:2px}
+}
+@media(max-width:420px){
+  .game-nav:has(.forge-nav) .nav-item {font-size:calc(.78rem * var(--type,1))}
+}
+
+.ig-limits {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ig-limits>small {color:var(--amber)}
+.ig-limits .ig-line {gap:5px}
+.ig-limits .ig-chip {min-height:29px;padding:3px 8px;font-size:.88em}
+#overlay .ig-alert {border-left:3px solid currentColor;background:#0a1729a6;padding:8px 11px;border-radius:4px;font-weight:600}
+#overlay .event-rare3 {color:#8ac9ff}
+#overlay .event-rare4 {color:#d6abff}
+#overlay .event-rare5 {color:#ffd17a}
+
+.ig-warning {padding:7px 10px;border-left:3px solid #ffc76f;background:#ffc76f16;color:var(--amber);font-weight:600}
+
+.ig-batch>b {padding:4px 8px;color:#9ceac1;font-size:.9em}
+.ig-batch[aria-pressed=true]>b {color:var(--amber)}
+.ig-batch[aria-pressed=false] .ig-card {opacity:.65}

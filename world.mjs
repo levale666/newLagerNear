@@ -1,0 +1,1353 @@
+import {
+  weaponName, armourName,
+  createHero,
+  gainExperience,
+  recruitmentCost,
+  maxHealth,
+  baseHp,
+  syncHealth,
+  healWounds,
+  missingHp,
+  reincarnate,
+} from "./hero.mjs";
+
+import * as Gear from "./gear.mjs";
+import { townName } from "./town-names.mjs";
+export const VERSION = "0.08d";
+export const SCHEMA = 5;
+export const SIZE = 100;
+export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
+export const NAMES = {
+  terrain: [
+    ["Равнина", "Plains"],
+    ["Холмы", "Hills"],
+    ["Лес", "Forest"],
+    ["Болото", "Marsh"],
+    ["Горы", "Mountains"],
+    ["Река", "River"],
+  ],
+  res: [
+    ["Еда", "Food"],
+    ["Камень", "Stone"],
+    ["Древесина", "Wood"],
+    ["Травы", "Herbs"],
+    ["Руда", "Ore"],
+    ["Самоцветы", "Gems"],
+  ],
+  facilities: [
+    ["Продовольствие", "Provisions"],
+    ["Дороги", "Roads"],
+    ["Рост поселения", "Housing"],
+    ["Лечение", "Healing"],
+    ["Кузница", "Smithy"],
+    ["Оборона", "Defences"],
+  ],
+};
+const FIELDS = [1, 2, 3, 4, 5, 5];
+const STEPS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+export const valid = (x, y, g) =>
+  Number.isInteger(x) &&
+  Number.isInteger(y) &&
+  x >= 1 &&
+  x <= (g?.size ?? SIZE) &&
+  y >= 1 &&
+  y <= (g?.size ?? SIZE);
+export const idx = (x, y, g) => (y - 1) * (g?.size ?? SIZE) + x - 1;
+export const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+export const party = (g) => g.parties.find((p) => p.id === g.selected);
+export const crew = (g, id = g.selected) =>
+  g.heroes.filter((h) => h.partyId === id);
+export const siteAt = (g, p = party(g)) =>
+  g.sites.find((s) => s.x === p.x && s.y === p.y);
+export const enemyAt = (g, p = party(g)) =>
+  g.enemies.find((e) => e.x === p.x && e.y === p.y);
+export const cities = (g) => g.sites.filter((s) => s.type === "city");
+export const tile = (g, p) => g.terrain[idx(p.x, p.y, g)];
+export const sum = (bag) => Object.values(bag).reduce((a, b) => a + b, 0);
+export const bag = () => Object.fromEntries(RES.map((k) => [k, 0]));
+export const number = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+export function random(g) {
+  g.seed = (g.seed + 0x6d2b79f5) >>> 0;
+  let n = Math.imul(g.seed ^ (g.seed >>> 15), 1 | g.seed);
+  n ^= n + Math.imul(n ^ (n >>> 7), 61 | n);
+  return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+}
+const roll = (g, lo, hi) => number(() => random(g), lo, hi);
+export const pair = (ru, en) => ({ ru, en });
+export function note(g, ru, en, kind = "") {
+  const entry = { day: g.day, world: g.jumps + 1, ru, en, kind };
+  g.log.push(entry);
+  if (g.log.length > 120) g.log.shift();
+  return entry;
+}
+export function partyName(p, lang) {
+  return p.name || (lang === "ru" ? "Отряд " : "Company ") + p.number;
+}
+export function siteName(s, lang) {
+  if (!s) return "";
+  if (s.type === "city") return s.name[lang];
+  if (s.type === "exit") return lang === "ru" ? "Врата исхода" : "Waygate";
+  if (s.type === "seal")
+    return lang === "ru" ? "Древняя печать" : "Ancient seal";
+  return lang === "ru" ? "Портал вторжения" : "Invasion rift";
+}
+export function reveal(g, p) {
+  for (let y = Math.max(1, p.y - 5); y <= Math.min(g.size, p.y + 5); y++)
+    for (let x = Math.max(1, p.x - 5); x <= Math.min(g.size, p.x + 5); x++)
+      g.seen[idx(x, y, g)] = 1;
+}
+// Warp the sampling coordinates rather than drawing nine separate maps.
+// The common terrain walks below cross the same edges in both directions.
+function paintRegion(g) {
+  const col = g.biomeRegion % 3, row = Math.floor(g.biomeRegion / 3);
+  const side = g.size / 3;
+  const local = {seed: g.seed ^ 0x471af139};
+  const edge = () => {
+    const anchors = Array.from({length: 21}, () => random(local) * 2 - 1);
+    return pos => {
+      const n = pos * 18 / g.size, i = Math.floor(n), f = n - i;
+      return side * .13 * ((1 - f) * anchors[i] + f * anchors[i+1]);
+    };
+  };
+  const left = edge(), right = edge(), top = edge(), bottom = edge();
+  for (let y = 1; y <= g.size; y++) {
+    const x1 = col ? col * side + left(y) : 0;
+    const x2 = col === 2 ? g.size : (col + 1) * side + right(y);
+    for (let x = 1; x <= g.size; x++) {
+      if (x - .5 < x1 || x - .5 >= x2) continue;
+      if (row && y - .5 < row * side + top(x)) continue;
+      if (row < 2 && y - .5 >= (row + 1) * side + bottom(x)) continue;
+      g.terrain[idx(x, y, g)] = g.biome;
+    }
+  }
+}
+function landscape(g, base) {
+  g.biome = base;
+  g.biomeRegion = base ? roll(g, 0, 8) : null;
+  g.terrain = Array(g.size * g.size).fill(0);
+  if (base) paintRegion(g);
+  g.rich = Array.from({ length: g.size * g.size }, () => roll(g, 1, 10));
+  g.seen = Array(g.size * g.size).fill(0);
+  g.veil = Array(g.size * g.size).fill(0);
+  [
+    [300, 15],
+    [200, 15],
+    [300, 15],
+    [30, 15],
+    [50, 30],
+    [50, 40],
+  ].forEach(([count, len], t) => {
+    const patches = Math.round(count * (g.size / SIZE) ** 2);
+    for (let i = 0; i < patches; i++) {
+      let x = roll(g, 1, g.size),
+        y = roll(g, 1, g.size);
+      g.terrain[idx(x, y, g)] = t;
+      for (let j = 0; j < len; j++) {
+        let nx, ny;
+        do {
+          const [dx, dy] = STEPS[roll(g, 0, 3)];
+          nx = x + dx;
+          ny = y + dy;
+        } while (!valid(nx, ny, g));
+        x = nx;
+        y = ny;
+        g.terrain[idx(x, y, g)] = t;
+      }
+    }
+  });
+}
+function freeLand(g, first = false) {
+  for (let i = 0; i < 15000; i++) {
+    const p = {
+      x: roll(g, first ? 7 : 1, first ? g.size-6 : g.size),
+      y: roll(g, first ? 7 : 1, first ? g.size-6 : g.size),
+    };
+    if (
+      tile(g, p) === 5 ||
+      siteAt(g, p) ||
+      g.parties.some((q) => distance(p, q) === 0)
+    )
+      continue;
+    if (
+      first &&
+      i < 500 &&
+      (tile(g, p) !== 0 ||
+        !STEPS.some(([a, b]) => tile(g, { x: p.x + a, y: p.y + b }) === 0))
+    )
+      continue;
+    return p;
+  }
+  for (let y = 1; y <= g.size; y++)
+    for (let x = 1; x <= g.size; x++)
+      if (
+        tile(g, { x, y }) !== 5 &&
+        !siteAt(g, { x, y }) &&
+        !g.parties.some((q) => q.x === x && q.y === y)
+      )
+        return { x, y };
+  throw new Error("Land exhausted");
+}
+function newParty(g, pos) {
+  const p = {
+    id: g.nextParty++,
+    number: g.nextCompany++,
+    name: "",
+    ...pos,
+    move: 24,
+    fatigue: 0,
+    blood: 0,
+    res: bag(),
+  };
+  g.parties.push(p);
+  return p;
+}
+export function addHero(g, p, extra = {}) {
+  const h = createHero(
+    { id: g.nextHero++, partyId: p.id, level: 1, ...extra },
+    () => random(g),
+  );
+  const used = new Set(
+    g.heroes.filter((q) => q.partyId === p.id).map((q) => q.portrait),
+  );
+  if (used.has(h.portrait)) {
+    const available = Array.from(
+      { length: 8 },
+      (_, i) => i + (h.sex === 2 ? 0 : 8),
+    ).filter((n) => !used.has(n));
+    if (available.length)
+      h.portrait = available[roll(g, 0, available.length - 1)];
+  }
+  g.heroes.push(h);
+  return h;
+}
+export function newGame(
+  seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
+) {
+  const g = {
+    version: VERSION,
+    size: SIZE,
+    schemaVersion: SCHEMA,
+    worlds: [],
+    militia: [],
+    nextMilitia: 1,
+    seed,
+    day: 1,
+    jumps: 0,
+    stage: 0,
+    closed: 0,
+    gold: 0,
+    forge: Gear.fresh(),
+    nextParty: 1,
+    nextCompany: 1,
+    nextHero: 1,
+    nextSite: 1,
+    nextEnemy: 1,
+    parties: [],
+    sites: [],
+    enemies: [],
+    heroes: [],
+    log: [],
+    selected: 1,
+    tutorial: 0,
+    battle: null,
+    finished: false,
+  };
+  landscape(g, 0);
+  const p = newParty(g, freeLand(g, true));
+  for (let i = 0; i < 10; i++)
+    addHero(g, p, { groupId: i < 5 ? 1 : 0, partyPosition: i < 5 ? i + 1 : 0 });
+  reveal(g, p);
+  note(
+    g,
+    "Десять героев вышли в экспедицию.",
+    "Ten heroes set out on the expedition.",
+  );
+  return g;
+}
+export function buildCost(g, p = party(g)) {
+  return Math.max(
+    1,
+    Math.floor(
+      (120 + 10 * cities(g).length) / Math.max(1, crew(g, p.id).length),
+    ),
+  );
+}
+export function moveCost(g, a, b) {
+  const cost = (p) => {
+    const v = FIELDS[tile(g, p)];
+    return siteAt(g, p)?.type === "city" ? Math.max(1, Math.floor(v / 2)) : v;
+  };
+  return cost(a) + cost(b);
+}
+function restore(g, p, hours) {
+  if (enemyAt(g, p)) return;
+  const mult = 1 + (siteAt(g, p)?.resourseLevel?.herbs || 0);
+  const team = crew(g, p.id);
+  for (const h of team) healWounds(h, h.health.mainStat * hours * mult);
+  syncHealth(team);
+  // An incapacitated commander temporarily removes the leadership bonus.
+  // Keep its spent HP until the commander can act again.
+  if (
+    !team.some((h) => h.groupId === 1 && h.partyPosition === 5 && !h.currentHp)
+  ) {
+    for (const h of team)
+      if (h.currentHp)
+        h.health.bonusDamage = Math.min(
+          h.health.bonusDamage,
+          Math.max(0, h.maxHp - baseHp(h)),
+        );
+  }
+}
+const FAIL = {
+  time: pair(
+    "У этого отряда не хватает часов.",
+    "This company does not have enough hours.",
+  ),
+  fatigue: pair("Отряду нужен отдых.", "Your company needs to rest."),
+  occupied: pair(
+    "Сначала разберитесь с противником на этой клетке.",
+    "Resolve the encounter on this tile first.",
+  ),
+  adjacent: pair(
+    "Выберите соседнюю клетку по горизонтали или вертикали.",
+    "Choose a tile one step north, south, east or west.",
+  ),
+  water: pair(
+    "Для переправы между речными клетками постройте поселение на этой реке.",
+    "Build a settlement on your river tile to cross into deeper water.",
+  ),
+  capacity: pair(
+    "Рюкзаки заполнены. Передайте груз поселению.",
+    "Packs are full. Deliver supplies to a settlement.",
+  ),
+  site: pair(
+    "На этой клетке уже есть сооружение.",
+    "This tile already has a structure.",
+  ),
+  near: pair(
+    "Слишком близко к противнику.",
+    "An enemy is too close to this site.",
+  ),
+  city: pair(
+    "Отряд должен находиться в поселении.",
+    "Bring the company to a settlement.",
+  ),
+  empty: pair("У отряда нет груза.", "The company is carrying no supplies."),
+  people: pair(
+    "В поселении пока мало жителей.",
+    "The settlement needs more inhabitants.",
+  ),
+  blood: pair(
+    "Для подношения нужна кровь побеждённых монстров.",
+    "Collect blood from defeated monsters first.",
+  ),
+  stage: pair(
+    "Этот этап сейчас недоступен.",
+    "This stage is currently unavailable.",
+  ),
+  rested: pair(
+    "Усталости нет. Для лечения можно разбить лагерь на пять часов.",
+    "The company is rested. Camp for five hours to heal wounds.",
+  ),
+  defeated: pair("Пелена победила. Все отряды захвачены.", "The Veil won. All companies are captured."),
+  incompatible: pair("Сначала снимите прежний статус.", "Remove the current status first."),
+  lockDay: pair(
+    "Сначала разрешите все столкновения отрядов.",
+    "Resolve the encounters involving your companies first.",
+  ),
+  forge: pair(
+    "Нужна кузница. Доставьте руду в поселение и дождитесь утра.",
+    "A smithy is needed. Deliver ore and let the settlement upgrade smithing.",
+  ),
+  members: pair("Выберите героев для перевода.", "Select heroes to transfer."),
+  company: pair(
+    "Для обмена отряды должны быть на одной клетке.",
+    "Companies must share a tile to transfer heroes.",
+  ),
+  active: pair("Завершите текущую битву.", "Finish the current battle."),
+  scrySite: pair("Для прогноза нужна свободная клетка под поселение.", "Choose an empty site for a settlement forecast."),
+  donor: pair(
+    "Выберите другого героя в этом поселении.",
+    "Choose another hero in this settlement.",
+  ),
+};
+export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
+const done = (g, ru, en, extra = {}) => ({
+  ok: true,
+  ...note(g, ru, en, extra.kind),
+  ...extra,
+});
+export const idle = (g,p) => !p.acted && p.move > 0 && !enemyAt(g,p);
+export const available = (g,p) => p.move > 0 && !enemyAt(g,p);
+function spend(p, h, f = h) {
+  p.acted = true;
+  p.move -= h;
+  p.fatigue += f;
+}
+export function can(g, action, target) {
+  const p = party(g),
+    s = siteAt(g, p),
+    atCity = s?.type === "city",
+    team = crew(g),
+    enemy = enemyAt(g, p);
+  if (g.battle) return "active";
+  if (action === "forge") return Gear.maximum(g) ? null : "forge";
+  if (action === "end" && captured(g)) return "defeated";
+  if ((action === "hub" && s?.capital) || (action === "capital" && s?.hub)) return "incompatible";
+  if (action === "end") return blockedParty(g) ? "lockDay" : null;
+  if (enemy && !["fight", "surrender", "capital", "hub"].includes(action))
+    return "occupied";
+  if (
+    [
+      "deliver",
+      "recruit",
+      "capital",
+      "hub",
+      "family",
+      "offer",
+    ].includes(action) &&
+    !atCity
+  )
+    return "city";
+  let hours = 0,
+    maxFatigue = Infinity;
+  switch (action) {
+    case "move":
+      if (!target || !valid(target.x, target.y, g) || distance(p, target) !== 1)
+        return "adjacent";
+      if (tile(g, p) === 5 && tile(g, target) === 5 && !atCity) return "water";
+      hours = moveCost(g, p, target);
+      maxFatigue = 23;
+      break;
+    case "gather":
+      if (sum(p.res) + team.length * 10 > team.length * 100) return "capacity";
+      hours = 12;
+      maxFatigue = 23;
+      break;
+    case "build":
+      if (s) return "site";
+      if (g.enemies.some((e) => distance(e, p) === 1)) return "near";
+      hours = Math.min(24, buildCost(g));
+      maxFatigue = 23;
+      break;
+    case "camp":
+      hours = 5;
+      break;
+    case "recover":
+      if (p.fatigue <= 0) return "rested";
+      hours = 1;
+      break;
+    case "deliver":
+      if (!sum(p.res)) return "empty";
+      hours = 3;
+      maxFatigue = 23;
+      break;
+    case "recruit": {
+      const c = recruitmentCost(g.heroes, p.id);
+      if (s.humans < c.people) return "people";
+      hours = 12;
+      maxFatigue = 20;
+      break;
+    }
+    // Viewing the roster is free. familyStatus checks the 20-hour reserve at confirmation.
+    case "family":
+      break;
+    case "scry":
+      if (s) return "scrySite";
+      if (g.finished) return "stage";
+      hours = 2;
+      maxFatigue = 23;
+      break;
+    case "exit":
+      hours = 4;
+      maxFatigue = 20;
+      break;
+    case "seal":
+      if (g.stage !== 0 || g.finished) return "stage";
+      hours = 4;
+      break;
+    case "offer":
+      if (g.stage !== 1) return "stage";
+      if (!p.blood) return "blood";
+      hours = 4;
+      break;
+    case "rift":
+      if (g.stage !== 2) return "stage";
+      hours = 4;
+      break;
+  }
+  if (p.fatigue > maxFatigue) return "fatigue";
+  if (p.move < hours) return "time";
+  return null;
+}
+export function move(g, x, y) {
+  const to = { x, y },
+    err = can(g, "move", to);
+  if (err) return refusal(err);
+  const p = party(g),
+    cost = moveCost(g, p, to);
+  spend(p, cost);
+  Object.assign(p, to);
+  reveal(g, p);
+  if (enemyAt(g, p))
+    return done(
+      g,
+      partyName(p,"ru")+" · Столкновение · Сила врага "+enemyAt(g,p).level+". Подготовьте строй.",
+      partyName(p,"en")+" · Encounter · Enemy strength "+enemyAt(g,p).level+". Prepare your formation.",
+      {kind:"contact"},
+    );
+  return { ok: true };
+}
+// Old cities already encode the two rolls in their current prices.
+export function cityPolicy(s) {
+  return Object.fromEntries(RES.map(k => {
+    const ratio = s.resourseNeed[k] / ((s.resourseLevel[k] + 1) * 100);
+    return [k, ratio === 0.5 || ratio === 2 ? ratio : 1];
+  }));
+}
+function needs(g, s) {
+  s.resourseNeed = Object.fromEntries(
+    RES.map((k) => [k, (s.resourseLevel[k] + 1) * 100]),
+  );
+  s.resourseNeed[RES[roll(g, 0, 5)]] /= 2;
+  s.resourseNeed[RES[roll(g, 0, 5)]] *= 2;
+  s.policy = cityPolicy(s);
+}
+function build(g, p) {
+  spend(p, buildCost(g, p));
+  const id = g.nextSite++;
+  const nameSeed = { seed: g.seed ^ Math.imul(id, 2654435761) };
+  const s = {
+    id,
+    type: "city",
+    x: p.x,
+    y: p.y,
+    name: townName(g, length => Math.floor(random(nameSeed) * length)),
+    humans: roll(g, 3, 8),
+    growth: 3,
+    resourseLevel: bag(),
+    resourseCurrent: bag(),
+    altar: 0,
+    hub: false,
+    capital: false,
+  };
+  needs(g, s);
+  g.sites.push(s);
+  const foe = spawnEnemy(g, p, 3);
+  return done(
+    g,
+    "Основано поселение " +
+      s.name.ru +
+      "." +
+      (foe ? " Строительство привлекло монстров. Проверьте окрестности." : ""),
+    "Founded " +
+      s.name.en +
+      "." +
+      (foe ? " Construction drew monsters. Check nearby tiles." : ""),
+  );
+}
+export const spawnPower = (g, c) => Math.min(g.veil[idx(c.x, c.y, g)], Math.max(1, g.day));
+export function spawnEnemy(g, origin, range = 0, guardian = false) {
+  if (g.finished) return null;
+  const c = origin || { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+  let options = [];
+  for (let r = range; r < g.size && !options.length; r++) {
+    options = STEPS.map(([dx, dy]) => ({
+      x: c.x + dx * r,
+      y: c.y + dy * r,
+    })).filter(
+      (v) =>
+        valid(v.x, v.y, g) &&
+        !siteAt(g, v) &&
+        !g.parties.some((p) => distance(p, v) === 0),
+    );
+  }
+  if (!options.length) return null;
+  const pos = options[roll(g, 0, options.length - 1)];
+  const power = spawnPower(g, c);
+  g.veil[idx(c.x, c.y, g)] -= power;
+  const strength = guardian ? Math.max(1, g.day) * (g.closed ? 2 : 1) : power;
+  const old = enemyAt(g, pos);
+  if (old) {
+    old.level += strength;
+    if (guardian) old.blood = 1;
+    return old;
+  }
+  const e = {
+    id: g.nextEnemy++,
+    ...pos,
+    level: strength,
+    ai: roll(g, 1, 6),
+    target: roll(g, 1, 2),
+    blood: guardian ? 1 : 0,
+    hold: false,
+  };
+  g.enemies.push(e);
+  return e;
+}
+export function blockedParty(g) {
+  return g.parties.find(
+    (p) =>
+      enemyAt(g, p) &&
+      crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100),
+  );
+}
+export function captured(g) {
+  return (
+    !g.battle &&
+    g.parties.length > 0 &&
+    g.parties.every(
+      (p) =>
+        enemyAt(g, p) &&
+        crew(g, p.id).every(
+          (hero) => hero.health.damage >= hero.health.mainStat * 100,
+        ),
+    )
+  );
+}
+function direction(g, p, s) {
+  const dx = s.x - p.x,
+    dy = s.y - p.y;
+  const ranges = [
+    ["совсем близко", "very close"],
+    ["неподалёку", "nearby"],
+    ["далеко", "far"],
+    ["очень далеко", "very far"],
+    ["на краю мира", "across the world"],
+  ];
+  const one = (n, ru, en) => {
+    const v = Math.abs(n),
+      r = ranges[v < 10 ? 0 : v < 20 ? 1 : v < 40 ? 2 : v < 60 ? 3 : 4];
+    return [ru + " — " + r[0], en + " — " + r[1]];
+  };
+  const hints = [];
+  if (dy)
+    hints.push(one(dy, dy < 0 ? "север" : "юг", dy < 0 ? "north" : "south"));
+  if (dx)
+    hints.push(one(dx, dx < 0 ? "запад" : "восток", dx < 0 ? "west" : "east"));
+  return done(
+    g,
+    siteName(s, "ru") + ". " + hints.map((v) => v[0]).join(", ") + ".",
+    siteName(s, "en") + ". " + hints.map((v) => v[1]).join(", ") + ".",
+  );
+}
+function magic(g, p, action) {
+  if (action === "scry") {
+    spend(p, 2, 1);
+    const n = spawnPower(g,p);
+    g.scry = {day:g.day,x:p.x,y:p.y};
+    return done(g,
+      "Если основать поселение здесь сегодня, появится стая силой " + n + ". При слиянии с другой стаей их сила сложится.",
+      "Founding here today will attract a pack of strength " + n + ". If it joins another pack, their strengths add up.");
+  }
+  spend(p, 4);
+  if (action === "offer") {
+    const s = siteAt(g, p),
+      blood = p.blood,
+      required = (g.closed + 1) * 100;
+    s.altar += blood;
+    p.blood = 0;
+    if (s.altar >= required) {
+      s.altar -= required;
+      g.stage = 2;
+      return done(
+        g,
+        "Алтарь пробудился. Теперь можно найти портал вторжения.",
+        "The altar is awake. Locate the invasion rift.",
+      );
+    }
+    return done(
+      g,
+      "На алтаре " + s.altar + " / " + required + " крови.",
+      "The altar holds " + s.altar + " / " + required + " blood.",
+    );
+  }
+  let s = g.sites.find((s) => s.type === action);
+  if (!s) {
+    s = { id: g.nextSite++, type: action, ...freeLand(g) };
+    g.sites.push(s);
+  }
+  if (distance(s, p) !== 0) {
+    if (action === "rift") spawnEnemy(g);
+    return direction(g, p, s);
+  }
+  if (action === "exit") {
+    g.worlds[g.jumps] = { day: g.day, size:g.size, victoryDay: g.victoryDay ?? null, saved: !!g.finished, biome: g.biome ?? null, biomeRegion: g.biomeRegion ?? null };
+    g.forge.pile = [];
+    delete g.dawn;
+    g.militia = [];
+    g.sites = [];
+    g.enemies = [];
+    g.closed = 0;
+    g.stage = 0;
+    g.finished = false;
+    delete g.victoryDay;
+    delete g.scry;
+    g.day = 0;
+    g.size = roll(g, 50, 150);
+    // The jump count is incremented after generation. Preserve world 3's draw.
+    const unlocked = Math.min(5, g.jumps - 1);
+    landscape(g, g.jumps ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
+    g.jumps++;
+    for (const q of g.parties) {
+      Object.assign(q, freeLand(g));
+      q.blood = 0;
+      reveal(g, q);
+    }
+    return done(
+      g,
+      "Отряды перешли в новый мир. Поселения остались по ту сторону.",
+      "All companies entered a new world. Their settlements were left behind.",
+      { jump: true },
+    );
+  }
+  g.sites = g.sites.filter((o) => o !== s);
+  if (action === "seal") {
+    g.stage = 1;
+    g.sites.push({ id: g.nextSite++, type: "rift", ...freeLand(g) });
+    spawnEnemy(g, undefined, 0, true);
+    return done(
+      g,
+      "Печать открыта. В мире появился страж. Собирайте кровь монстров для алтаря в поселении.",
+      "The seal is open. A guardian has appeared in this world. Collect monster blood for a settlement altar.",
+    );
+  }
+  g.closed++;
+  g.stage = 0;
+  g.finished = g.closed >= 5;
+  if (g.finished) g.victoryDay = g.day;
+  return done(
+    g,
+    g.finished
+      ? "Пятый портал закрыт. Вторжение остановлено!"
+      : "Портал закрыт. Отыщите следующую печать.",
+    g.finished
+      ? "The fifth rift is closed. The invasion has ended!"
+      : "Rift closed. Seek the next seal.",
+  );
+}
+// Net changes per resource, independent of the expedition journal's retention limit.
+function recordSupply(g, c, k, amount, kind, level) {
+  if (!amount) return;
+  const ledger = (c.ledger ??= {});
+  const entries = (ledger[k] ??= []);
+  entries.push({ day: g.day, amount, kind, level });
+  if (entries.length > 12) entries.shift();
+  if (k === "ore" && level === 1) c.smithyStart = entries.slice();
+}
+export function act(g, key) {
+  const err = can(g, key);
+  if (err) return refusal(err);
+  const p = party(g),
+    s = siteAt(g, p),
+    team = crew(g),
+    t = tile(g, p);
+  switch (key) {
+    case "gather": {
+      const n = team.length * 10;
+      spend(p, 12);
+      p.res[RES[t]] += n;
+      return done(
+        g,
+        "Собрано: " +
+          NAMES.res[t][0].toLowerCase() +
+          " × " +
+          n +
+          " · " +
+          NAMES.terrain[t][0] +
+          " (" +
+          p.x +
+          ", " +
+          p.y +
+          ").",
+        "Gathered " +
+          n +
+          " " +
+          NAMES.res[t][1].toLowerCase() +
+          " · " +
+          NAMES.terrain[t][1] +
+          " (" +
+          p.x +
+          ", " +
+          p.y +
+          ").",
+      );
+    }
+    case "camp":
+    case "recover": {
+      const h = key === "camp" ? 5 : Math.min(p.fatigue, p.move);
+      p.acted = true;
+      p.move -= h;
+      p.fatigue = Math.max(0, p.fatigue - h);
+      restore(g, p, h);
+      return done(
+        g,
+        partyName(p,"ru")+" · Отдых и лечение · " + h + " ч.",
+        partyName(p,"en")+" · Rest and healing · " + h + " h.",
+        {kind:"heal"},
+      );
+    }
+    case "build":
+      return build(g, p);
+    case "deliver": {
+      const items = RES.filter((k) => p.res[k]).map((k) => [
+        RES.indexOf(k),
+        p.res[k],
+      ]);
+      const manifest = (i) =>
+        items.map(([idx, n]) => NAMES.res[idx][i] + " × " + n).join(", ");
+      for (const k of RES) {
+        recordSupply(g, s, k, p.res[k], "delivery");
+        s.resourseCurrent[k] += p.res[k];
+        p.res[k] = 0;
+      }
+      spend(p, 3);
+      return done(
+        g,
+        s.name.ru + " · Доставлено · " + manifest(0) + ".",
+        "Delivered to " + s.name.en + " · " + manifest(1) + ".",
+      );
+    }
+    case "recruit": {
+      const cost = recruitmentCost(g.heroes, p.id);
+      spend(p, cost.hours);
+      addHero(g, p);
+      fillRanks(g, p.id);
+      return done(
+        g,
+        "Новый герой присоединился к отряду.",
+        "A new hero joined the company.",
+      );
+    }
+    case "capital": {
+      const next = !s.capital;
+      for (const c of cities(g)) c.capital = false;
+      s.capital = next;
+      return done(
+        g,
+        next ? "Назначена столица." : "Статус столицы снят.",
+        next ? "Capital established." : "Capital status removed.",
+      );
+    }
+    case "hub": {
+      s.hub = !s.hub;
+      return done(
+        g,
+        s.hub
+          ? "Поселение стало складом ресурсов."
+          : "Склад снова развивает поселение.",
+        s.hub
+          ? "Settlement designated as a resource hub."
+          : "Settlement upgrades resumed.",
+      );
+    }
+    case "scry":
+    case "exit":
+    case "seal":
+    case "offer":
+    case "rift":
+      return magic(g, p, key);
+    case "end":
+      return endDay(g);
+    default:
+      return refusal("stage");
+  }
+}
+export const townLevel = (c) => sum(c.resourseLevel);
+export const townStage = (c) =>
+  townLevel(c) >= 200 ? 3 : townLevel(c) >= 60 ? 2 : c.resourseLevel.stones ? 1 : 0;
+export const roadNeed = (a, b) => Math.max(2, distance(a, b));
+export function roadLinks(g, s) {
+  return cities(g).filter(
+    (c) => c !== s &&
+      Math.max(s.resourseLevel.stones, c.resourseLevel.stones) >= roadNeed(s, c),
+  );
+}
+function updateCity(g, s, report) {
+  if (g.enemies.some((e) => distance(e, s) <= 1)) return;
+  const stock = s.resourseCurrent,
+    lv = s.resourseLevel,
+    t = tile(g, s);
+  const yieldToday = Math.floor(
+    (roll(g, 0, s.humans) * g.rich[idx(s.x, s.y, g)]) / 5,
+  );
+  recordSupply(g, s, RES[t], yieldToday, "harvest");
+  stock[RES[t]] += yieldToday;
+  report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
+  if (!s.hub && (!cities(g).some((c) => c.capital) || s.capital)) {
+    s.policy ??= cityPolicy(s);
+    const order = ["food", "wood", "stones", "herbs", "ore", "gems"];
+    for (
+      let k = order.find((k) => stock[k] >= s.resourseNeed[k]);
+      k;
+      k = order.find((k) => stock[k] >= s.resourseNeed[k])
+    ) {
+      const price = s.resourseNeed[k];
+      const costs = (report.spent[s.id] ??= {});
+      costs[k] = (costs[k] || 0) + price;
+      recordSupply(g, s, k, -price, "upgrade", lv[k] + 1);
+      stock[k] -= price;
+      lv[k]++;
+      s.resourseNeed[k] = (lv[k] + 1) * 100 * s.policy[k];
+      const n = NAMES.facilities[RES.indexOf(k)];
+      note(
+        g,
+        s.name.ru +
+          " · " +
+          n[0] +
+          " " +
+          lv[k] +
+          " · " +
+          NAMES.res[RES.indexOf(k)][0] +
+          " −" +
+          price +
+          ".",
+        s.name.en +
+          " · " +
+          n[1] +
+          " " +
+          lv[k] +
+          " · " +
+          NAMES.res[RES.indexOf(k)][1] +
+          " −" +
+          price +
+          ".", "build",
+      );
+    }
+  }
+  if (lv.ore>0) {
+    const batch = Gear.produce(g,s,()=>random(g));
+    if (batch.made) {
+      report.items.push({town:s.name,firstId:g.forge.next-batch.made,...batch});
+      const summary = " × "+batch.made;
+      note(g,s.name.ru+" · Кузня · ур. "+batch.level+summary+
+        (batch.recycled ? " · Утилизировано "+batch.recycled+" · Золото +"+batch.gold : ""),
+        s.name.en+" · Smithy · Lv. "+batch.level+summary+
+        (batch.recycled ? " · Recycled "+batch.recycled+" · Gold +"+batch.gold : ""),"build");
+    }
+  }
+  const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
+  recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
+  stock.food -= consumption;
+  if (stock.food > 0) s.humans += s.growth + lv.wood;
+  if (stock.food < 0) {
+    s.humans = Math.max(0, s.humans - roll(g, 1, 3));
+    stock.food = 0;
+    if (!s.humans) s.growth = 0;
+  }
+  const road = lv.stones,
+    capital = cities(g).find((c) => c.capital);
+  if (capital && capital !== s) return;
+  // Without a capital the stronger end shares stock. Break equal-level ties once.
+  const links = roadLinks(g, s).filter(
+    (c) => capital || road > c.resourseLevel.stones ||
+      (road === c.resourseLevel.stones && s.id < c.id),
+  );
+  if (capital) {
+    for (const c of links)
+      for (const k of RES) {
+        const n =
+          k === "food"
+            ? tile(g, c) === 0
+              ? Math.floor(c.resourseCurrent.food * 0.75)
+              : 0
+            : c.resourseCurrent[k];
+        recordSupply(g, c, k, -n, "capital");
+        recordSupply(g, s, k, n, "capital");
+        c.resourseCurrent[k] -= n;
+        stock[k] += n;
+      }
+  } else if (links.length) {
+    for (const k of RES) {
+      const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
+      const part = Math.floor(all / (links.length + 1));
+      for (const c of links) {
+        recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
+        c.resourseCurrent[k] = part;
+      }
+      recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
+      stock[k] = all - part * links.length;
+    }
+  }
+}
+function enemyStep(g, e, target) {
+  let style = e.ai === 6 ? roll(g, 1, 5) : e.ai;
+  if (style === 5 || distance(e, target) === 0) return;
+  if (style === 4) {
+    const opts = STEPS.map(([dx, dy]) => ({ x: e.x + dx, y: e.y + dy })).filter(
+      (q) => valid(q.x, q.y, g),
+    );
+    return Object.assign(e, opts[roll(g, 0, opts.length - 1)]);
+  }
+  const dx = Math.sign(target.x - e.x),
+    dy = Math.sign(target.y - e.y);
+  if (dx && (!dy || style === 2 || (style !== 3 && roll(g, 0, 1)))) e.x += dx;
+  else if (dy) e.y += dy;
+}
+export function guardianFell(g, e) {
+  if (e?.blood) note(g, "Страж печати повержен.", "The seal guardian has fallen.","contact");
+}
+
+export function garrison(g, c) {
+  return g.parties.filter(p => distance(p, c) === 0).flatMap(p => crew(g, p.id));
+}
+export const defence = (g, c) => c.resourseLevel.gems +
+  garrison(g, c).reduce((n, h) => n + h.level, 0);
+
+function recallMilitia(g) {
+  g.militia = g.militia.filter(m => {
+    const c = cities(g).find(s => s.id === m.cityId);
+    if (!c) return false;
+    if (g.enemies.some(e => !e.hold && distance(e, m) <= 1)) return true;
+    c.humans += m.level * 10;
+    note(g, c.name.ru + " · Вернулись ополченцы · " + m.level * 10,
+      c.name.en + " · Militia returned · " + m.level * 10);
+    return false;
+  });
+}
+
+function intercept(g, e) {
+  let fought = false;
+  for (const m of g.militia) {
+    if (!m.level || distance(m, e)) continue;
+    fought = true;
+    const loss = Math.min(m.level, e.level);
+    m.level -= loss;
+    e.level -= loss;
+    const c = cities(g).find(s => s.id === m.cityId);
+    if (c) note(g, c.name.ru + " · Бой ополчения · Потери " + loss * 10 + " · Остаток силы врага " + e.level,
+      c.name.en + " · Militia battle · Lost " + loss * 10 + " people · Enemy strength left " + e.level,"siege");
+    if (!e.level) {
+      e.gone = true;
+      guardianFell(g, e);
+      break;
+    }
+  }
+  if (fought) g.militia = g.militia.filter(m => m.level > 0);
+  return fought;
+}
+
+function musterMilitia(g) {
+  const towns = cities(g);
+  g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
+  for (const c of towns) {
+    if (!c.resourseLevel.ore || g.parties.some(p => distance(p, c) <= 1) ||
+        g.enemies.some(e => distance(e, c) <= 1)) continue;
+    const guards = g.militia.filter(m => m.cityId === c.id);
+    const deployed = guards.reduce((n, m) => n + m.level, 0);
+    // Every point represents ten people. All four posts share the town's budget.
+    let budget = Math.min(c.resourseLevel.ore, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
+    if (budget <= 0) continue;
+    const posts = [];
+    const approaches = g.enemies.filter(e => !e.hold && distance(e, c) === 2)
+      .sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
+    for (const e of approaches) {
+      if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
+      const options = STEPS.map(([dx,dy]) => ({x:c.x+dx, y:c.y+dy}))
+        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1);
+      if (options.length) posts.push(options.length === 1 ? options[0] : options[roll(g,0,1)]);
+    }
+    for (const [i, post] of posts.entries()) {
+      if (budget < 1) break;
+      const level = Math.ceil(budget / (posts.length - i));
+      c.humans -= level * 10;
+      budget -= level;
+      g.militia.push({ ...post, level, type:"militia", cityId:c.id, id:g.nextMilitia++ });
+      note(g, c.name.ru + " · Вышло ополчение · " + level * 10 + " жителей",
+        c.name.en + " · Militia deployed · " + level * 10 + " people");
+    }
+  }
+}
+
+function invaders(g) {
+  const nearest = (e, items) =>
+    items.reduce(
+      (a, b) => (!a || distance(e, b) < distance(e, a) ? b : a),
+      null,
+    );
+  for (const e of g.enemies) {
+    if (e.hold) continue;
+    if (intercept(g, e)) continue;
+    let c = nearest(
+      e,
+      cities(g).filter((s) => s.humans > 0),
+    );
+    const target = nearest(
+      e,
+      g.parties.filter((p) =>
+        crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100),
+      ),
+    );
+    if (!c) e.target = 2;
+    if (e.target === 2 && target) {
+      const old = { x: e.x, y: e.y };
+      if (distance(e, target) <= 1 && siteAt(g, target)?.type === "city")
+        e.target = 1;
+      else {
+        enemyStep(g, e, target);
+        if (siteAt(g, e)?.type === "city") {
+          Object.assign(e, old);
+          e.target = 1;
+        }
+      }
+    }
+    if (e.target !== 1 || !c) continue;
+    if (distance(e, c) > 1) {
+      enemyStep(g, e, c);
+      continue;
+    }
+    const def = garrison(g, c);
+    const loss = Math.min(Math.max(1, e.level), c.humans);
+    const hit = Math.min(e.level, defence(g, c));
+    c.humans -= loss;
+    e.level -= hit;
+    if (hit) {
+      for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
+    }
+    note(
+      g,
+      c.name.ru + " под атакой. Потери жителей " + loss + " · Урон врагу " + hit + ".",
+      c.name.en + " is under siege. Inhabitants lost " + loss + " · Damage dealt " + hit + ".", "siege",
+    );
+    if (e.level < 1) {
+      e.gone = true;
+      guardianFell(g, e);
+    }
+    if (c.humans <= 0) {
+      g.sites = g.sites.filter((s) => s !== c);
+      note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.","siege");
+    }
+  }
+  for (const e of g.enemies)
+    if (!e.gone && !e.hold) intercept(g, e);
+  const groups = new Map();
+  g.enemies = g.enemies.filter((e) => {
+    if (e.gone) return false;
+    const k = idx(e.x, e.y, g) + "/" + e.hold,
+      host = groups.get(k);
+    if (!host) {
+      groups.set(k, e);
+      return true;
+    }
+    host.level += e.level;
+    host.blood = Math.max(host.blood, e.blood);
+    host.ai = roll(g, 1, 5);
+    return false;
+  });
+}
+function veilTurn(g) {
+  const flag = new Uint8Array(g.size * g.size);
+  for (let x = 1; x <= g.size; x++)
+    for (let y = 1; y <= g.size; y++) {
+      const i = idx(x, y, g),
+        [dx, dy] = STEPS[roll(g, 0, 3)];
+      if (flag[i] || !valid(x + dx, y + dy, g)) continue;
+      const j = idx(x + dx, y + dy, g);
+      g.veil[j] += g.veil[i];
+      g.veil[i] = 0;
+      flag[j] = 1;
+    }
+  for (let i = 0; i < g.veil.length; i++) g.veil[i]++;
+  spawnEnemy(g);
+}
+// Wait for all towns: a later batch can displace an earlier item from the pile.
+function announceItems(g,report) {
+  const threshold=g.forge.notifyTier ?? 3;
+  if (!threshold || !report.items.length) return;
+  for (const i of g.forge.pile) {
+    if (i.tier<threshold) continue;
+    const batch=report.items.find(b=>i.id>=b.firstId && i.id<b.firstId+b.made);
+    if (!batch) continue;
+    const name=i.slot==="weapon"?weaponName:armourName;
+    const ru=["синий","фиолетовый","легендарный"][i.tier-3];
+    const en=["Rare","Epic","Legendary"][i.tier-3];
+    report.rare.push(note(g,
+      "★ "+batch.town.ru+" · Выкован "+ru+" предмет · "+name(i.equipmentClass,"ru")+" · ур. "+i.level+" (тир "+i.tier+")",
+      "★ "+batch.town.en+" · Forged "+en+" "+name(i.equipmentClass,"en")+" · Lv. "+i.level+" (Tier "+i.tier+")",
+      "rare"+i.tier));
+  }
+}
+function endDay(g) {
+  // Record actual outcomes, including the random harvest before consumption.
+  const old = cities(g).map((c) => ({
+    id: c.id,
+    name: c.name,
+    population: c.humans,
+    levels: { ...c.resourseLevel },
+  }));
+  const injuries = new Map(g.heroes.map((h) => [h.id, missingHp(h)]));
+  const known = new Set(
+    g.enemies.filter((e) => g.seen[idx(e.x, e.y, g)]).map((e) => e.id),
+  );
+  const report = {
+    battles: g.log.filter(e => e.world === g.jumps+1 && e.day === g.day && e.kind === "battle"),
+    output: [],
+    items: [],
+    rare: [],
+    spent: {},
+    towns: [],
+    threats: [],
+    healed: [],
+    recovery: [],
+  };
+  g.day++;
+  delete g.scry;
+  for (const p of g.parties) {
+    p.acted = false;
+    p.move += 24;
+    const h = Math.max(0, Math.min(p.move, p.fatigue));
+    report.recovery.push({ id: p.id, hours: h });
+    p.move -= h;
+    p.fatigue -= h;
+    restore(g, p, h + Math.max(0, p.move - 32));
+    p.move = Math.min(p.move, 32);
+  }
+  for (const c of cities(g)) updateCity(g, c, report);
+  announceItems(g,report);
+  recallMilitia(g);
+  invaders(g);
+  report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));
+  musterMilitia(g);
+  if (!g.finished) veilTurn(g);
+  report.healed = g.heroes
+    .filter((h) => injuries.get(h.id) > missingHp(h))
+    .map((h) => h.id);
+  report.threats = g.enemies
+    .filter((e) => g.seen[idx(e.x, e.y, g)] && !known.has(e.id))
+    .map((e) => ({ x: e.x, y: e.y }));
+  for (const prev of old) {
+    const c = cities(g).find((v) => v.id === prev.id);
+    report.towns.push({
+      id: prev.id,
+      name: prev.name,
+      lost: !c,
+      delta: (c?.humans ?? 0) - prev.population,
+      blocked: !report.output.some((v) => v.id === prev.id),
+      upgrades: c
+        ? RES.filter((k) => c.resourseLevel[k] > prev.levels[k]).map((key) => ({
+            key,
+            level: c.resourseLevel[key],
+            spent: report.spent[c.id]?.[key],
+          }))
+        : [],
+    });
+  }
+  delete report.spent;
+  g.dawn = report;
+  return done(g, "Начался день " + g.day + ".", "Day " + g.day + " has begun.");
+}
+export function fillRanks(g, id) {
+  const team = crew(g, id),
+    reserves = team
+      .filter((h) => h.groupId !== 1)
+      .sort(
+        (a, b) =>
+          Number(a.health.damage >= 100 * a.health.mainStat) -
+          Number(b.health.damage >= 100 * b.health.mainStat),
+      );
+  for (let n = 1; n <= 5 && reserves.length; n++)
+    if (!team.some((h) => h.groupId === 1 && h.partyPosition === n))
+      Object.assign(reserves.shift(), { groupId: 1, partyPosition: n });
+}
+export function transfer(g, ids, targetId) {
+  if (g.battle) return refusal("active");
+  const src = party(g),
+    own = crew(g),
+    chosen = own.filter((h) => ids.includes(h.id));
+  if (!chosen.length || (!targetId && chosen.length === own.length))
+    return refusal("members");
+  let target = targetId ? g.parties.find((p) => p.id === targetId) : null;
+  if (targetId && (!target || target === src || distance(src, target) !== 0))
+    return refusal("company");
+  if (!target) {
+    target = newParty(g, { x: src.x, y: src.y });
+    target.move = src.move;
+    target.fatigue = src.fatigue;
+  }
+  target.acted = !!(target.acted || src.acted);
+  target.move = Math.min(target.move, src.move);
+  target.fatigue = Math.max(target.fatigue, src.fatigue);
+  let cargoRemaining = Math.floor((sum(src.res) * chosen.length) / own.length);
+  for (const k of RES) {
+    const moved = Math.floor((src.res[k] * chosen.length) / own.length);
+    src.res[k] -= moved;
+    target.res[k] += moved;
+    cargoRemaining -= moved;
+  }
+  // Place the rounding remainder so both companies keep their carrying capacity.
+  for (const k of RES) {
+    if (cargoRemaining === 0) break;
+    const moved = Math.min(src.res[k], cargoRemaining);
+    src.res[k] -= moved;
+    target.res[k] += moved;
+    cargoRemaining -= moved;
+  }
+  const blood = Math.floor((src.blood * chosen.length) / own.length);
+  src.blood -= blood;
+  target.blood += blood;
+  for (const h of chosen) {
+    h.partyId = target.id;
+    h.groupId = 0;
+    h.partyPosition = 0;
+  }
+  if (!crew(g, src.id).length) {
+    g.parties = g.parties.filter((p) => p !== src);
+    g.selected = target.id;
+  }
+  fillRanks(g, target.id);
+  fillRanks(g, src.id);
+  return done(g, "Состав отрядов изменён.", "Company rosters updated.");
+}
+export function rebirthCandidates(g, hero) {
+  if (!hero || hero.partyId !== g.selected || siteAt(g)?.type !== "city" || enemyAt(g)) return [];
+  const local = new Set(g.parties.filter(p => !distance(p,party(g))).map(p => p.id));
+  return g.heroes.filter(h => h.id !== hero.id && local.has(h.partyId));
+}
+export function rebirth(g, heroId, donorId) {
+  if (g.battle) return refusal("active");
+  const hero = crew(g).find((h) => h.id === heroId);
+  if (!hero) return refusal("donor");
+  const donor = rebirthCandidates(g, hero).find((h) => h.id === donorId);
+  if (!donor) return refusal("donor");
+  const source = g.parties.find((p) => p.id === donor.partyId);
+  const result = reincarnate(hero, donor, g.heroes, () => random(g));
+  if (!result.ok) return result;
+  for (const slot of Gear.slots) if (donor[slot].id) g.forge.store.push(donor[slot]);
+  if (source && !crew(g, source.id).length) {
+    const target = party(g);
+    for (const k of RES) target.res[k] += source.res[k];
+    target.blood += source.blood;
+    target.move = Math.min(target.move, source.move);
+    target.fatigue = Math.max(target.fatigue, source.fatigue);
+    g.parties = g.parties.filter((p) => p !== source);
+  }
+  for (const id of new Set([hero.partyId,donor.partyId])) {
+    fillRanks(g,id);
+    syncHealth(crew(g,id));
+  }
+  return done(g, "Перерождение завершено.", "Rebirth complete.", result);
+}
+export function surrender(g) {
+  const p = party(g),
+    e = enemyAt(g, p);
+  if (!e || g.battle) return refusal("stage");
+  const team = crew(g);
+  for (const h of team) {
+    h.health.damage = Math.max(h.health.damage, baseHp(h));
+    h.health.bonusDamage = Math.max(
+      h.health.bonusDamage || 0,
+      maxHealth(h, team) - baseHp(h),
+    );
+  }
+  syncHealth(team);
+  e.hold = true;
+  return {ok:true, ...note(g,
+    partyName(p,"ru")+" · Сдача · Сила врага "+e.level+". Отряд в плену.",
+    partyName(p,"en")+" · Surrender · Enemy strength "+e.level+". Company captured.", "battle")};
+
+}

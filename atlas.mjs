@@ -1,0 +1,1074 @@
+import { risk, colors, level } from "./tactics.mjs";
+import {
+  cities,
+  roadLinks,
+  townStage,
+  townLevel,
+  valid,
+  idx,
+  tile,
+  party,
+  siteAt,
+  enemyAt,
+  distance,
+  can,
+  refusal,
+  moveCost,
+  siteName,
+  NAMES,
+} from "./world.mjs";
+import { paintLand, miniature, loadArt } from "./landscape.mjs";
+import { t, lang } from "./ui.mjs";
+import { createTravel, reduced, rider, readyRider, trail } from "./travel.mjs";
+// Native bounds in the regional and imperial atlases.
+const frames = [
+  [
+    [12, 42, 387, 354],
+    [402, 18, 425, 387],
+    [831, 0, 430, 400],
+    [0, 0, 411, 411],
+  ],
+  [
+    [0, 432, 396, 376],
+    [397, 417, 418, 392],
+    [816, 403, 445, 408],
+    [414, 0, 414, 407],
+  ],
+  [
+    [0, 830, 397, 417],
+    [401, 821, 414, 426],
+    [820, 811, 441, 436],
+    [832, 0, 422, 409],
+  ],
+  [
+    [0, 25, 395, 369],
+    [407, 12, 411, 390],
+    [832, 0, 422, 401],
+    [0, 411, 413, 423],
+  ],
+  [
+    [0, 411, 389, 396],
+    [392, 407, 426, 412],
+    [819, 403, 435, 412],
+    [414, 408, 414, 427],
+  ],
+  [
+    [0, 840, 386, 411],
+    [388, 823, 420, 431],
+    [808, 819, 446, 435],
+    [830, 411, 424, 423],
+  ],
+];
+let sheets;
+function drawTown(ctx, g, c, x, y, z, animate) {
+  const type = tile(g, c),
+    stage = townStage(c),
+    img = sheets[stage === 3 ? 2 : Math.floor(type / 3)];
+  if (!img.naturalWidth) return false;
+  const frame = frames[type][stage],
+    size = z * [0.79, 0.96, 1.08, 1.15][stage],
+    height = (size * frame[3]) / frame[2];
+  ctx.drawImage(
+    img,
+    ...frame,
+    x - size / 2,
+    y + z * 0.36 - height,
+    size,
+    height,
+  );
+  if (animate && stage === 3 && z >= 48 && !reduced.matches) {
+    // Sunlight catches the gilded roofs and the lanterns near the gates.
+    const beat = performance.now() * 0.002 + c.id * 2.6;
+    ctx.save();
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = "#ffba31";
+    ctx.fillStyle = "#fffad4";
+    for (const [dx, dy] of [
+      [0.5, 0.24],
+      [0.32, 0.51],
+      [0.68, 0.44],
+    ]) {
+      const r = Math.max(0, Math.sin(beat + dx * 13)) ** 4;
+      const px = x + (dx - 0.5) * size,
+        py = y + z * 0.36 + (dy - 1) * height;
+      ctx.globalAlpha = r;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const len = r * z * (k % 2 ? 0.012 : 0.048);
+        ctx.lineTo(
+          px + Math.cos((k * Math.PI) / 4) * len,
+          py + Math.sin((k * Math.PI) / 4) * len,
+        );
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  return true;
+}
+function drawPatrol(ctx, x, y, scale, direction) {
+  const image = sheets[2];
+  if (!image.naturalWidth) return false;
+  ctx.drawImage(
+    image,
+    (direction + 1) * 418,
+    837,
+    418,
+    417,
+    x - scale * 0.5,
+    y - scale * 0.62,
+    scale,
+    scale,
+  );
+  return true;
+}
+let live = null,
+  camera = { x: 0, y: 0, z: 50 },
+  selected = null,
+  mode = "land";
+const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
+export function setInspect(cell) {
+  selected = cell;
+}
+export function centerOn(p, reset = false) {
+  live?.settle();
+  camera.x = p.x;
+  camera.y = p.y;
+  if (reset) camera.z = 0;
+  live?.draw();
+}
+export function refreshMap(key) {
+  live?.refresh(key);
+}
+export function disposeMap() {
+  live?.dispose();
+  live = null;
+}
+export function atlasAction(a) {
+  if (!live) return;
+  if (a === "plus" || a === "minus") live.zoom(a === "plus" ? 1.33 : 0.75);
+  if (a === "focus") centerOn(party(live.g), true);
+  if (a === "fit") live.fit();
+  if (a === "layer") {
+    mode = mode === "land" ? "veil" : "land";
+    live.draw();
+  }
+}
+export const atlasMode = () => mode;
+export function mountMap(canvas, g, events) {
+  disposeMap();
+  const ctx = canvas.getContext("2d", { alpha: true }),
+    pointers = new Map(),
+    ev = new AbortController();
+  let w = 0,
+    h = 0,
+    over = null,
+    start = null,
+    pinch = 0,
+    pinched = false,
+    drag = false;
+  const SIZE = g.size;
+  const animate = () => events.motion?.() !== false;
+  const inset = canvas.parentElement.querySelector(".mini-map");
+  const base = document.createElement("canvas");
+  base.width = base.height = SIZE;
+  const pixels = base.getContext("2d");
+  const tones = [
+    "#bfbd79",
+    "#c29259",
+    "#437760",
+    "#5f9892",
+    "#b4bec1",
+    "#4195bc",
+  ];
+  const travel = createTravel(g, camera, draw, animate);
+  let background = null,
+    fading = null,
+    lastTerrain = g.seen;
+  function detachCamera() {
+    travel.release();
+    fading = null;
+  }
+  function rebuildOverview() {
+    for (let k = 0; k < g.seen.length; k++) {
+      if (!g.seen[k]) continue;
+      pixels.fillStyle = tones[g.terrain[k]];
+      pixels.fillRect(k % SIZE, Math.floor(k / SIZE), 1, 1);
+    }
+  }
+  rebuildOverview();
+  function overview() {
+    if (!inset.clientWidth) return;
+    const mini = inset.getContext("2d");
+    const ratio = 200 / SIZE;
+    mini.fillStyle = "#0c182b";
+    mini.fillRect(0, 0, 200, 200);
+    mini.imageSmoothingEnabled = false;
+    mini.drawImage(base, 0, 0, 200, 200);
+    for (const v of [...g.sites, ...g.parties]) {
+      if (!g.seen[idx(v.x, v.y, g)]) continue;
+      mini.fillStyle = g.parties.includes(v)
+        ? "#ffce64"
+        : v.type === "city"
+          ? "#c9faff"
+          : "#ff95ef";
+      mini.beginPath();
+      const marker = g.parties.includes(v) ? travel.sample(v) : v;
+      mini.arc(
+        (marker.x - .5) * ratio,
+        (marker.y - .5) * ratio,
+        v === party(g) ? 5 : 3,
+        0,
+        Math.PI * 2,
+      );
+      mini.fill();
+    }
+    mini.lineWidth = 2;
+    mini.strokeStyle = "#ffefd0";
+    mini.strokeRect(
+      (camera.x - 0.5 - w / 2 / camera.z) * ratio,
+      (camera.y - 0.5 - h / 2 / camera.z) * ratio,
+      (w * ratio) / camera.z,
+      (h * ratio) / camera.z,
+    );
+  }
+  inset.addEventListener(
+    "click",
+    (e) => {
+      detachCamera();
+      const r = inset.getBoundingClientRect();
+      camera.x = clamp(((e.clientX - r.left) / r.width) * SIZE + 0.5, 1, SIZE);
+      camera.y = clamp(((e.clientY - r.top) / r.height) * SIZE + 0.5, 1, SIZE);
+      if (camera.z < 20) camera.z = 0;
+      over = null;
+      draw();
+    },
+    { signal: ev.signal },
+  );
+  const readout = canvas.parentElement.querySelector(".map-readout");
+  const repaint = () => live?.invalidate();
+  loadArt(repaint);
+  sheets ??= [0, 1, 2].map((n) => {
+    const im = new Image();
+    im.onload = repaint;
+    im.src = "assets/towns-" + n + ".webp";
+    return im;
+  });
+  readyRider(repaint);
+  function describe(point) {
+    const cell = cellAt(point.x, point.y),
+      p = party(g);
+    if (!valid(cell.x, cell.y, g)) {
+      readout.hidden = true;
+      return;
+    }
+    const known = g.seen[idx(cell.x, cell.y, g)],
+      spot = siteAt(g, cell),
+      enemy = enemyAt(g, cell);
+    const title = known
+      ? spot
+        ? siteName(spot, lang)
+        : NAMES.terrain[tile(g, cell)][lang === "ru" ? 0 : 1]
+      : t("Туман войны", "Unexplored");
+    const info = [title, cell.x + ", " + cell.y];
+    if (known && spot?.capital) info.push(t("Столица", "Capital"));
+    if (known && enemy?.blood) info.push(t("Страж печати", "Seal guardian"));
+    if (known) {
+      for (const m of g.militia || [])
+        if (!distance(m, cell))
+          info.push(t("Ополчение · ", "Militia · ") + m.level);
+      const levels = g.parties
+        .filter((q) => !distance(q, cell))
+        .map((q) => level(g, q));
+      if (levels.length)
+        info.push(t("⚑ Отряды · ", "⚑ Companies · ") + levels.join("+"));
+    }
+    if (known && enemy)
+      info.push(t("Сила врага ", "Enemy strength ") + enemy.level);
+    const ally =
+      known && g.parties.find((q) => q.id !== p.id && !distance(q, cell));
+    if (known && events.rich?.())
+      info.push("×" + (g.rich[idx(cell.x, cell.y, g)] / 5).toFixed(1));
+    if (ally)
+      info.push(
+        distance(cell, p) === 1
+          ? t("Перейти или выбрать отряд", "Move or select company")
+          : t("Выбрать отряд", "Select company"),
+      );
+    else if (known && distance(cell, p) === 1) {
+      const reason = can(g, "move", cell);
+      info.push(
+        reason
+          ? refusal(reason)[lang]
+          : (enemy
+              ? t("Атаковать за ", "Attack for ")
+              : t("Перейти за ", "Move for ")) +
+              moveCost(g, p, cell) +
+              t(" ч", " h"),
+      );
+    }
+    if (known && enemy)
+      info.push(t("ПКМ — прогноз", "Right-click for forecast"));
+    readout.textContent = info.join(" · ");
+    readout.hidden = false;
+    readout.style.left =
+      clamp(point.x + 16, 8, Math.max(8, w - readout.offsetWidth - 8)) + "px";
+    readout.style.top =
+      canvas.offsetTop +
+      (point.y > readout.offsetHeight + 25
+        ? point.y - readout.offsetHeight - 14
+        : point.y + 18) +
+      "px";
+    canvas.style.cursor = known && distance(cell, p) === 1 ? "pointer" : "grab";
+  }
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const mapAt = (x, y) => ({
+    x: camera.x + (x - w / 2) / camera.z,
+    y: camera.y + (y - h / 2) / camera.z,
+  });
+  const cellAt = (x, y) => {
+    const p = mapAt(x, y);
+    return { x: Math.floor(p.x + 0.5), y: Math.floor(p.y + 0.5) };
+  };
+  const scaleLabel = () => {
+    const el = document.querySelector("#mapscale");
+    const text = Math.round((camera.z / 80) * 100) + "%";
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+  function zoom(f, x = w / 2, y = h / 2) {
+    readout.hidden = true;
+    over = null;
+    detachCamera();
+    const at = mapAt(x, y);
+    camera.z = clamp(camera.z * f, Math.max(2, Math.min(w, h) / (SIZE+10)), 152);
+    camera.x = clamp(at.x - (x - w / 2) / camera.z, 1, SIZE);
+    camera.y = clamp(at.y - (y - h / 2) / camera.z, 1, SIZE);
+    draw();
+  }
+  function fit() {
+    detachCamera();
+    camera.x = camera.y = (SIZE + 1) / 2;
+    camera.z = Math.min(w, h) / (SIZE+4);
+    draw();
+  }
+  // The landscape is expensive to compose. Paint it once with overscan,
+  // then slide the cached surface at subpixel precision as the camera follows.
+  function terrain(z, d) {
+    if (z < 12) {
+      background = fading = null;
+      ctx.drawImage(
+        base,
+        w / 2 + (0.5 - camera.x) * z,
+        h / 2 + (0.5 - camera.y) * z,
+        SIZE * z,
+        SIZE * z,
+      );
+      return;
+    }
+    const pad = Math.ceil(z * 1.45);
+    const offset = (layer) => [
+      (layer.x - camera.x) * z - layer.pad,
+      (layer.y - camera.y) * z - layer.pad,
+    ];
+    if (
+      !background ||
+      background.z !== z ||
+      background.d !== d ||
+      Math.max(
+        Math.abs(background.x - camera.x),
+        Math.abs(background.y - camera.y),
+      ) *
+        z >
+        pad - 2
+    ) {
+      const surface = document.createElement("canvas"),
+        width = w + 2 * pad,
+        height = h + 2 * pad;
+      surface.width = Math.ceil(width * d);
+      surface.height = Math.ceil(height * d);
+      const back = surface.getContext("2d");
+      back.setTransform(d, 0, 0, d, 0, 0);
+      const spanX = width / 2 / z + 1.25,
+        spanY = height / 2 / z + 1.25;
+      paintLand(
+        back,
+        g,
+        z,
+        (x) => width / 2 + (x - camera.x) * z,
+        (y) => height / 2 + (y - camera.y) * z,
+        Math.max(1, Math.floor(camera.x - spanX)),
+        Math.max(1, Math.floor(camera.y - spanY)),
+        Math.min(SIZE, Math.ceil(camera.x + spanX)),
+        Math.min(SIZE, Math.ceil(camera.y + spanY)),
+      );
+      background = { surface, x: camera.x, y: camera.y, z, d, pad };
+    }
+    const paint = (layer) =>
+      ctx.drawImage(
+        layer.surface,
+        ...offset(layer),
+        layer.surface.width / d,
+        layer.surface.height / d,
+      );
+    const phase = travel.sample(party(g)).phase ?? 1;
+    if (
+      fading &&
+      fading.z === z &&
+      phase < 0.87 &&
+      Math.max(Math.abs(fading.x - camera.x), Math.abs(fading.y - camera.y)) *
+        z <
+        pad - 2
+    ) {
+      const fraction = Math.min(1, phase / 0.87);
+      paint(fading);
+      ctx.globalAlpha = fraction * fraction * (3 - 2 * fraction);
+      paint(background);
+      ctx.globalAlpha = 1;
+    } else {
+      fading = null;
+      paint(background);
+    }
+  }
+  const forecasts = new Map();
+  function tint(v) {
+    if (!forecasts.has(v.level)) forecasts.set(v.level, colors[risk(g, v)]);
+    return forecasts.get(v.level);
+  }
+  function refresh(key) {
+    if (key) forecasts.clear();
+    over = null;
+    readout.hidden = true;
+    if (key === "move" || lastTerrain !== g.seen) {
+      rebuildOverview();
+      fading = animate() && !reduced.matches && key === "move" ? background : null;
+      background = null;
+      lastTerrain = g.seen;
+    }
+    if (key) travel.refresh(key);
+    draw();
+  }
+  let glintTimer;
+  function draw() {
+    if (w < 1 || h < 1) return;
+    if (!camera.z) camera.z = clamp(Math.min(w / 9.7, h / 7.6), 38, 104);
+    const d = window.devicePixelRatio || 1;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const z = camera.z,
+      sx = (x) => w / 2 + (x - camera.x) * z,
+      sy = (y) => h / 2 + (y - camera.y) * z;
+    const left = clamp(Math.floor(camera.x - w / (2 * z) - 0.8), 1, SIZE),
+      right = clamp(Math.ceil(camera.x + w / (2 * z) + 0.8), 1, SIZE);
+    const top = clamp(Math.floor(camera.y - h / (2 * z) - 0.8), 1, SIZE),
+      bottom = clamp(Math.ceil(camera.y + h / (2 * z) + 0.8), 1, SIZE);
+    terrain(z, d);
+    const p = party(g),
+      step = travel.sample(p);
+    const phase = step.phase ?? 1;
+    const ring = (x, y, r, color, bg, aspect = 1) => {
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * aspect, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.065);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    const factor = events.labelScale?.() || 1;
+    const badgeWidth = (text, sz) => {
+      ctx.save();
+      sz *= factor;
+      ctx.font = "600 " + sz + 'px "Source Sans 3", sans-serif';
+      const width = ctx.measureText(text).width + sz * 0.96;
+      ctx.restore();
+      return width;
+    };
+    const badge = (x, y, text, color, bg, sz = 13) => {
+      ctx.save();
+      sz *= factor;
+      ctx.font = "600 " + sz + 'px "Source Sans 3", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const width = ctx.measureText(text).width + sz * 0.96;
+      ctx.beginPath();
+      ctx.roundRect(x - width / 2, y - sz * 0.76, width, sz * 1.52, sz);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = bg;
+      ctx.lineWidth = 1.2;
+      ctx.shadowColor = "#070d19aa";
+      ctx.shadowBlur = 5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y + 0.5);
+      ctx.restore();
+    };
+    if (events.roads?.()) {
+      ctx.save();
+      for (const s of cities(g)) {
+        const r = s.resourseLevel.stones;
+        if (r < 2) continue;
+        ctx.beginPath();
+        for (let [a, b] of [
+          [0, -r],
+          [r, 0],
+          [0, r],
+          [-r, 0],
+        ])
+          ctx.lineTo(sx(s.x + a), sy(s.y + b));
+        ctx.closePath();
+        ctx.fillStyle = "#71dbcb10";
+        ctx.fill();
+        ctx.strokeStyle = "#c3ffeb";
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const towns = cities(g),
+        capital = towns.find((s) => s.capital);
+      // Paint supply routes last so overlapping radii never hide them.
+      for (const s of capital
+        ? [...towns.filter((q) => q !== capital), capital]
+        : towns) {
+        const active = !capital || s === capital;
+        for (const q of roadLinks(g, s)) {
+          if (!active && q === capital) continue;
+          if (s !== capital && q.id < s.id) continue;
+          ctx.beginPath();
+          ctx.moveTo(sx(s.x), sy(s.y));
+          ctx.lineTo(sx(q.x), sy(q.y));
+          ctx.lineWidth = active ? 7 : 3;
+          ctx.strokeStyle = active ? "#24202e" : "#45536099";
+          ctx.stroke();
+          ctx.strokeStyle = active ? "#ffd379" : "#c1c8d4aa";
+          ctx.lineWidth = active ? 3 : 1;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    if (mode === "veil") {
+      for (let y = top; y <= bottom; y++)
+        for (let x = left; x <= right; x++) {
+          const i = idx(x, y, g);
+          if (!g.seen[i]) continue;
+          ctx.fillStyle =
+            "rgba(44,12,70," +
+            Math.min(0.84, 0.34 + Math.log1p(g.veil[i]) * 0.13) +
+            ")";
+          ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+          if (z > 23) {
+            ctx.save();
+            ctx.textAlign = "center";
+            ctx.shadowColor = "#000";
+            ctx.shadowBlur = 4;
+            ctx.fillStyle = "#fff3f9";
+            ctx.font =
+              "600 " +
+              (factor * Math.min(18, Math.round(z * 0.34))) +
+              'px "Source Sans 3", sans-serif';
+            ctx.fillText(g.veil[i], sx(x), sy(y) - z * 0.17, z * 0.92);
+            ctx.restore();
+          }
+        }
+    }
+    if (z > 15) {
+      for (const cell of [selected, over]) {
+        if (
+          !cell ||
+          !valid(cell.x, cell.y, g) ||
+          !g.seen[idx(cell.x, cell.y, g)] ||
+          distance(cell, p) === 0
+        )
+          continue;
+        ring(
+          sx(cell.x),
+          sy(cell.y),
+          z * 0.44,
+          cell === over ? "#fff2c8" : "#f3c878",
+          "#ffde801e",
+          0.88,
+        );
+      }
+    }
+    const path = events.path?.();
+    if (path?.length && phase > 0.72 && mode === "land") {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (phase - 0.72) / 0.28);
+      ctx.strokeStyle = "#ffeb9a";
+      ctx.lineWidth = clamp(z * 0.05, 2, 4);
+      ctx.shadowColor = "#422506";
+      ctx.shadowBlur = 4;
+      ctx.setLineDash([3, Math.max(4, z * 0.12)]);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx(p.x), sy(p.y));
+      for (const q of path) ctx.lineTo(sx(q.x), sy(q.y));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const q = path.at(-1);
+      ring(
+        sx(q.x),
+        sy(q.y),
+        Math.max(6, z * 0.45),
+        "#ffe994",
+        "#ffbc4529",
+        0.93,
+      );
+      ctx.restore();
+    }
+    // Group stationary parties on the same tile. A galloping rider keeps its
+    // own marker until it actually reaches the other companies.
+    const cells = new Map(),
+      objects = [],
+      labels = [],
+      crests = [];
+    function place(v, kind) {
+      const pos = travel.sample(v),
+        key = idx(v.x, v.y, g);
+      if (
+        !g.seen[key] ||
+        pos.x < left ||
+        pos.x > right ||
+        pos.y < top ||
+        pos.y > bottom
+      )
+        return;
+      const cell = pos.leg ? {} : cells.get(key) || {};
+      if (!pos.leg) cells.set(key, cell);
+      if (cell[kind]) {
+        cell[kind].units.push(v);
+        if (v === p) cell[kind].v = p;
+        return;
+      }
+      const item = { v, pos, kind, cell, units: [v] };
+      cell[kind] = item;
+      objects.push(item);
+    }
+    for (const v of g.sites) place(v, "site");
+    for (const v of g.enemies) place(v, "enemy");
+    for (const v of g.militia || []) place(v, "militia");
+    for (const v of g.parties) place(v, "ally");
+    let lit = false;
+    for (const { v, pos, kind, cell, units } of objects) {
+      const ally = kind === "ally",
+        enemy = kind === "enemy",
+        patrol = kind === "militia",
+        guardian = enemy && units.some((q) => q.blood === 1);
+      const color = patrol
+        ? "#8affcc"
+        : guardian
+          ? "#fa9cff"
+          : v.capital
+            ? "#ffcf50"
+            : ally
+              ? "#ffdf90"
+              : enemy
+                ? "#fc8c78"
+                : v.type === "city"
+                  ? "#a6e3fe"
+                  : "#eeb2ff";
+      const groups = ["enemy", "ally", "militia"].filter((k) => cell[k]);
+      const shared = groups.length > 1 && kind !== "site";
+      const conflict = pos.offset ?? 0,
+        cx = sx(pos.x),
+        cy = sy(pos.y);
+      let x = cx - conflict * z * 0.27,
+        y = cy + conflict * z * 0.17;
+      if (shared) {
+        const top = groups.length === 3 && enemy;
+        x = cx + (top ? 0 : (ally || (!cell.ally && enemy) ? -0.24 : 0.24) * z);
+        y = cy + (top ? -0.21 : groups.length === 3 ? 0.14 : 0) * z;
+      }
+      if (v.capital || guardian)
+        crests.push({ x, y, capital: v.capital, shared, cell });
+      if (z < 24) {
+        ring(
+          x,
+          y,
+          clamp(z * 0.3, 2.8, 7),
+          color,
+          ally ? "#f69d32" : enemy ? "#9d292c" : "#3f5884",
+        );
+        continue;
+      }
+      const scale = z * (shared ? 0.58 : 1 - 0.26 * conflict);
+      if (v.type === "city" && townStage(v) === 3) lit = true;
+      if (ally) trail(ctx, g, pos, sx, sy, z);
+      const id = ally
+        ? 12
+        : enemy
+          ? [13, 22, 23, 24][v.id % 4]
+          : v.type === "city"
+            ? v.capital ||
+              (v.humans >= 18 && Object.values(v.resourseLevel).some(Boolean))
+              ? 10
+              : 9
+            : v.type === "seal"
+              ? 14
+              : 11;
+      ctx.save();
+      ctx.shadowColor = v === p ? "#ffefaa" : enemy ? "#ad2116" : "#00102a";
+      ctx.shadowBlur = scale * 0.14;
+      ring(
+        x,
+        y + scale * 0.26,
+        scale * 0.44,
+        color,
+        v === p ? "#ffca4b99" : enemy ? "#661c1cbb" : "#152741a6",
+        0.4,
+      );
+      if (v === p)
+        ring(x, y + scale * 0.26, scale * 0.53, "#fff1b7", "#ffdf7511", 0.4);
+      const bob =
+        enemy && pos.phase != null
+          ? Math.abs(Math.sin(pos.phase * Math.PI * 2)) * 0.08
+          : 0;
+      const home = patrol && g.sites.find((s) => s.id === v.cityId);
+      if (
+        !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, animate())) &&
+        !(
+          patrol &&
+          drawPatrol(ctx, x, y, scale, home ? Math.sign(v.x - home.x) : 0)
+        ) &&
+        !(ally && rider(ctx, v, pos, x, y, scale)) &&
+        !miniature(
+          ctx,
+          id,
+          x,
+          y - scale * (0.11 + bob),
+          scale * (ally ? 1.16 : 1),
+        )
+      )
+        ring(x, y, scale * 0.23, color, "#101c32");
+      ctx.restore();
+      if (events.rich?.()) continue;
+      if ((enemy || ally || patrol) && z >= 32) {
+        const levels = units
+          .map((q) => (ally ? level(g, q) : q.level))
+          .join("+");
+        const tag = enemy ? "⚔" : ally ? "⚑" : "⛨";
+        const ink = enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";
+        const bg = enemy ? tint(v) : ally ? "#123e5e" : "#164739";
+        const font = z < 58 ? 12 : 14;
+        const label = [cx, cy + z * 0.34, tag + " " + levels, ink, bg, font];
+        labels.push(label);
+        if (guardian) cell.guardLabel = label;
+        if (!shared) continue;
+        if (groups.length === 3 && enemy) {
+          label[1] -= Math.max(z * 0.48, (font * factor * 1.52 + 2) * 2);
+        } else if (cell.firstLabel) {
+          const first = cell.firstLabel;
+          const gap =
+            badgeWidth(first[2], font) / 2 + badgeWidth(label[2], font) / 2 + 3;
+          if (gap <= z * 0.54) {
+            const shift = Math.sign(x - cx) * Math.max(gap / 2, z * 0.22);
+            first[0] -= shift;
+            label[0] += shift;
+          } else first[1] -= font * factor * 1.52 + 2;
+        } else cell.firstLabel = label;
+      } else if (
+        v.type === "city" &&
+        events.roads?.() &&
+        (!groups.length || z >= 66)
+      )
+        labels.push([
+          x,
+          y + (groups.length ? 0 : z * 0.4),
+          t("Дороги ", "Roads ") + v.resourseLevel.stones,
+          "#ffe2a0",
+          "#132534",
+        ]);
+      else if (
+        v.type === "city" &&
+        z >= 58 &&
+        distance(v, p) > 1 &&
+        !groups.length
+      )
+        labels.push([
+          x,
+          y + z * 0.39,
+          siteName(v, lang),
+          "#f4dfae",
+          "#112335ed",
+          14,
+        ]);
+    }
+    if (!animate() && glintTimer) {
+      clearTimeout(glintTimer);
+      glintTimer = 0;
+    }
+    if (animate() && lit && z >= 48 && !glintTimer && !reduced.matches && !document.hidden)
+      glintTimer = setTimeout(() => {
+        glintTimer = 0;
+        if (!travel.moving && !document.hidden) draw();
+      }, 90);
+    for (const args of labels) badge(...args);
+    if (!events.rich?.() && z >= 52)
+      for (const c of cities(g)) {
+        if (c.x < left || c.x > right || c.y < top || c.y > bottom) continue;
+        const x = sx(c.x),
+          y = sy(c.y) - z * 0.28,
+          size = clamp(z * 0.16, 11, 15);
+        const cityLevel = "◆" + townLevel(c),
+          people = "♟" + c.humans;
+        if (
+          badgeWidth(cityLevel, size) + badgeWidth(people, size) + 4 >
+          z * 1.16
+        ) {
+          badge(x, y, cityLevel + " · " + people, "#ffde90", "#132534", size);
+          continue;
+        }
+        badge(x - z * 0.29, y, cityLevel, "#ffde90", "#322213ed", size);
+        badge(x + z * 0.29, y, people, "#c7f5f1", "#0d3641ed", size);
+      }
+    for (const { x, y, capital, shared, cell } of crests) {
+      const r = clamp(z * 0.14, 3, 14),
+        ty = Math.min(
+          y - z * (shared ? 0.24 : 0.5),
+          cell.guardLabel ? cell.guardLabel[1] - r - 11 : Infinity,
+        );
+      ctx.save();
+      ctx.shadowColor = "#132032";
+      ctx.shadowBlur = 5;
+      ring(
+        x,
+        ty,
+        r,
+        capital ? "#fff2ab" : "#ffbcea",
+        capital ? "#ffcb44" : "#701565",
+      );
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = capital ? "#60330c" : "#fff4f9";
+      ctx.translate(x, ty);
+      ctx.scale(r / 12, r / 12);
+      ctx.beginPath();
+      if (capital) {
+        ctx.moveTo(-9, -4);
+        for (const [a, b] of [
+          [-4, 0],
+          [0, -8],
+          [4, 0],
+          [9, -4],
+          [6, 4],
+          [-6, 4],
+        ])
+          ctx.lineTo(a, b);
+        ctx.fillRect(-6, 5, 12, 1.5);
+      } else {
+        ctx.moveTo(0, -8);
+        ctx.lineTo(7, -5);
+        ctx.quadraticCurveTo(7, 5, 0, 8);
+        ctx.quadraticCurveTo(-7, 5, -7, -5);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+    if (events.rich?.()) {
+      const palette = [
+        "",
+        "#76818e",
+        "#76818e",
+        "#9ba9b6",
+        "#9ba9b6",
+        "#cee0eb",
+        "#cee0eb",
+        "#7dffcf",
+        "#7dffcf",
+        "#ffdf70",
+        "#ffdf70",
+      ];
+      const font = factor * clamp(z * 0.29, 4, 17);
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold " + font + 'px "Source Sans 3", sans-serif';
+      for (let i = left; i <= right; i++)
+        for (let j = top; j <= bottom; j++) {
+          const n = idx(i, j, g);
+          if (!g.seen[n]) continue;
+          const val = g.rich[n],
+            x = sx(i),
+            y = sy(j);
+          const gold = val >= 9;
+          ctx.fillStyle = gold ? palette[val] : "#071522df";
+          const bw = Math.min(font * 2.12, z * 0.95),
+            bh = Math.min(font * 1.42, z * 0.93);
+          ctx.beginPath();
+          ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, Math.min(6, z * 0.1));
+          ctx.fill();
+          ctx.fillStyle = gold ? "#261709" : palette[val];
+          ctx.fillText((val / 5).toFixed(1), x, y + 0.5, bw * 0.91);
+        }
+      ctx.restore();
+    }
+    if (!events.rich?.() && z > 28 && !step.pending && phase > 0.64) {
+      ctx.save();
+      ctx.globalAlpha = clamp((phase - 0.64) / 0.36, 0, 1);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const next = { x: p.x + dx, y: p.y + dy };
+        if (!valid(next.x, next.y, g)) continue;
+        const blocked = can(g, "move", next);
+        const x = sx(next.x),
+          y = sy(next.y);
+        if (enemyAt(g, next) || g.parties.some((q) => distance(q, next) === 0))
+          continue;
+        const occupied =
+          siteAt(g, next) || cells.get(idx(next.x, next.y, g))?.militia;
+        const hot =
+          (over && distance(over, next) === 0) ||
+          (path?.length && distance(path[0], next) === 0);
+        const ink = hot ? "#fff8e0" : blocked ? "#dbc4ae" : "#ffe9a3";
+        badge(
+          x,
+          y + (occupied ? -0.08 : mode === "veil" ? 0.22 : 0) * z,
+          moveCost(g, p, next) + (z < 43 ? "" : t(" ч", " h")),
+          ink,
+          hot ? "#925526" : blocked ? "#473133e6" : "#182338e8",
+          clamp(z * 0.2, 11, 15),
+        );
+      }
+      ctx.restore();
+    }
+    const layer = canvas.parentElement.querySelector('[data-act="map:layer"]');
+    const pressed = String(mode === "veil");
+    if (layer && layer.getAttribute("aria-pressed") !== pressed)
+      layer.setAttribute("aria-pressed", pressed);
+    overview();
+    scaleLabel();
+  }
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    w = r.width;
+    h = r.height;
+    const d = window.devicePixelRatio || 1;
+    background = fading = null;
+    canvas.width = Math.round(w * d);
+    canvas.height = Math.round(h * d);
+    draw();
+  }
+  const on = (n, f, o = {}) =>
+    canvas.addEventListener(n, f, { ...o, signal: ev.signal });
+  on(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const q = pos(e);
+      zoom(Math.exp(-clamp(e.deltaY, -220, 220) * 0.0027), q.x, q.y);
+    },
+    { passive: false },
+  );
+  on("contextmenu", (e) => {
+    e.preventDefault();
+    const q = pos(e),
+      c = cellAt(q.x, q.y);
+    if (valid(c.x, c.y, g)) events.pick(c, true);
+  });
+  on("pointerdown", (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    const q = pos(e);
+    readout.hidden = true;
+    pointers.set(e.pointerId, q);
+    canvas.setPointerCapture(e.pointerId);
+    if (pointers.size === 1) {
+      pinched = false;
+      start = { ...q, worldX: camera.x, worldY: camera.y };
+      drag = false;
+    } else {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+      pinched = true;
+    }
+  });
+  on("pointermove", (e) => {
+    const q = pos(e);
+    if (!pointers.has(e.pointerId)) {
+      if (e.pointerType === "touch") return;
+      describe(q);
+      const cell = cellAt(q.x, q.y);
+      if (!over || distance(cell, over)) {
+        over = cell;
+        draw();
+      }
+      return;
+    }
+    pointers.set(e.pointerId, q);
+    if (pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0) zoom(dist / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch = dist;
+      return;
+    }
+    if (!start || pinched) return;
+    const dx = q.x - start.x,
+      dy = q.y - start.y;
+    if (Math.hypot(dx, dy) > 5) drag = true;
+    if (drag) {
+      detachCamera();
+      canvas.classList.add("dragging");
+      camera.x = clamp(start.worldX - dx / camera.z, 1, SIZE);
+      camera.y = clamp(start.worldY - dy / camera.z, 1, SIZE);
+      draw();
+    }
+  });
+  function up(e, cancel = false) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (!pointers.size) {
+      canvas.classList.remove("dragging");
+      const q = pos(e);
+      if (!cancel && !pinched && !drag && start && e.button === 0) {
+        const c = cellAt(q.x, q.y);
+        if (valid(c.x, c.y, g)) events.pick(c, e.ctrlKey || e.shiftKey);
+      }
+      start = null;
+      pinch = 0;
+    }
+  }
+  on("pointerup", (e) => up(e));
+  on("pointercancel", (e) => up(e, true));
+  on("pointerleave", () => {
+    readout.hidden = true;
+    over = null;
+    draw();
+  });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) draw();
+    },
+    { signal: ev.signal },
+  );
+  const obs = new ResizeObserver(resize);
+  obs.observe(canvas);
+  live = {
+    g,
+    draw,
+    zoom,
+    fit,
+    refresh,
+    settle: travel.finish,
+    invalidate: () => {
+      background = fading = null;
+      draw();
+    },
+    dispose: () => {
+      clearTimeout(glintTimer);
+      travel.dispose();
+      background = fading = null;
+      ev.abort();
+      obs.disconnect();
+    },
+  };
+  resize();
+}
