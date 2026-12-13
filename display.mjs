@@ -1,13 +1,13 @@
 import {t,btn} from "./ui.mjs";
 const key = "wayfarers.expedition.display";
-const defaults = {all:100, labels:100, ui:100, panels:100, windows:100, combat:100, motion:true};
+const defaults = {all:100, labels:100, ui:100, panels:100, windows:100, combat:100, glint:false};
 const prefs = {...defaults};
 function clamp(n) { return Math.max(80,Math.min(160,Number(n)||100)); }
 try {
   const raw = JSON.parse(localStorage.getItem(key)||"{}");
-  for (const k of Object.keys(defaults)) prefs[k] = k==="motion" ? raw[k]!==false : clamp(raw[k]);
+  for (const k of Object.keys(defaults)) prefs[k] = k==="glint" ? raw[k]===true : clamp(raw[k]);
 } catch {}
-export const motion = ()=>prefs.motion;
+export const glint = ()=>prefs.glint;
 export const labelScale = ()=>prefs.all*prefs.labels/10000;
 function apply() {
   const root = document.documentElement;
@@ -18,8 +18,8 @@ function apply() {
 }
 apply();
 export function setDisplay(k,value) {
-  if(k==="reset") Object.assign(prefs,defaults,{motion:prefs.motion});
-  else if(Object.hasOwn(defaults,k)) prefs[k]=k==="motion" ? !!value : clamp(value);
+  if(k==="reset") Object.assign(prefs,defaults,{glint:prefs.glint});
+  else if(Object.hasOwn(defaults,k)) prefs[k]=k==="glint" ? !!value : clamp(value);
   apply();
   try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}
 }
@@ -28,8 +28,8 @@ function slider(k,label) {
     '<input type="range" min="80" max="160" step="5" data-scale="'+k+'" value="'+prefs[k]+'"></label>';
 }
 export function displayControls(advanced=false) {
-  if(!advanced) return '<label class="pause-option"><input type="checkbox" data-change="mapMotion" '+(prefs.motion?'checked':'')+'>'+
-    t("Анимация на карте","Map animation")+'</label>'+
+  if(!advanced) return '<label class="pause-option"><input type="checkbox" data-change="townGlint" '+(prefs.glint?'checked':'')+'>'+
+    t("Блеск великих городов","Great town shimmer")+'</label>'+
     slider("all",t("Все игровые надписи","All game text"));
   return '<p>'+t("Масштаб каждой группы применяется поверх общего. Подписи на карте настраиваются отдельно от текста интерфейса.",
     "Group sizes multiply the global setting. Map labels are independent of interface text.")+'</p>'+

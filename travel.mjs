@@ -37,7 +37,7 @@ function pose(g, unit) {
     visible: !!g.seen[idx(unit.x, unit.y, g)],
   };
 }
-export function createTravel(g, camera, draw, animate = () => true) {
+export function createTravel(g, camera, draw) {
   let frame = 0,
     follow = false,
     last = 0,
@@ -80,7 +80,7 @@ export function createTravel(g, camera, draw, animate = () => true) {
   function tick(now) {
     frame = 0;
     if (!active) return;
-    if (!animate() || reduced.matches || document.hidden) {
+    if (reduced.matches || document.hidden) {
       finish();
       draw();
       return;
@@ -147,7 +147,7 @@ export function createTravel(g, camera, draw, animate = () => true) {
     }
     remember();
     if (key === "move") follow = true;
-    if (!animate() || reduced.matches || document.hidden) finish();
+    if (reduced.matches || document.hidden) finish();
     if (tracks.size && !frame) frame = requestAnimationFrame(tick);
   }
   return {

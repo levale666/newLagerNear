@@ -60,7 +60,7 @@ const frames = [
   ],
 ];
 let sheets;
-function drawTown(ctx, g, c, x, y, z, animate) {
+function drawTown(ctx, g, c, x, y, z, glint) {
   const type = tile(g, c),
     stage = townStage(c),
     img = sheets[stage === 3 ? 2 : Math.floor(type / 3)];
@@ -76,7 +76,7 @@ function drawTown(ctx, g, c, x, y, z, animate) {
     size,
     height,
   );
-  if (animate && stage === 3 && z >= 48 && !reduced.matches) {
+  if (glint && stage === 3 && z >= 48 && !reduced.matches) {
     // Sunlight catches the gilded roofs and the lanterns near the gates.
     const beat = performance.now() * 0.002 + c.id * 2.6;
     ctx.save();
@@ -168,7 +168,7 @@ export function mountMap(canvas, g, events) {
     pinched = false,
     drag = false;
   const SIZE = g.size;
-  const animate = () => events.motion?.() !== false;
+  const glint = () => events.glint?.() === true;
   const inset = canvas.parentElement.querySelector(".mini-map");
   const base = document.createElement("canvas");
   base.width = base.height = SIZE;
@@ -181,7 +181,7 @@ export function mountMap(canvas, g, events) {
     "#b4bec1",
     "#4195bc",
   ];
-  const travel = createTravel(g, camera, draw, animate);
+  const travel = createTravel(g, camera, draw);
   let background = null,
     fading = null,
     lastTerrain = g.seen;
@@ -443,7 +443,7 @@ export function mountMap(canvas, g, events) {
     readout.hidden = true;
     if (key === "move" || lastTerrain !== g.seen) {
       rebuildOverview();
-      fading = animate() && !reduced.matches && key === "move" ? background : null;
+      fading = !reduced.matches && key === "move" ? background : null;
       background = null;
       lastTerrain = g.seen;
     }
@@ -730,7 +730,7 @@ export function mountMap(canvas, g, events) {
           : 0;
       const home = patrol && g.sites.find((s) => s.id === v.cityId);
       if (
-        !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, animate())) &&
+        !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
         !(
           patrol &&
           drawPatrol(ctx, x, y, scale, home ? Math.sign(v.x - home.x) : 0)
@@ -798,11 +798,11 @@ export function mountMap(canvas, g, events) {
           14,
         ]);
     }
-    if (!animate() && glintTimer) {
+    if (!glint() && glintTimer) {
       clearTimeout(glintTimer);
       glintTimer = 0;
     }
-    if (animate() && lit && z >= 48 && !glintTimer && !reduced.matches && !document.hidden)
+    if (glint() && lit && z >= 48 && !glintTimer && !reduced.matches && !document.hidden)
       glintTimer = setTimeout(() => {
         glintTimer = 0;
         if (!travel.moving && !document.hidden) draw();

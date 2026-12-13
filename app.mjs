@@ -265,7 +265,7 @@ function render() {
       setInspect(ui.cell);
       mountMap(document.querySelector("#world-map"), g, {
         pick: pickCell,
-        motion: D.motion,
+        glint: D.glint,
         labelScale: D.labelScale,
         path: () => ui.path,
         roads: () => ui.roads,
@@ -430,7 +430,7 @@ function act(key, confirmed = false) {
   persist();
   if (r.jump) render();
   else updateMap(key);
-  if (D.motion() || ui.view !== "map") worldFeedback(screen, key, r.jump);
+  worldFeedback(screen, key, r.jump);
   if (g.finished && key === "rift") modal("win");
   else if (r.jump) modal("arrival");
   else if (W.captured(g)) modal("loss");
@@ -1703,8 +1703,8 @@ document.addEventListener("change", (e) => {
     c.value = "";
     return;
   }
-  if (k === "mapMotion") {
-    D.setDisplay("motion",c.checked);
+  if (k === "townGlint") {
+    D.setDisplay("glint",c.checked);
     refreshMap();
     return;
   }
