@@ -2,7 +2,7 @@ import * as D from "./display.mjs";
 import {battleMarks} from "./battle-marks.mjs";
 import * as T from "./tactics.mjs";
 import * as J from "./journey.mjs";
-import { openForge, forgeDialog, handleForge } from "./forge.mjs";
+import { openForge, forgeDialog, forgeCompanies, handleForge } from "./forge.mjs";
 import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
 import * as B from "./combat.mjs";
@@ -1023,9 +1023,13 @@ function drawDialog() {
     dialog.open && dialog.dataset.view === m
       ? dialog.querySelector(".dialog-body")?.scrollTop || 0
       : 0;
+  const sidePos =
+    dialog.open && dialog.dataset.view === m
+      ? dialog.querySelector(".ig-side-list")?.scrollTop || 0
+      : 0;
   dialog.dataset.view = m;
   dialog.className = wide ? "wide" : "";
-  dialog.innerHTML =
+  const headAndBody =
     '<div class="dialog-head"><h2 id="dialog-title">' +
     title +
     "</h2>" +
@@ -1033,8 +1037,14 @@ function drawDialog() {
     '</div><div class="dialog-body">' +
     body +
     "</div>";
+  dialog.innerHTML =
+    m === "forge"
+      ? '<div class="ig-window">' + headAndBody + "</div>" + forgeCompanies(g)
+      : headAndBody;
   if (!dialog.open) dialog.showModal();
   dialog.querySelector(".dialog-body").scrollTop = pos;
+  const sideList = dialog.querySelector(".ig-side-list");
+  if (sideList) sideList.scrollTop = sidePos;
   if (m === "family") {
     for (const row of dialog.querySelectorAll('.parent-row[aria-pressed="true"]')) {
       const list = row.parentElement;
@@ -1673,6 +1683,7 @@ dialog.addEventListener("click", (e) => {
   if (e.target === dialog) {
     const r = dialog.getBoundingClientRect();
     if (
+      dialog.dataset.view === "forge" ||
       e.clientX < r.left ||
       e.clientX > r.right ||
       e.clientY < r.top ||
@@ -1769,12 +1780,15 @@ document.addEventListener("keydown", (e) => {
     modal("pause");
     return;
   }
-  if (!ui.modal && g && !g.battle && ui.view !== "home") {
+  if ((!ui.modal || ui.modal === "forge") && g && !g.battle && ui.view !== "home") {
     const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (n) {
       e.preventDefault();
       const company = T.companyList(g)[Number(n[1])-1];
-      if (company) selectParty(company.id);
+      if (company) {
+        if (ui.modal === "forge") action("ig:party:" + company.id);
+        else selectParty(company.id);
+      }
       return;
     }
   }

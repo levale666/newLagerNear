@@ -1,8 +1,48 @@
 /* Inventory shares the map's navy, brass and warm parchment palette. */
 #overlay[data-view="forge"] {
-  width:min(1170px,96vw); height:min(90dvh,920px);
-  background:linear-gradient(145deg,#192f49,#101d31 70%);
+  width:min(1448px,97vw); height:min(90dvh,920px);
+  flex-direction:row; align-items:stretch; justify-content:center; gap:14px;
+  background:none; border:0; border-radius:0; box-shadow:none; overflow:visible;
 }
+#overlay[data-view="forge"] .ig-window,
+#overlay[data-view="forge"] .ig-side-window {
+  display:flex; flex-direction:column; overflow:hidden; min-width:0;
+  border:1px solid #b1986c; border-radius:13px;
+  background:linear-gradient(145deg,#192f49,#101d31 70%);
+  box-shadow:0 25px 90px #0009;
+}
+#overlay[data-view="forge"] .ig-window {flex:1 1 1170px; max-width:1170px}
+#overlay[data-view="forge"] .ig-side-window {flex:0 0 264px; align-self:flex-start; max-height:100%}
+.ig-side-head {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:12px 15px; border-bottom:1px solid var(--line-gold);
+  background:linear-gradient(95deg,#101c30 20%,#101c3099),url(assets/guild.webp) 50% 56%/cover;
+}
+.ig-side-head h3 {display:flex; align-items:center; gap:7px; margin:0; font-size:1.12em; color:#ffe1af}
+.ig-side-head small {color:#b9cde1; font-size:.86em; white-space:nowrap}
+.ig-side-list {
+  display:flex; flex-direction:column; gap:7px; padding:10px;
+  overflow-y:auto; scrollbar-width:thin; scrollbar-color:#637c98 transparent;
+}
+.ig-squad {
+  display:flex; flex-direction:column; gap:5px; width:100%; padding:9px 11px;
+  text-align:left; font:inherit; color:#dce8f5; cursor:pointer;
+  background:#0b192b; border:1px solid #93b2d23d; border-radius:8px;
+  font-variant-numeric:tabular-nums;
+}
+.ig-squad:hover {border-color:#ffc76f; filter:brightness(1.14)}
+.ig-squad[aria-pressed=true] {
+  border-color:#f2c575;
+  background:linear-gradient(135deg,#2a415b,#182b42);
+  box-shadow:inset 3px 0 0 #ffda91;
+}
+.ig-squad-top,.ig-squad-meta {display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0}
+.ig-squad-top strong {color:#ffe6b6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ig-squad-top span {color:#b9cde1; font-size:.9em; white-space:nowrap}
+.ig-squad-meta {font-size:.88em; color:#b9cde1}
+.ig-squad-meta>span {display:inline-flex; align-items:center; gap:4px; min-width:0}
+.ig-squad-town {color:#8feabd; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ig-squad-field {color:#95abc2; white-space:nowrap}
 #overlay[data-view="forge"] .dialog-head {
   background:linear-gradient(95deg,#101c30 14%,#101c3099),url(assets/guild.webp) 50% 56%/cover;
   padding:10px 18px;
@@ -110,6 +150,14 @@
   .ig-top .ig-chip {font-size:.94em;padding:6px 8px}
   .game-nav:has(.forge-nav) .nav-item {padding-inline:6px;flex:1}
   .ig-roster {gap:6px}
+}
+@media(max-width:1020px){
+  #overlay[data-view="forge"] {flex-direction:column; gap:8px}
+  #overlay[data-view="forge"] .ig-window {flex:1 1 auto; max-width:none; min-height:0}
+  #overlay[data-view="forge"] .ig-side-window {flex:0 0 auto; width:100%; align-self:stretch; max-height:136px}
+  .ig-side-head {padding:7px 12px}
+  .ig-side-list {flex-direction:row; overflow-x:auto; overflow-y:hidden; padding:8px}
+  .ig-squad {flex:0 0 auto; width:auto; min-width:180px; padding:7px 10px}
 }
 @media(max-width:640px){
   #overlay[data-view="forge"] {width:98vw;height:94dvh}

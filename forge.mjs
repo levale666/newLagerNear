@@ -2,6 +2,7 @@ import * as I from "./gear.mjs";
 import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
 import * as B from "./combat.mjs";
+import { companyList, level as companyLevel } from "./tactics.mjs";
 import {t,lang,esc,btn,icon,portrait} from "./ui.mjs";
 
 const lv=n=>t("ур. ","Lv. ")+n;
@@ -274,6 +275,24 @@ export function forgeDialog(g,ui) {
   </div>`;
 }
 
+export function forgeCompanies(g) {
+  const list = companyList(g);
+  return `<aside class="ig-side-window" aria-label="${t("Отряды", "Companies")}">
+    <div class="ig-side-head"><h3>${icon("flag", 17)} ${t("Отряды", "Companies")} · ${list.length}</h3><small>1–9</small></div>
+    <div class="ig-side-list">${list.map((p, idx) => {
+      const members = W.crew(g, p.id);
+      const site = W.siteAt(g, p);
+      const town = site?.type === "city" ? site : null;
+      return `<button class="ig-squad" data-act="ig:party:${p.id}" aria-pressed="${p.id === g.selected}">
+        <span class="ig-squad-top"><strong>${idx + 1} · ${esc(W.partyName(p, lang))}</strong><span>${lv(companyLevel(g, p))}</span></span>
+        <span class="ig-squad-meta"><span>${icon("people", 14)} ${members.length}</span>${town
+          ? `<span class="ig-squad-town">${icon("castle", 14)} ${esc(W.siteName(town, lang))}</span>`
+          : `<span class="ig-squad-field">${t("В пути", "In the field")}</span>`}</span>
+      </button>`;
+    }).join("")}</div>
+  </aside>`;
+}
+
 export function handleForge(g,ui,cmd,arg) {
   const u=ui.inventory, f=g.forge, h=selectedHero(g,u), i=find(g,u.selected), n=Number(arg);
   if (g.battle || ui.modal!=="forge") return;
@@ -309,6 +328,17 @@ export function handleForge(g,ui,cmd,arg) {
       u.hero=n;
       if(i && I.owner(g,i)) reset(u);
       break;
+    case "party": {
+      const p=g.parties.find(q=>q.id===n);
+      if(!p || p.id===g.selected) return;
+      g.selected=p.id;
+      const next=W.crew(g).find(x=>x.groupId===1 && x.partyPosition!==5) || W.crew(g)[0];
+      u.hero=next ? next.id : 0;
+      if(i && I.owner(g,i)) reset(u);
+      else u.confirm="";
+      changed=true;
+      break;
+    }
     case "slot":
       if(!h || (u.tab==="work" && !I.craftable(h[arg]))) return;
       if(h[arg].id) reset(u,u.selected===h[arg].id?0:h[arg].id);
@@ -372,7 +402,8 @@ export function handleForge(g,ui,cmd,arg) {
       if(confirm==="merge" && i && I.merge(g,i,find(g,u.donor),u.picks)) { reset(u,i.id); changed=true; }
       break;
   }
-  if(changed && h) H.syncHealth(W.crew(g));
+  const cur = selectedHero(g, u);
+  if(changed && cur) H.syncHealth(W.crew(g));
   return changed;
 }
 
