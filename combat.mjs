@@ -368,10 +368,19 @@ function damageBonus(unit, allies) {
   );
 }
 
+export function setAccuracy(unit) {
+  return unit.armour.level > 0 &&
+    unit.armour.equipmentClass === 3 &&
+    unit.weapon.equipmentClass === 3
+    ? 15
+    : 0;
+}
+
 function damageWithSet(unit, base, bonus) {
   const damage = base + Math.trunc((base * bonus) / 100);
-  return unit.armour.level > 0 && unit.armour.equipmentClass === unit.weapon.equipmentClass
-    ? Math.floor(damage * 1.5) : damage;
+  if (unit.armour.level > 0 && unit.armour.equipmentClass === unit.weapon.equipmentClass)
+    return Math.floor(damage * (unit.armour.equipmentClass === 3 ? 2 : 1.5));
+  return damage;
 }
 
 export function baseDamage(unit, allies) {
@@ -403,7 +412,8 @@ export function forecast(battle, attackerOrId, targetOrId) {
     (counter ? 25 : 0) +
     talentBonus(attacker, 2, allies, target) -
     talentBonus(target, 3, defenders, attacker) +
-    Gear.value(attacker.weapon,"accuracy",attacker) -
+    Gear.value(attacker.weapon,"accuracy",attacker) +
+    setAccuracy(attacker) -
     Gear.value(target.weapon,"guard",target,weapon) -
     Gear.value(target.armour,"guard",target,weapon);
   if (chance > 90) chance = Math.min(99, 90 + Math.trunc((chance - 90) / 5));

@@ -145,15 +145,18 @@ function production(g,u) {
 function compare(g,h,i) {
   const others=W.crew(g).filter(q=>q!==h && q.groupId===h.groupId);
   const measure=q=>[B.baseDamage(q,[q,...others]), H.maxHealth(q,[q,...others]), B.initiative(q)];
-  const before=measure(h), after=measure({...h,[i.slot]:i});
+  const next={...h,[i.slot]:i};
+  const before=measure(h), after=measure(next);
   const labels=[t("Урон","Damage"),"HP",t("Инициатива","Initiative")];
   const changes=before.map((v,n)=>[labels[n],after[n]-v]);
+  const accDiff=(I.value(next.weapon,"accuracy",next)+B.setAccuracy(next))-(I.value(h.weapon,"accuracy",h)+B.setAccuracy(h));
+  if (accDiff) changes.push([t("Меткость","Accuracy"),accDiff,"%"]);
   const current=h[i.slot];
   const unique=new Map([...(current.bonuses||[]),...i.bonuses].map(b=>[b.key+b.target,b]));
   for (const b of unique.values()) {
-    if(!["guard","hunter","accuracy","absorb"].includes(b.key)) continue;
+    if(!["guard","hunter","absorb"].includes(b.key)) continue;
     const diff=I.value(i,b.key,h,b.target)-I.value(current,b.key,h,b.target);
-    if (diff) changes.push([bonusLabel({...b,value:0}).replace(/ 0%?$/,""),diff,["guard","accuracy"].includes(b.key)?"%":""]);
+    if (diff) changes.push([bonusLabel({...b,value:0}).replace(/ 0%?$/,""),diff,b.key==="guard"?"%":""]);
   }
   return '<b>'+t("Изменения у героя","Hero stat changes")+'</b><div class="ig-deltas">'+changes.map(([label,d,unit])=>
     '<span class="'+(d>0?"gain":d<0?"loss":"")+'">'+label+' <b>'+plus(d)+(unit||"")+'</b></span>').join("")+'</div>';
@@ -162,9 +165,12 @@ const needsConfirmation=(h,i)=>h && i && i.equipmentClass!==h.weapon.equipmentCl
 function equipWarning(h,i) {
   const weapon=i.slot==="weapon"?i:h.weapon, armour=i.slot==="armour"?i:h.armour;
   const role=H.roleName(weapon.equipmentClass,lang);
+  const setText=weapon.equipmentClass===3
+    ? t(" → +100% к урону, +15% к меткости"," → +100% damage, +15% accuracy")
+    : t(" → +50% к урону"," → +50% damage");
   const change=i.slot==="weapon" ? t("Смена класса","Class change")+" · "+heroClass(h)+" → "+role : "";
   const mismatch=wrongArmour(weapon,armour)
-    ? t("Доспех другого класса. Бонус комплекта не действует.","Armour mismatch. No set bonus.")+"<br>"+role+" + "+H.armourName(weapon.equipmentClass,lang)+t(" → +50% к урону"," → +50% damage")
+    ? t("Доспех другого класса. Бонус комплекта не действует.","Armour mismatch. No set bonus.")+"<br>"+role+" + "+H.armourName(weapon.equipmentClass,lang)+setText
     : "";
   return '<div class="ig-warning" role="status">'+[change,mismatch].filter(Boolean).join("<br>")+'</div>';
 }

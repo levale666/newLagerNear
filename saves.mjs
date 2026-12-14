@@ -120,7 +120,7 @@ export function decode(text, external = false) {
       g.forge.autoLevel = 0;
       g.forge.autoTier = 0;
     }
-    if (g.version === "0.08") for (const p of g.parties) syncHealth(crew(g,p.id));
+    if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
     g.size ??= SIZE;
     g.schemaVersion = SCHEMA;
     g.version = VERSION;

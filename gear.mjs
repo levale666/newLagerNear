@@ -78,7 +78,7 @@ export const value = (i,key,h,target=0) =>
 export const effective = (i,h) => i.tier && h ? Math.min(i.level,step(h.level)) : i.level;
 export function stats(i,slot,h) {
   const level=effective(i,h), weapon=slot==="weapon", k=i.equipmentClass;
-  const raw=weapon ? 100+10*level : [0,1000,500,200][k]*level;
+  const raw=weapon ? 100+10*level : [0,1000,500,300][k]*level;
   const weight=weapon ? level : Math.trunc([0,5,2.5,1][k]*level);
   const speed=i.tier>1 ? i.tier*Math.floor(level/5) : 0;
   const percent=percents[i.tier] || 0;
