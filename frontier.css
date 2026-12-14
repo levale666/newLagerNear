@@ -1626,13 +1626,19 @@
 .city-policy span:first-child,#company-choice .fresh-turn { color:#8ef1cc }
 #company-choice .tired-turn { color:#ffb282 }
 .city-policy span+span { color:#ffb282 }
-.quick-safe {
-  background:linear-gradient(180deg,#2fa377,#1b6e50);
-  border:1px solid #82efc3;
-  color:#f4fff9;
-  font-weight:700;
+.primary.quick-safe {
+  background:linear-gradient(120deg,#9cf0cb,#4db98d 60%,#7adcb2);
+  color:#0e241b;
+  border:1px solid #aef7d7;
+  box-shadow:
+    inset 0 0 0 2px #58c196,
+    inset 0 0 0 3px #286e52,
+    0 3px 12px #050e1b47;
 }
-.quick-safe:hover:not(:disabled) { filter:brightness(1.12); border-color:#b9ffe2 }
+.primary.quick-safe:hover:not(:disabled) {
+  background:linear-gradient(120deg,#b2f7d8,#5bc79b 60%,#8de6c0);
+  filter:brightness(1.06);
+}
 .unused-count { padding:.1em .38em; color:#fff5dc; background:#5f4122; border-radius:4px;white-space:nowrap }
 .battle-weapon {
   display:grid;place-items:center;position:absolute;left:-5px;top:-17px;

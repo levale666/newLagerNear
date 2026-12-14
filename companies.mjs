@@ -508,11 +508,10 @@ export function prepareDialog(g, ui) {
       "quickBattle",
       t("Быстрый бой", "Quick battle"),
       "play",
-      safe ? "quick-safe" : "soft",
+      safe ? "primary quick-safe" : "soft",
       v.ok && e ? "" : "disabled",
     ) +
     btn("nav:heroes", t("Изменить строй", "Edit formation"), "people", "soft") +
-    btn("dummy", t("Манекен", "Training dummy"), "focus", "soft") +
     "</div>"
   );
 }
