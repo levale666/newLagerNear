@@ -9,7 +9,7 @@ const pools = {
   armour: ["hp","health","guard","speed","absorb"],
 };
 const factors = { damage:10, hunter:20, hp:100, absorb:10 };
-export const fresh = () => ({pile:[], store:[], next:1, target:0, autoLevel:0, autoTier:0, notifyTier:3});
+export const fresh = () => ({pile:[], store:[], next:1, target:0, autoLevel:0, autoTier:0, autoRules:{}, notifyTier:3});
 export const step = level => Math.max(1, Math.floor(level/5)*5);
 export const legacy = level => level < 4 ? Number(level > 0) : Math.round(level/5)*5;
 export const nextLevel = level => level === 1 ? 5 : level+5;
@@ -93,7 +93,34 @@ export function extraDamage(attacker,target) {
   return value(weapon,"damage",attacker)+(hit ? scaled(weapon,b,attacker) : 0);
 }
 export const salvage = i => i.tier===1 ? 0 : Math.floor(i.level/5)*i.tier;
-export const matches = (f,i) => !i.locked && i.level<=f.autoLevel && i.tier<=f.autoTier;
+export function autoRulesOf(f) {
+  if (f.autoRules && typeof f.autoRules === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(f.autoRules)) {
+      const lvl = Number(k), tier = Number(v);
+      if (Number.isSafeInteger(lvl) && lvl > 0 && step(lvl) === lvl && Number.isInteger(tier) && tier >= 1 && tier <= 5)
+        out[lvl] = tier;
+    }
+    return out;
+  }
+  const out = {};
+  if (f.autoLevel && f.autoTier) for (const lvl of stages(f.autoLevel)) out[lvl] = f.autoTier;
+  return out;
+}
+export const autoTierFor = (f, level) => autoRulesOf(f)[level] || 0;
+export function setAutoRule(f, level, tier) {
+  const rules = autoRulesOf(f);
+  if (tier > 0) rules[level] = tier;
+  else delete rules[level];
+  f.autoRules = rules;
+  f.autoLevel = 0;
+  f.autoTier = 0;
+}
+export const matches = (f,i) => {
+  if (i.locked) return false;
+  const lim = autoTierFor(f, i.level);
+  return lim > 0 && i.tier <= lim;
+};
 export function recycle(g,list,selected) {
   if (g.battle || ![g.forge.store,g.forge.pile].includes(list)) return 0;
   const set = new Set(selected);
@@ -204,6 +231,8 @@ export function validInventory(g) {
     f.pile.length>limit || ![f.target,f.autoLevel].every(n=>n===0 || stage(n)) ||
     !alertTiers.includes(f.notifyTier ?? 3) ||
     !Number.isInteger(f.autoTier) || f.autoTier<0 || f.autoTier>5 ||
+    (f.autoRules !== undefined && (!f.autoRules || typeof f.autoRules !== "object" || Array.isArray(f.autoRules) ||
+      Object.entries(f.autoRules).some(([k,v]) => !/^\d+$/.test(k) || !stage(Number(k)) || !Number.isInteger(v) || v<1 || v>5))) ||
     g.sites.some(c=>c.type==="city" && (!Number.isFinite(c.work??0) || (c.work??0)<0 ||
       (c.work??0)>100 || c.resourseLevel.ore>100000))) return false;
   const ids=new Set();

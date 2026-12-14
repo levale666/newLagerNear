@@ -115,6 +115,11 @@ export function decode(text, external = false) {
     }
     if (!Gear.validInventory(g)) return null;
     g.forge.notifyTier ??= 3;
+    if (!g.forge.autoRules) {
+      g.forge.autoRules = Gear.autoRulesOf(g.forge);
+      g.forge.autoLevel = 0;
+      g.forge.autoTier = 0;
+    }
     if (g.version === "0.08") for (const p of g.parties) syncHealth(crew(g,p.id));
     g.size ??= SIZE;
     g.schemaVersion = SCHEMA;

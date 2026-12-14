@@ -65,6 +65,7 @@
   color:#d7e5f4;border:var(--br);border-radius:7px;background:#102035;min-height:34px;
 }
 .ig-chip[aria-pressed=true] {color:#ffe3a7;border-color:#d8ad63;background:#4b4033}
+.ig-chip.ig-has-rule:not([aria-pressed=true]) {border-color:#d8ad6388;color:#ffe0a3}
 .ig-top .ig-chip {font-size:1em;font-weight:600;padding:8px 15px}
 .ig-top .ig-chip[aria-pressed=true] {background:linear-gradient(#fee6a8,#eabf76);color:#322411}
 .ig-production {padding:11px 0;border-bottom:var(--br)}

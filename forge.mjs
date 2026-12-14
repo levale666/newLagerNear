@@ -101,8 +101,15 @@ function production(g,u) {
   const days=info.filter(p=>!p.blocked).map(p=>p.days);
   const due = n => n===1 ? t("Завтра","Tomorrow") : t("Через "+n+" дн.","In "+n+" days");
   const next=days.length?due(Math.min(...days)):t("Все кузницы в осаде","All smithies besieged");
-  const rules=f.autoLevel && f.autoTier ? "≤ "+lv(f.autoLevel)+" · T"+f.autoTier : t("выкл.","off");
-  const visible=levels([...steps,...f.pile.map(i=>i.level),f.autoLevel].filter(Boolean)).reverse();
+  const rulesMap=I.autoRulesOf(f);
+  const ruleEntries=Object.entries(rulesMap).map(([k,v])=>[Number(k),v]).sort((a,b)=>a[0]-b[0]);
+  const tierMark=n=>n===1?"T1":n===5?t("Все","All"):"≤T"+n;
+  const rules=!ruleEntries.length ? t("выкл.","off") :
+    ruleEntries.length<=2 ? ruleEntries.map(([l,r])=>lv(l)+": "+tierMark(r)).join(", ") :
+    ruleEntries.length+" "+t("прав.","rules");
+  const visible=levels([...steps,...f.pile.map(i=>i.level),...ruleEntries.map(e=>e[0])].filter(Boolean)).reverse();
+  const ruleLevel=visible.includes(u.ruleLevel) ? u.ruleLevel : (ruleEntries[0]?.[0] ?? visible[0] ?? 1);
+  const activeTier=rulesMap[ruleLevel] || 0;
   const doomed=f.pile.filter(i=>I.matches(f,i)), gain=doomed.reduce((n,i)=>n+I.salvage(i),0);
   const num=v=>Number(v.toFixed(2));
   return `<div class="ig-production">
@@ -123,9 +130,13 @@ function production(g,u) {
       <progress max="${cost}" value="${points}"></progress>
       <small>${t("Запас ","Points ")}${num(points)} · ${t("Цена ","Cost ")}${num(cost)}<br>${blocked?t("Осада","Under siege"):t("+24 в день · ","+24 daily · ")+due(days)+" × "+Math.floor((points+24*days+1e-9)/cost)}</small></div>`).join("")}</div>`:""}
     ${u.rules?`<div class="ig-rules">
-      <div class="ig-line">${t("До уровня","Max level")}${options("autoLevel",[0,...visible],f.autoLevel,n=>n||t("Выкл.","Off"))}</div>
-      <div class="ig-line">${t("До тира","Max tier")}${options("autoTier",[0,1,2,3,4,5],f.autoTier,n=>n?"T"+n:t("Выкл.","Off"))}</div>
-      <div class="ig-line"><small>${t("Оба условия действуют на новые вещи без замка.","Both limits apply to new unlocked items.")}</small>
+      <div class="ig-line">${t("Ранг","Rank")}${visible.map(lvl=>{
+        const r=rulesMap[lvl]||0;
+        return chip("ruleLevel:"+lvl,lv(lvl)+(r?" · "+tierMark(r):""),lvl===ruleLevel,false,r?"ig-has-rule":"");
+      }).join("")}</div>
+      <div class="ig-line">${t("Для ","For ")}${lv(ruleLevel)}${[0,1,2,3,4,5].map(n=>
+        chip("ruleTier:"+n,n===0?t("Выкл.","Off"):n===5?t("Все (≤T5)","All (≤T5)"):n===1?"T1":"≤T"+n,activeTier===n)).join("")}</div>
+      <div class="ig-line"><small>${t("У каждого ранга своё правило. Действует на новые вещи без замка.","Each rank keeps its own rule. Applies to new unlocked items.")}</small>
       ${button(u.confirm==="bulk"?"bulk":"ask:bulk",(u.confirm==="bulk"?t("Утилизировать","Recycle"):t("Применить","Apply"))+" · "+doomed.length+" · "+gold(gain),"",!!doomed.length,u.confirm==="bulk"?"danger":"soft")}
       ${u.confirm==="bulk"?button("cancel",t("Отмена","Cancel")):""}</div></div>`:""}
   </div>`;
@@ -358,8 +369,19 @@ export function handleForge(g,ui,cmd,arg) {
     case "notifyTier":
       if(!I.alertTiers.includes(n)) return;
       f.notifyTier=n; changed=true; break;
-    case "autoLevel": case "autoTier":
-      f[cmd]=n; changed=true; break;
+    case "ruleLevel":
+      if(Number.isSafeInteger(n) && n>0 && I.step(n)===n) u.ruleLevel=n;
+      break;
+    case "ruleTier": {
+      if(!Number.isInteger(n) || n<0 || n>5) return;
+      const rulesMap=I.autoRulesOf(f);
+      const visible=levels([...I.stages(I.maximum(g)),...f.pile.map(q=>q.level),...Object.keys(rulesMap).map(Number)].filter(Boolean)).reverse();
+      const firstRule=Object.keys(rulesMap).map(Number).sort((a,b)=>a-b)[0];
+      const lvl=visible.includes(u.ruleLevel) ? u.ruleLevel : (firstRule ?? visible[0] ?? 1);
+      u.ruleLevel=lvl;
+      I.setAutoRule(f,lvl,n);
+      changed=true; break;
+    }
     case "ask": u.confirm=arg; break;
     case "cancel": break;
     case "bulk":
