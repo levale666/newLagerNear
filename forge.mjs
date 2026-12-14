@@ -6,6 +6,7 @@ import { companyList, level as companyLevel } from "./tactics.mjs";
 import {t,lang,esc,btn,icon,portrait} from "./ui.mjs";
 
 const lv=n=>t("ур. ","Lv. ")+n;
+const tierMark=n=>n===1?"T1":n===5?t("Все","All"):"≤T"+n;
 const title=k=>k>3 ? H.armourName(k-3,lang) : H.weaponName(k,lang);
 const tier=n=>t(["","Белый","Зелёный","Синий","Фиолетовый","Легендарный"],
   ["","Common","Uncommon","Rare","Epic","Legendary"])[n];
@@ -103,7 +104,6 @@ function production(g,u) {
   const next=days.length?due(Math.min(...days)):t("Все кузницы в осаде","All smithies besieged");
   const rulesMap=I.autoRulesOf(f);
   const ruleEntries=Object.entries(rulesMap).map(([k,v])=>[Number(k),v]).sort((a,b)=>a[0]-b[0]);
-  const tierMark=n=>n===1?"T1":n===5?t("Все","All"):"≤T"+n;
   const rules=!ruleEntries.length ? t("выкл.","off") :
     ruleEntries.length<=2 ? ruleEntries.map(([l,r])=>lv(l)+": "+tierMark(r)).join(", ") :
     ruleEntries.length+" "+t("прав.","rules");
@@ -238,15 +238,23 @@ function storageBatch(list,rule) {
 function storagePanel(u,list) {
   const rule=u.recycle, {candidates,items,gain}=storageBatch(list,rule);
   const confirming=u.confirm==="storeBulk";
-  const steps=levels([rule.autoLevel,...list.map(i=>i.level)]).reverse();
+  const rulesMap=I.autoRulesOf(rule);
+  const steps=levels([...list.map(i=>i.level),...Object.keys(rulesMap).map(Number)]).reverse();
+  const ruleLevel=steps.includes(rule.ruleLevel) ? rule.ruleLevel : (steps[0] || 1);
+  const activeTier=rulesMap[ruleLevel] || 0;
+  const hasAny=Object.keys(rulesMap).length>0;
   return `<div class="ig-rules">
-    <div class="ig-line">${t("До уровня","Max level")}${options("storeLevel",steps,rule.autoLevel,lv)}</div>
-    <div class="ig-line">${t("До тира","Max tier")}${options("storeTier",[1,2,3,4,5],rule.autoTier,n=>"T"+n+" · "+tier(n))}</div>
+    <div class="ig-line">${t("Ранг","Rank")}${steps.map(lvl=>{
+      const r=rulesMap[lvl]||0;
+      return chip("storeLevel:"+lvl,lv(lvl)+(r?" · "+tierMark(r):""),lvl===ruleLevel,false,r?"ig-has-rule":"");
+    }).join("")}</div>
+    <div class="ig-line">${t("Для ","For ")}${lv(ruleLevel)}${[0,1,2,3,4,5].map(n=>
+      chip("storeTier:"+n,n===0?t("Выкл.","Off"):n===5?t("Все (≤T5)","All (≤T5)"):n===1?"T1":"≤T"+n,activeTier===n)).join("")}</div>
     <div class="ig-line">
       ${confirming?button("cancel",t("Отмена","Cancel")):""}
       ${button(confirming?"storeBulk":"ask:storeBulk",(confirming?t("Подтвердить утилизацию","Confirm recycling"):t("Утилизировать","Recycle"))+" · "+items.length+" · "+gold(gain),"",!!items.length,confirming?"danger":"soft")}
       <small>${confirming?t("Выбранные вещи исчезнут навсегда.","Selected items will be permanently removed."):
-        t("Только вещи без замка. Нажмите на предмет, чтобы оставить его.","Unlocked items only. Click an item to keep it.")}</small>
+        t("У каждого ранга своё правило. Нажмите на предмет ниже, чтобы оставить его.","Each rank keeps its own rule. Click an item below to keep it.")}</small>
     </div>
   </div>
   <div class="ig-grid">${candidates.map(i=>{
@@ -254,7 +262,7 @@ function storagePanel(u,list) {
     return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:keep:${i.id}">
       <b>${on?t("✓ В утиль","✓ Recycle"):t("Останется","Keeping")}</b>${card(i)}</button>`;
   }).join("")}</div>
-  ${candidates.length?"":'<p class="ig-empty">'+t("Нет вещей без замка по этим условиям.","No unlocked items match these filters.")+'</p>'}`;
+  ${candidates.length?"":'<p class="ig-empty">'+(hasAny?t("Нет вещей без замка по этим условиям.","No unlocked items match these filters."):t("Выберите ранг и тир выше, чтобы отметить вещи на утилизацию.","Choose a rank and tier above to mark items for recycling."))+'</p>'}`;
 }
 export function forgeDialog(g,ui) {
   const u=ui.inventory, f=g.forge, h=selectedHero(g,u), i=find(g,u.selected);
@@ -314,13 +322,25 @@ export function handleForge(g,ui,cmd,arg) {
     case "tab":
       if (arg!=="store" && !I.maximum(g)) return;
       u.tab=arg; u.level=0; u.kind=""; u.recycle=null; reset(u); break;
-    case "recycle":
+    case "recycle": {
       if(u.tab!=="store" || !f.store.length) return;
-      u.recycle=u.recycle?null:{autoLevel:u.level||f.store.reduce((max,q)=>Math.max(max,q.level),1),autoTier:1,keep:new Set()};
+      const minLvl=f.store.reduce((min,q)=>Math.min(min,q.level),Infinity);
+      u.recycle=u.recycle?null:{ruleLevel:u.level||minLvl,autoRules:{},autoLevel:0,autoTier:0,keep:new Set()};
       reset(u); break;
-    case "storeLevel": case "storeTier":
+    }
+    case "storeLevel":
       if(!u.recycle) return;
-      u.recycle[cmd==="storeLevel"?"autoLevel":"autoTier"]=n; break;
+      if(Number.isSafeInteger(n) && n>0 && I.step(n)===n) u.recycle.ruleLevel=n;
+      break;
+    case "storeTier": {
+      if(!u.recycle || !Number.isInteger(n) || n<0 || n>5) return;
+      const list=filtered(g,u,h);
+      const steps=levels([...list.map(q=>q.level),...Object.keys(I.autoRulesOf(u.recycle)).map(Number)]).reverse();
+      const lvl=steps.includes(u.recycle.ruleLevel) ? u.recycle.ruleLevel : (steps[0] || 1);
+      u.recycle.ruleLevel=lvl;
+      I.setAutoRule(u.recycle,lvl,n);
+      break;
+    }
     case "keep":
       if(!u.recycle) return;
       if(!u.recycle.keep.delete(n)) u.recycle.keep.add(n);
