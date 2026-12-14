@@ -13,7 +13,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.08fe";
+export const VERSION = "0.08g";
 export const SCHEMA = 5;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -382,8 +382,10 @@ const done = (g, ru, en, extra = {}) => ({
   ...note(g, ru, en, extra.kind),
   ...extra,
 });
-export const idle = (g,p) => !p.acted && p.move > 0 && !enemyAt(g,p);
-export const available = (g,p) => p.move > 0 && !enemyAt(g,p);
+export const usableHours = (p) =>
+  p.move <= 0 || p.fatigue > 23 ? p.move - p.fatigue : p.move;
+export const idle = (g,p) => !p.acted && usableHours(p) > 0 && !enemyAt(g,p);
+export const available = (g,p) => usableHours(p) > 0 && !enemyAt(g,p);
 function spend(p, h, f = h) {
   p.acted = true;
   p.move -= h;

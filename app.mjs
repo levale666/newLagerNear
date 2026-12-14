@@ -1599,20 +1599,22 @@ function action(value) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;
       }
-      if (["tab","item","slot","craft","back","donor","off","recycle","storeBulk"].includes(arg))
+      if (["tab","item","slot","craft","back","donor","off","recycle","storeBulk","openStore","reforgeGroup"].includes(arg))
         dialog.querySelector(".dialog-body").scrollTop=0;
       return;
     }
     case "dummy":
       modal("dummy");
       return;
-    case "launchBattle": {
+    case "launchBattle":
+    case "quickBattle": {
       const e = W.enemyAt(g);
       if (!e || g.battle) return;
+      const rng = () => W.random(g);
       const b = B.createBattle(g.heroes, e.level, {
         partyId: g.selected,
         enemyPartyId: e.id,
-        rng: () => W.random(g),
+        rng,
       });
       if (b.status === "invalid") {
         msg(B.combatRuleText(b.error, lang));
@@ -1622,8 +1624,15 @@ function action(value) {
       battleMarks(b);
       g.battle = b;
       ui.rates = false;
-
       ui.auto = false;
+      if (key === "quickBattle") {
+        for (let k = 0; k < 1000 && b.status === "active"; k++)
+          B.takeAction(b, "auto", null, rng);
+        if (b.status !== "active") {
+          finishBattle();
+          return;
+        }
+      }
       persist();
       navigation("battle");
       return;

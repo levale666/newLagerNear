@@ -53,8 +53,10 @@ export function companies(g) {
           [0, 0],
         );
       const members = W.crew(g, p.id),
-        wounds = members.filter((h) => h.health.damage).length;
-      return `<div class="company-entry" data-company-row="${p.id}"><button data-act="company:${p.id}" aria-pressed="${g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? (i+1)+" · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}</b><small class="${W.idle(g,p) ? "fresh-turn" : ""}">${p.move} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${team.length}/5 ${wounds ? " · ✚ " + wounds : ""}</small><small>${m ? n + " / " + m + " HP" : "—"}</small></span>${meter(n, m || 1, n / (m || 1) < 0.5 ? "red" : "health")}${woundBar(members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
+        wounds = members.filter((h) => h.health.damage).length,
+        usable = W.usableHours(p),
+        hoursClass = W.idle(g, p) ? "fresh-turn" : usable <= 0 && p.fatigue > 0 ? "tired-turn" : "";
+      return `<div class="company-entry" data-company-row="${p.id}"><button data-act="company:${p.id}" aria-pressed="${g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? (i+1)+" · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}</b><small class="${hoursClass}" title="${t("Часы ","Hours ")}${p.move} · ${t("Усталость ","Fatigue ")}${p.fatigue}">${usable} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${team.length}/5 ${wounds ? " · ✚ " + wounds : ""}</small><small>${m ? n + " / " + m + " HP" : "—"}</small></span>${meter(n, m || 1, n / (m || 1) < 0.5 ? "red" : "health")}${woundBar(members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
     })
     .join("")}</div>`;
 }

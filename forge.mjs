@@ -61,13 +61,42 @@ export function loadout(g,h,battle=false) {
   return '<div class="ig-slots">'+I.slots.map(s=>card(h[s],h,s,true)).join("")+'</div>'+
     (!battle && (I.maximum(g) || I.inTown(g)) ? btn("inventory:"+h.id,t("Инвентарь","Inventory"),"bag","soft full"):"");
 }
-const tabNames=()=>({pile:t("Кузня","Smithy"),store:t("Хранилище","Storage"),work:t("Ковка","Crafting")});
+const tabNames=()=>({pile:t("Кузня","Smithy"),store:t("Хранилище","Storage"),work:t("Ковка","Crafting"),reforge:t("Перековка","Reforge")});
 const selectedHero=(g,u)=>I.inTown(g) && (W.crew(g).find(h=>h.id===u.hero)||W.crew(g)[0]);
 const find=(g,id)=>I.owned(g).find(i=>i.id===id);
 function filtered(g,u,h) {
+  if (u.tab==="reforge") return [];
   const list=u.tab==="work"?[...g.forge.pile,...g.forge.store,...(h?I.slots.map(s=>h[s]).filter(i=>i.id):[])]:g.forge[u.tab];
   return list.filter(i=>(u.tab!=="work" || I.craftable(i)) &&
     (!u.kind || i.slot===u.kind || I.type(i)===Number(u.kind))).sort(I.order);
+}
+function reforgeGroups(g,kindFilter="") {
+  const map=new Map();
+  // Prefer Smithy pile items before Storage items when pre-selecting 3 sacrifices.
+  for (const q of [...g.forge.pile,...g.forge.store]) {
+    if (q.locked || q.tier<1 || q.tier>=5) continue;
+    if (kindFilter && q.slot!==kindFilter && I.type(q)!==Number(kindFilter)) continue;
+    const kind=I.type(q), key=`${kind}-${q.level}-${q.tier}`;
+    if (!map.has(key)) map.set(key,{key,kind,level:q.level,tier:q.tier,items:[]});
+    map.get(key).items.push(q);
+  }
+  return [...map.values()].filter(gr=>gr.items.length>=3)
+    .sort((a,b)=>b.tier-a.tier || b.level-a.level || a.kind-b.kind);
+}
+function reforgePicksFor(u,group) {
+  if (!group) return [];
+  const validIds=new Set(group.items.map(q=>q.id));
+  const keep=(u.reforgeGroup===group.key && Array.isArray(u.reforgePicks))
+    ? u.reforgePicks.filter(id=>validIds.has(id))
+    : [];
+  if (u.reforgeGroup!==group.key || !Array.isArray(u.reforgePicks)) {
+    const auto=group.items.slice(0,3).map(q=>q.id);
+    u.reforgeGroup=group.key;
+    u.reforgePicks=auto;
+    return auto;
+  }
+  u.reforgePicks=keep;
+  return keep;
 }
 export function openForge(g,ui,hero) {
   const h=W.crew(g).find(x=>x.id===hero)||W.crew(g).find(x=>x.groupId===1&&x.partyPosition!==5)||W.crew(g)[0];
@@ -270,14 +299,61 @@ function storagePanel(u,list) {
   }).join("")}</div>
   ${candidates.length?"":'<p class="ig-empty">'+(hasAny?t("Нет вещей без замка по этим условиям.","No unlocked items match these filters."):t("Выберите ранг и тир выше, чтобы отметить вещи на утилизацию.","Choose a rank and tier above to mark items for recycling."))+'</p>'}`;
 }
+function reforgePanel(g,u) {
+  const groups=reforgeGroups(g,u.kind);
+  const current=groups.find(gr=>gr.key===u.reforgeGroup) || groups[0] || null;
+  const picks=reforgePicksFor(u,current);
+  const created=u.forged ? find(g,u.forged) : null;
+  const resultBox=created ? `<div class="ig-inspect ig-forged">
+    <div class="ig-forged-head"><b>${t("Перековка завершена · добавлено в Хранилище","Reforge complete · added to Storage")}</b>
+      <div class="ig-line">${lock(created)}${button("openStore:"+created.id,t("Открыть в Хранилище","Open in Storage"),"bag")}</div></div>
+    ${card(created,null,created.slot,true)}</div>` : "";
+  if (!groups.length) return `${resultBox}<div class="ig-rules"><small>${t(
+    "Объедините 3 незаблокированных предмета одного вида, ранга и тира (Т1–Т4) в 1 предмет следующего тира. Результат попадает в Хранилище.",
+    "Combine 3 unlocked items of the same type, rank and tier (T1–T4) into 1 item of the next tier. The result is placed in Storage."
+  )}</small></div><p class="ig-empty">${t("Пока нет троек для перековки.","No sets of 3 available to reforge.")}</p>`;
+  const price=I.reforgePrice(current.level,current.tier), nextTier=current.tier+1;
+  const canPay=g.gold>=price && picks.length===3;
+  const needConfirm=current.tier>=3, confirming=needConfirm && u.confirm==="reforge";
+  return `${resultBox}
+  <div class="ig-reforge-groups">${groups.map(gr=>{
+    const p=I.reforgePrice(gr.level,gr.tier);
+    return `<button class="ig-chip ig-reforge-group tier-${gr.tier+1}" data-act="ig:reforgeGroup:${gr.key}" aria-pressed="${gr===current}">
+      <b>${title(gr.kind)} · ${lv(gr.level)}</b>
+      <span>T${gr.tier} → T${gr.tier+1} · ×${gr.items.length} · ${gold(p)}</span>
+    </button>`;
+  }).join("")}</div>
+  <div class="ig-rules ig-reforge-box">
+    <div class="ig-line">
+      <b>3 × ${title(current.kind)} · ${lv(current.level)} · T${current.tier} (${tier(current.tier)}) → 1 × T${nextTier} (${tier(nextTier)})</b>
+    </div>
+    <div class="ig-line">
+      ${confirming?button("cancel",t("Отмена","Cancel")):""}
+      ${button(needConfirm && !confirming?"ask:reforge":"reforge",
+        (confirming?t("Подтвердить перековку","Confirm reforge"):t("Перековать","Reforge"))+" · "+gold(price),
+        "hammer",canPay,confirming?"danger":"primary")}
+      <small>${picks.length===3
+        ? (g.gold<price ? t("Не хватает золота.","Not enough gold.") : t("Выбрано 3 из 3. Новая вещь получит случайные бонусы тира ","3 of 3 selected. New item rolls random bonuses of tier ")+nextTier+t(" и попадёт в Хранилище."," and goes to Storage."))
+        : t("Выберите ровно 3 предмета ниже (выбрано ","Choose exactly 3 items below (selected ")+picks.length+"/3)."}</small>
+    </div>
+  </div>
+  <div class="ig-grid">${current.items.map(q=>{
+    const on=picks.includes(q.id);
+    const origin=g.forge.store.includes(q)?t("Хранилище","Storage"):t("Кузня","Smithy");
+    return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}">
+      <b>${on?t("✓ В перековку","✓ Selected"):t("Останется","Keeping")} · ${origin}</b>${card(q)}</button>`;
+  }).join("")}</div>`;
+}
 export function forgeDialog(g,ui) {
   const u=ui.inventory, f=g.forge, h=selectedHero(g,u), i=find(g,u.selected);
   const tabs=tabNames(), max=I.maximum(g);
+  const reforgeCount=max ? reforgeGroups(g).length : 0;
   const list=filtered(g,u,h), steps=levels(list.map(q=>q.level));
   if(!steps.includes(u.level)) u.level=0;
   const shown=list.filter(q=>!u.level||q.level===u.level);
-  const work=u.tab==="work", batch=u.tab==="store" && u.recycle;
-  const toolbar=`<div class="ig-top"><div class="ig-line">${(max?["pile","store","work"]:["store"]).map(k=>chip("tab:"+k,tabs[k]+(k==="work"?"":" · "+f[k].length+(k==="pile"?"/150":"")),u.tab===k)).join("")}</div>
+  const work=u.tab==="work", reforge=u.tab==="reforge", batch=u.tab==="store" && u.recycle;
+  const tabLabel=k=>tabs[k]+(k==="pile"?" · "+f.pile.length+"/150":k==="store"?" · "+f.store.length:k==="reforge"&&reforgeCount?" · "+reforgeCount:"");
+  const toolbar=`<div class="ig-top"><div class="ig-line">${(max?["pile","store","work","reforge"]:["store"]).map(k=>chip("tab:"+k,tabLabel(k),u.tab===k)).join("")}</div>
     <b>${gold(g.gold)}</b></div>`;
   const storeBar=u.tab==="store"?`<div class="ig-store-bar"><small>${t("Содержимое хранилища переходит в следующий мир.","Storage travels to the next world.")}</small>${f.store.length?chip("recycle",batch?t("Выйти без утилизации","Exit without recycling"):t("Утилизация","Recycle"),!!batch):""}</div>`:"";
   const hint=work?t("Для улучшения или слияния выберите предмет тира 2 или выше.","Choose a tier 2 or higher item to upgrade or merge."):
@@ -286,6 +362,7 @@ export function forgeDialog(g,ui) {
   const kinds=[t("Все","All"),t("Оружие","Weapons"),t("Броня","Armour"),...[1,2,3,4,5,6].map(title)];
   const filters=`<div class="ig-line ig-filters">${["","weapon","armour","1","2","3","4","5","6"].map((k,n)=>chip("kind:"+k,kinds[n],u.kind===k)).join("")}</div>`;
   if(batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u,list)}</div>`;
+  if(reforge) return `<div class="ig">${toolbar}${filters}${reforgePanel(g,u)}</div>`;
   return `<div class="ig">
     ${toolbar}
     ${u.tab==="pile"?production(g,u):storeBar}
@@ -327,7 +404,37 @@ export function handleForge(g,ui,cmd,arg) {
   switch(cmd) {
     case "tab":
       if (arg!=="store" && !I.maximum(g)) return;
-      u.tab=arg; u.level=0; u.kind=""; u.recycle=null; reset(u); break;
+      u.tab=arg; u.level=0; u.kind=""; u.recycle=null; u.forged=0; reset(u); break;
+    case "openStore":
+      u.tab="store"; u.level=0; u.kind=""; u.recycle=null; u.forged=0; reset(u,n); break;
+    case "reforgeGroup":
+      u.reforgeGroup=arg; delete u.reforgePicks; u.forged=0; break;
+    case "reforgePick": {
+      const groups=reforgeGroups(g,u.kind);
+      const current=groups.find(gr=>gr.key===u.reforgeGroup) || groups[0];
+      if (!current || !current.items.some(q=>q.id===n)) return;
+      const picks=reforgePicksFor(u,current).slice();
+      const idx=picks.indexOf(n);
+      if (idx>=0) picks.splice(idx,1);
+      else if (picks.length<3) picks.push(n);
+      u.reforgePicks=picks;
+      break;
+    }
+    case "reforge": {
+      const groups=reforgeGroups(g,u.kind);
+      const current=groups.find(gr=>gr.key===u.reforgeGroup) || groups[0];
+      if (!current) return;
+      if (current.tier>=3 && confirm!=="reforge") { u.confirm="reforge"; break; }
+      const picks=reforgePicksFor(u,current);
+      if (picks.length!==3) return;
+      const created=I.reforge(g,picks,()=>W.random(g));
+      if (created) {
+        u.forged=created.id;
+        delete u.reforgePicks;
+        changed=true;
+      }
+      break;
+    }
     case "recycle": {
       if(u.tab!=="store" || !f.store.length) return;
       const minLvl=f.store.reduce((min,q)=>Math.min(min,q.level),Infinity);

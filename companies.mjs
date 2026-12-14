@@ -481,7 +481,9 @@ export function dummyDialog(g, ui) {
 }
 export function prepareDialog(g, ui) {
   const e = W.enemyAt(g),
-    v = B.validateFormation(g.heroes, g.selected);
+    v = B.validateFormation(g.heroes, g.selected),
+    est = e ? T.estimate(g, e) : null,
+    safe = !!(v.ok && e && est && !est.invalid && !est.pending && est.wins === 10 && e.level <= 2000);
   return (
     "<p>" +
     t(
@@ -500,6 +502,13 @@ export function prepareDialog(g, ui) {
       t("Вступить в бой", "Enter battle"),
       "swords",
       "primary",
+      v.ok && e ? "" : "disabled",
+    ) +
+    btn(
+      "quickBattle",
+      t("Быстрый бой", "Quick battle"),
+      "play",
+      safe ? "quick-safe" : "soft",
       v.ok && e ? "" : "disabled",
     ) +
     btn("nav:heroes", t("Изменить строй", "Edit formation"), "people", "soft") +

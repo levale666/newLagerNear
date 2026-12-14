@@ -1624,7 +1624,15 @@
 .open-network { display:grid; gap:.45rem }
 .open-network h3 { margin:.5rem 0 0; font-size:calc(1.18rem * var(--type, 1)) }
 .city-policy span:first-child,#company-choice .fresh-turn { color:#8ef1cc }
+#company-choice .tired-turn { color:#ffb282 }
 .city-policy span+span { color:#ffb282 }
+.quick-safe {
+  background:linear-gradient(180deg,#2fa377,#1b6e50);
+  border:1px solid #82efc3;
+  color:#f4fff9;
+  font-weight:700;
+}
+.quick-safe:hover:not(:disabled) { filter:brightness(1.12); border-color:#b9ffe2 }
 .unused-count { padding:.1em .38em; color:#fff5dc; background:#5f4122; border-radius:4px;white-space:nowrap }
 .battle-weapon {
   display:grid;place-items:center;position:absolute;left:-5px;top:-17px;

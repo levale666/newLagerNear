@@ -54,9 +54,8 @@ export function chooseTier(rng, chances=weights) {
   for (let i=0;i<chances.length;i++) if ((n-=chances[i])<0) return i+1;
   return 1;
 }
-export function rollItem(g,level,rng,chances=weights) {
+function makeRolled(g, kind, level, tier, rng) {
   const draw = n => Math.floor(rng()*n);
-  const kind = draw(6)+1, tier = chooseTier(rng,chances);
   const result=item(g,kind,level,tier);
   const pool=pools[result.slot].slice(), low=Math.max(1,Math.floor(level/2));
   while (result.bonuses.length<tier-1) {
@@ -66,6 +65,10 @@ export function rollItem(g,level,rng,chances=weights) {
     result.bonuses.push({key,value,target});
   }
   return result;
+}
+export function rollItem(g,level,rng,chances=weights) {
+  const draw = n => Math.floor(rng()*n);
+  return makeRolled(g,draw(6)+1,level,chooseTier(rng,chances),rng);
 }
 // Render and resolve effects without mutating the saved roll or its target.
 export function scaled(i,b,h) {
@@ -197,6 +200,7 @@ export function unequip(g,h,slot) {
 }
 export const upgradePrice = i => nextLevel(i.level)*10*i.tier;
 export const mergePrice = i => i.level*10*i.tier;
+export const reforgePrice = (level,tier) => level*25*tier;
 export const craftable = i => i?.tier >= 2;
 export function canWork(g,i) {
   if (!craftable(i)) return false;
@@ -221,6 +225,22 @@ export function merge(g,i,d,indices) {
   i.bonuses=chosen.map(b=>({...b}));
   remove(listOf(g,d),d);
   return true;
+}
+export function reforge(g,ids,rng) {
+  if (g.battle || !maximum(g) || !Array.isArray(ids) || new Set(ids).size!==3) return null;
+  const pool=[...g.forge.pile,...g.forge.store];
+  const chosen=ids.map(id=>pool.find(q=>q.id===id));
+  if (chosen.some(q=>!q || q.locked)) return null;
+  const first=chosen[0], kind=type(first);
+  if (first.tier<1 || first.tier>=5) return null;
+  if (chosen.some(q=>type(q)!==kind || q.level!==first.level || q.tier!==first.tier)) return null;
+  const price=reforgePrice(first.level,first.tier);
+  if (g.gold<price) return null;
+  g.gold-=price;
+  for (const q of chosen) remove(listOf(g,q),q);
+  const created=makeRolled(g,kind,first.level,first.tier+1,rng);
+  g.forge.store.push(created);
+  return created;
 }
 
 export function validInventory(g) {
