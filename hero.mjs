@@ -221,12 +221,11 @@ function makeSkill(stat, rng) {
 export function weaponRating(hero, type) {
   return hero[ATTRIBUTES[type - 1]] + hero[ATTACK_SKILLS[type]].mainStat;
 }
-function preferredWeapon(hero) {
-  let best = 1;
-  const rating = (type) => weaponRating(hero, type);
-  for (let type = 2; type <= 3; type++)
-    if (rating(type) > rating(best)) best = type;
-  return best;
+function preferredWeapon(hero, rng = Math.random) {
+  const scores = [1, 2, 3].map((type) => ({ type, score: weaponRating(hero, type) }));
+  const top = Math.max(...scores.map((s) => s.score));
+  const tied = scores.filter((s) => s.score === top);
+  return pick(tied, rng).type;
 }
 
 // level is the number of d5 rolled for each learned skill, not the character's XP level.
@@ -269,7 +268,7 @@ export function createHero(options = {}, rng = Math.random) {
       key === "health" ? dice(3, 6, rng) : dice(level, 5, rng),
       rng,
     );
-  hero.weapon.equipmentClass = preferredWeapon(hero);
+  hero.weapon.equipmentClass = preferredWeapon(hero, rng);
   hero.maxHp = hero.currentHp = hero.health.mainStat * 100;
   return hero;
 }
@@ -623,7 +622,7 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
   distribute(plan.points, rates, 10, rng);
   for (const {slot, choices} of plan.talents)
     if (choices.length) hero.talentList[slot] = { ...pick(choices, rng) };
-  hero.weapon.equipmentClass = preferredWeapon(hero);
+  hero.weapon.equipmentClass = preferredWeapon(hero, rng);
   hero.maxHp = hero.currentHp = maxHealth(hero);
   first.fertility--;
   second.fertility--;
