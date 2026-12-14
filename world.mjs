@@ -13,7 +13,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.08fd";
+export const VERSION = "0.08fe";
 export const SCHEMA = 5;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -420,7 +420,13 @@ export function can(g, action, target) {
     case "move":
       if (!target || !valid(target.x, target.y, g) || distance(p, target) !== 1)
         return "adjacent";
-      if (tile(g, p) === 5 && tile(g, target) === 5 && !atCity) return "water";
+      if (
+        tile(g, p) === 5 &&
+        tile(g, target) === 5 &&
+        !atCity &&
+        siteAt(g, target)?.type !== "city"
+      )
+        return "water";
       hours = moveCost(g, p, target);
       maxFatigue = 23;
       break;

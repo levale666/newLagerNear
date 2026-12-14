@@ -146,7 +146,12 @@ export function route(g, matches) {
         k = idx(x, y, g);
       if (!W.valid(x, y, g) || !g.seen[k] || visited.has(k)) continue;
       const b = { x, y, parent: n };
-      if (tile(g, a) === 5 && tile(g, b) === 5 && siteAt(g, a)?.type !== "city")
+      if (
+        tile(g, a) === 5 &&
+        tile(g, b) === 5 &&
+        siteAt(g, a)?.type !== "city" &&
+        siteAt(g, b)?.type !== "city"
+      )
         continue;
       visited.add(k);
       queue.push(b);
