@@ -127,7 +127,9 @@ function production(g,u) {
     ?t("Предел по кузнице","Smithy limit"):t("Предел по героям","Hero limit");
   const limitText=ceiling ? ceiling+" · "+lv(max) : t("Максимум · ","Maximum · ")+lv(max);
   const saved=f.target>max ? t("Сохранена цель ","Saved target ")+lv(f.target) : "";
-  const info=towns.map(c=>({c,...I.progress(c,target),blocked:g.enemies.some(e=>W.distance(e,c)<=1)}));
+  const info=towns
+    .map(c=>({c,...I.progress(c,target),blocked:g.enemies.some(e=>W.distance(e,c)<=1)}))
+    .sort((a,b)=>b.c.resourseLevel.ore-a.c.resourseLevel.ore || a.c.id-b.c.id);
   const days=info.filter(p=>!p.blocked).map(p=>p.days);
   const due = n => n===1 ? t("Завтра","Tomorrow") : t("Через "+n+" дн.","In "+n+" days");
   const next=days.length?due(Math.min(...days)):t("Все кузницы в осаде","All smithies besieged");
@@ -155,9 +157,9 @@ function production(g,u) {
       </div>
     </div>
     ${u.progress?`<div class="ig-progress">${info.map(({c,level,cost,points,blocked,days})=>
-      `<div class="ig-town-card"><b class="ig-town-name">${esc(W.siteName(c,lang))}</b><span class="ig-smithy-line">${t("Кузница ","Smithy ")}${c.resourseLevel.ore} → ${lv(level)}</span>
+      `<button type="button" class="ig-town-card" data-act="showCity:${c.id}" title="${t("Показать поселение на карте","Show settlement on the map")}"><b class="ig-town-name">${esc(W.siteName(c,lang))}</b><span class="ig-smithy-line">${t("Кузница ","Smithy ")}${c.resourseLevel.ore} → ${lv(level)}</span>
       <progress max="${cost}" value="${points}"></progress>
-      <small>${t("Запас ","Points ")}${num(points)} · ${t("Цена ","Cost ")}${num(cost)}<br>${blocked?t("Осада","Under siege"):t("+24 в день · ","+24 daily · ")+due(days)+" × "+Math.floor((points+24*days+1e-9)/cost)}</small></div>`).join("")}</div>`:""}
+      <small>${t("Запас ","Points ")}${num(points)} · ${t("Цена ","Cost ")}${num(cost)}<br>${blocked?t("Осада","Under siege"):t("+24 в день · ","+24 daily · ")+due(days)+" × "+Math.floor((points+24*days+1e-9)/cost)}</small></button>`).join("")}</div>`:""}
     ${u.rules?`<div class="ig-rules">
       <div class="ig-line">${t("Ранг","Rank")}${visible.map(lvl=>{
         const r=rulesMap[lvl]||0;

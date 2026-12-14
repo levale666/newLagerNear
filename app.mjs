@@ -1467,8 +1467,10 @@ function action(value) {
     case "showCity": {
       const c = W.cities(g).find((s) => s.id === Number(arg));
       if (c) {
-        setCell(c, true);
+        ui.cityId = c.id;
         navigation("map");
+        setCell(c, true);
+        updateMap();
       }
       return;
     }
