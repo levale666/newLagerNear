@@ -12,7 +12,7 @@ const tier=n=>t(["","Белый","Зелёный","Синий","Фиолетов
 const plus=n=>n>0?"+"+n:String(n);
 const gold=n=>icon("coins",16)+" "+n;
 const name=h=>esc(H.heroName(h,lang));
-const chip=(action,text,active=false,disabled=false)=>`<button class="ig-chip" data-act="ig:${action}" aria-pressed="${active}" ${disabled?"disabled":""}>${text}</button>`;
+const chip=(action,text,active=false,disabled=false,cls="")=>`<button class="ig-chip${cls?" "+cls:""}" data-act="ig:${action}" aria-pressed="${active}" ${disabled?"disabled":""}>${text}</button>`;
 const button=(action,label,ic="",enabled=true,cls="soft")=>btn("ig:"+action,label,ic,cls,enabled?"":"disabled");
 const options=(action,list,current,label)=>list.map(n=>chip(action+":"+n,label(n),current===n)).join("");
 const levels=list=>[...new Set(list)].sort((a,b)=>b-a);
@@ -82,12 +82,12 @@ function roster(g,u,h) {
   const list=W.crew(g).sort((a,b)=>b.groupId-a.groupId||a.partyPosition-b.partyPosition);
   const faces=list.map(q=>`<button data-act="ig:hero:${q.id}" aria-pressed="${q===h}" title="${name(q)} · ${heroClass(q)} · ${lv(q.level)}"><span>${portrait(q)}<small>${q.groupId===1?q.partyPosition===5?"⚑":q.partyPosition:t("Р","R")}</small></span>${heroClass(q)}</button>`).join("");
   return `<div class="ig-roster"><div class="ig-faces">${faces}</div>
-    <span><b>${name(h)}</b> · ${lv(h.level)}<br><strong>${heroClass(h)}</strong> · ${t("Подходит","Best fit")} — ${H.armourName(h.weapon.equipmentClass,lang)}<small>${t("Рабочая ступень ","Effective step ")}${I.step(h.level)}</small></span>
+    <span><b>${name(h)}</b> · ${lv(h.level)}<br><strong>${heroClass(h)}</strong><small>${t("Доступный ранг ","Available rank ")}${I.step(h.level)}</small></span>
     <div class="ig-worn">${I.slots.filter(s=>u.tab!=="work"||I.craftable(h[s])).map(s=>{
       const i=h[s],k=i.equipmentClass+(s==="weapon"?0:3);
       return chip("slot:"+s,(i.equipmentClass?art(k):icon("shield"))+
         (i.equipmentClass?title(k)+" · "+lv(i.level):t("Без брони","No armour"))+
-        (s==="armour" && wrongArmour(h.weapon,i)?'<b class="ig-mismatch">'+t("Нет комплекта","No set bonus")+'</b>':""),u.selected===i.id && !!i.id);
+        (s==="armour" && wrongArmour(h.weapon,i)?'<b class="ig-mismatch">'+t("Нет комплекта","No set bonus")+'</b>':""),u.selected===i.id && !!i.id,false,"ig-worn-chip tier-"+(i.tier||0));
     }).join("")}</div></div>`;
 }
 function production(g,u) {
@@ -119,7 +119,7 @@ function production(g,u) {
       </div>
     </div>
     ${u.progress?`<div class="ig-progress">${info.map(({c,level,cost,points,blocked,days})=>
-      `<div><b>${esc(W.siteName(c,lang))}</b> · ${t("Кузница ","Smithy ")}${c.resourseLevel.ore} → ${lv(level)}
+      `<div class="ig-town-card"><b class="ig-town-name">${esc(W.siteName(c,lang))}</b><span class="ig-smithy-line">${t("Кузница ","Smithy ")}${c.resourseLevel.ore} → ${lv(level)}</span>
       <progress max="${cost}" value="${points}"></progress>
       <small>${t("Запас ","Points ")}${num(points)} · ${t("Цена ","Cost ")}${num(cost)}<br>${blocked?t("Осада","Under siege"):t("+24 в день · ","+24 daily · ")+due(days)+" × "+Math.floor((points+24*days+1e-9)/cost)}</small></div>`).join("")}</div>`:""}
     ${u.rules?`<div class="ig-rules">
@@ -168,7 +168,7 @@ function selection(g,u,h,i) {
     ${compared?'<div><small>'+t("Сейчас на герое","Equipped")+'</small>'+card(h[i.slot],h,i.slot,true)+'</div>':""}
     <div><small>${worn?t("Надето","Equipped"):t("Выбрано","Selected")}</small>${card(i,h,i.slot,true)}</div>
     <div class="ig-controls">${compared?compare(g,h,i):""}
-      ${h && I.effective(i,h)<i.level?'<small>'+t("Показаны бонусы на текущей ступени героя. С ростом уровня они усилятся.","Bonuses reflect the hero’s current step and grow as the hero levels up.")+'</small>':""}
+      ${h && I.effective(i,h)<i.level?'<small>'+t("Показаны бонусы на доступном ранге героя. С ростом уровня они усилятся.","Bonuses reflect the hero’s available rank and grow as the hero levels up.")+'</small>':""}
       ${warn?equipWarning(h,i):""}
       <div class="ig-line">
       ${switching?button("cancel",t("Отмена","Cancel"))+button("equip",confirmLabel,"check",true,"primary"):
@@ -195,7 +195,7 @@ function crafting(g,u,i) {
     <div class="ig-line">${lock(i)}${button("back",t("Другой предмет","Change item"))}</div>
     <h4>${t("Повысить уровень","Raise level")} · ${i.level} → ${next}</h4>
     <p>${i.slot==="weapon"?t("Урон ","Damage "):"HP "}${v.base} · ${t("Инициатива ","Initiative ")}${plus(v.initiative)}</p>
-    <small>${next>cap?t("Требуется · ","Requires · ")+requirements.join(" + "):wearer && v.level<next?t("Бонусы на герое уменьшатся до его ступени.","Bonuses scale down to the wearer’s step."):t("Случайные бонусы сохранятся.","Rolled bonuses stay unchanged.")}</small>
+    <small>${next>cap?t("Требуется · ","Requires · ")+requirements.join(" + "):wearer && v.level<next?t("Бонусы на герое уменьшатся до его доступного ранга.","Bonuses scale down to the wearer’s available rank."):t("Случайные бонусы сохранятся.","Rolled bonuses stay unchanged.")}</small>
     ${button("upgrade",t("Повысить","Upgrade")+" · "+gold(cost),"hammer",next<=cap&&g.gold>=cost,"primary")}
     </div><div><h3>${t("Слияние","Merge")}</h3>
     ${!candidates.length?t("Нет донора. Нужен незаблокированный предмет того же вида, уровня и тира в кузне или хранилище.",

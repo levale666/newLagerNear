@@ -29,7 +29,7 @@ export function validSave(g) {
     !!g &&
     (g.size === undefined || (Number.isInteger(g.size) && g.size >= 50 && g.size <= 150)) &&
     [1, 2, 3, 4, SCHEMA].includes(schema(g)) &&
-    typeof g.version === "string" && /^0\.\d+[a-z]?$/.test(g.version) &&
+    typeof g.version === "string" && /^0\.\d+[a-z]{0,2}$/.test(g.version) &&
     Number.isInteger(g.day) &&
     Array.isArray(g.parties) &&
     g.parties.length > 0 &&

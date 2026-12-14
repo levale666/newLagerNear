@@ -75,7 +75,9 @@
 .ig-strip>* {flex:none}
 .ig-progress,.ig-rules,.ig-inspect {background:#0815248c;border:var(--br);border-radius:8px;margin:10px 0;padding:12px}
 .ig-progress {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
-.ig-progress progress {display:block;width:100%;height:11px;margin:4px 0;accent-color:#ffce76}
+.ig-town-name {display:block;color:#ffe6b6}
+.ig-smithy-line {display:block;color:#c7d9ec;font-size:.92em;margin-top:2px;white-space:nowrap}
+.ig-progress progress {display:block;width:100%;height:11px;margin:5px 0 4px;accent-color:#ffce76}
 .ig-rules .ig-line+.ig-line {margin-top:8px}
 .ig-roster {display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto) auto;align-items:center;gap:14px;padding:12px 0;border-bottom:var(--br)}
 .ig-roster>span {max-width:240px}
@@ -85,6 +87,16 @@
 .ig-roster>span strong,.ig-mismatch {color:var(--amber)}
 .ig-mismatch {font-size:.9em}
 .ig-worn .ig-chip {min-width:0;flex-wrap:wrap}
+.ig-worn .ig-worn-chip:not(.tier-0) {
+  border:2px solid color-mix(in srgb,var(--rarity) 82%,#16263a);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--rarity) 18%,#102035),#102035);
+}
+.ig-worn .ig-worn-chip:not(.tier-0)[aria-pressed=true] {
+  color:#ffe3a7;
+  border-color:var(--rarity);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--rarity) 28%,#273447),#292d38);
+  box-shadow:0 0 0 2px #f2c575;
+}
 .ig-worn .ig-mismatch {flex-basis:100%}
 .ig-faces button {flex:none;display:grid;justify-items:center;gap:4px;padding:2px;background:transparent;border:none;color:#c8d8ec;font:inherit;font-size:.85em}
 .ig-faces button[aria-pressed=true] {color:var(--amber);font-weight:700}
@@ -105,11 +117,11 @@
   border:1px solid color-mix(in srgb,var(--rarity) 42%,#16263a);border-left:3px solid var(--rarity);
   border-radius:8px;color:#e7eff8;text-align:left;overflow-wrap:anywhere;
 }
-.ig-card.tier-1 {--rarity:#e6edf9}
-.ig-card.tier-2 {--rarity:#75e5aa}
-.ig-card.tier-3 {--rarity:#7cbcff}
-.ig-card.tier-4 {--rarity:#d8a4ff}
-.ig-card.tier-5 {--rarity:#ffb94e}
+.ig-card.tier-1,.ig-worn-chip.tier-1 {--rarity:#e6edf9}
+.ig-card.tier-2,.ig-worn-chip.tier-2 {--rarity:#75e5aa}
+.ig-card.tier-3,.ig-worn-chip.tier-3 {--rarity:#7cbcff}
+.ig-card.tier-4,.ig-worn-chip.tier-4 {--rarity:#d8a4ff}
+.ig-card.tier-5,.ig-worn-chip.tier-5 {--rarity:#ffb94e}
 .ig-card .ig-title {display:flex;gap:9px;color:var(--rarity);margin-bottom:3px}
 .ig-title .ic {margin-left:auto;flex:none}
 .ig-title strong {font-size:1.02em}
