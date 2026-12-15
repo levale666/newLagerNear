@@ -452,11 +452,12 @@ export function mountMap(canvas, g, events) {
   }
   const forecasts = new Map();
   function tint(v) {
-    if (!forecasts.has(v.level)) forecasts.set(v.level, colors[risk(g, v)]);
-    return forecasts.get(v.level);
+    const id = g.selected + ":" + v.level;
+    if (!forecasts.has(id)) forecasts.set(id, colors[risk(g, v)]);
+    return forecasts.get(id);
   }
   function refresh(key) {
-    if (key) forecasts.clear();
+    forecasts.clear();
     if (key && key !== "move") routes = null;
     over = null;
     readout.hidden = true;

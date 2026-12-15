@@ -1598,8 +1598,10 @@ function action(value) {
       if (showResult(r)) {
         stepTutorial(key);
         persist();
-        if (ui.view === "map" && ui.heroesOpen) syncHeroes();
-        else render();
+        if (ui.view === "map" && ui.heroesOpen) {
+          syncHeroes();
+          refreshMap();
+        } else render();
         msg(H.talentText(r.talent, lang));
       }
       return;
