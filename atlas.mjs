@@ -5,6 +5,7 @@ import {
   townStage,
   townLevel,
   valid,
+  vision,
   idx,
   tile,
   party,
@@ -17,7 +18,7 @@ import {
   siteName,
   NAMES,
 } from "./world.mjs";
-import { paintLand, miniature, loadArt } from "./landscape.mjs";
+import { paintLand, miniature, loadArt, groundReady } from "./landscape.mjs";
 import { t, lang } from "./ui.mjs";
 import { createTravel, reduced, rider, readyRider, trail } from "./travel.mjs";
 // Native bounds in the regional and imperial atlases.
@@ -155,6 +156,10 @@ export function atlasAction(a) {
   }
 }
 export const atlasMode = () => mode;
+// Start decoding the textures on the title screen. Callbacks always repaint
+// the current map, even if the original view was closed during loading.
+const repaint = () => live?.invalidate();
+loadArt(repaint);
 export function mountMap(canvas, g, events) {
   disposeMap();
   const ctx = canvas.getContext("2d", { alpha: true }),
@@ -183,20 +188,32 @@ export function mountMap(canvas, g, events) {
   ];
   const travel = createTravel(g, camera, draw);
   let background = null,
+    yieldLayer = null,
+    routes = null,
+    queued = 0,
     fading = null,
     lastTerrain = g.seen;
   function detachCamera() {
     travel.release();
     fading = null;
   }
-  function rebuildOverview() {
-    for (let k = 0; k < g.seen.length; k++) {
-      if (!g.seen[k]) continue;
-      pixels.fillStyle = tones[g.terrain[k]];
-      pixels.fillRect(k % SIZE, Math.floor(k / SIZE), 1, 1);
-    }
+  const known = new Uint8Array(g.seen.length);
+  function revealOverview(p) {
+    let changed = false;
+    const x0 = p ? Math.max(1, p.x - vision) : 1, x1 = p ? Math.min(SIZE, p.x + vision) : SIZE;
+    const y0 = p ? Math.max(1, p.y - vision) : 1, y1 = p ? Math.min(SIZE, p.y + vision) : SIZE;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const k = idx(x, y, g);
+        if (!g.seen[k] || known[k]) continue;
+        known[k] = 1;
+        changed = true;
+        pixels.fillStyle = tones[g.terrain[k]];
+        pixels.fillRect(x - 1, y - 1, 1, 1);
+      }
+    return changed;
   }
-  rebuildOverview();
+  revealOverview();
   function overview() {
     if (!inset.clientWidth) return;
     const mini = inset.getContext("2d");
@@ -246,8 +263,6 @@ export function mountMap(canvas, g, events) {
     { signal: ev.signal },
   );
   const readout = canvas.parentElement.querySelector(".map-readout");
-  const repaint = () => live?.invalidate();
-  loadArt(repaint);
   sheets ??= [0, 1, 2].map((n) => {
     const im = new Image();
     im.onload = repaint;
@@ -338,6 +353,9 @@ export function mountMap(canvas, g, events) {
     const text = Math.round((camera.z / 80) * 100) + "%";
     if (el && el.textContent !== text) el.textContent = text;
   };
+  function scheduleDraw() {
+    if (!queued) queued = requestAnimationFrame(draw);
+  }
   function zoom(f, x = w / 2, y = h / 2) {
     readout.hidden = true;
     over = null;
@@ -346,7 +364,7 @@ export function mountMap(canvas, g, events) {
     camera.z = clamp(camera.z * f, Math.max(2, Math.min(w, h) / (SIZE+10)), 152);
     camera.x = clamp(at.x - (x - w / 2) / camera.z, 1, SIZE);
     camera.y = clamp(at.y - (y - h / 2) / camera.z, 1, SIZE);
-    draw();
+    scheduleDraw();
   }
   function fit() {
     detachCamera();
@@ -357,7 +375,7 @@ export function mountMap(canvas, g, events) {
   // The landscape is expensive to compose. Paint it once with overscan,
   // then slide the cached surface at subpixel precision as the camera follows.
   function terrain(z, d) {
-    if (z < 12) {
+    if (z < 12 || !groundReady()) {
       background = fading = null;
       ctx.drawImage(
         base,
@@ -439,11 +457,18 @@ export function mountMap(canvas, g, events) {
   }
   function refresh(key) {
     if (key) forecasts.clear();
+    if (key && key !== "move") routes = null;
     over = null;
     readout.hidden = true;
-    if (key === "move" || lastTerrain !== g.seen) {
-      rebuildOverview();
-      fading = !reduced.matches && key === "move" ? background : null;
+    const reset = lastTerrain !== g.seen;
+    if (reset) {
+      known.fill(0);
+      pixels.clearRect(0, 0, SIZE, SIZE);
+      revealOverview();
+    }
+    if (reset || (key === "move" && revealOverview(party(g)))) {
+      fading = !reset && !reduced.matches ? background : null;
+      yieldLayer = null;
       background = null;
       lastTerrain = g.seen;
     }
@@ -452,6 +477,8 @@ export function mountMap(canvas, g, events) {
   }
   let glintTimer;
   function draw() {
+    cancelAnimationFrame(queued);
+    queued = 0;
     if (w < 1 || h < 1) return;
     if (!camera.z) camera.z = clamp(Math.min(w / 9.7, h / 7.6), 38, 104);
     const d = window.devicePixelRatio || 1;
@@ -508,7 +535,11 @@ export function mountMap(canvas, g, events) {
     };
     if (events.roads?.()) {
       ctx.save();
-      for (const s of cities(g)) {
+      if (!routes) {
+        const towns = cities(g);
+        routes = { towns, links: new Map(towns.map(s => [s, roadLinks(g, s)])) };
+      }
+      for (const s of routes.towns) {
         const r = s.resourseLevel.stones;
         if (r < 2) continue;
         ctx.beginPath();
@@ -528,14 +559,14 @@ export function mountMap(canvas, g, events) {
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      const towns = cities(g),
+      const towns = routes.towns,
         capital = towns.find((s) => s.capital);
       // Paint supply routes last so overlapping radii never hide them.
       for (const s of capital
         ? [...towns.filter((q) => q !== capital), capital]
         : towns) {
         const active = !capital || s === capital;
-        for (const q of roadLinks(g, s)) {
+        for (const q of routes.links.get(s)) {
           if (!active && q === capital) continue;
           if (s !== capital && q.id < s.id) continue;
           ctx.beginPath();
@@ -869,6 +900,19 @@ export function mountMap(canvas, g, events) {
       ctx.restore();
     }
     if (events.rich?.()) {
+      const key = [camera.x, camera.y, z, d, factor].join("/");
+      if (yieldLayer?.key !== key) {
+        const surface = yieldLayer?.surface ?? document.createElement("canvas");
+        surface.width = canvas.width;
+        surface.height = canvas.height;
+        const layer = surface.getContext("2d");
+        layer.setTransform(d, 0, 0, d, 0, 0);
+        paintYields(layer);
+        yieldLayer = { surface, key };
+      }
+      ctx.drawImage(yieldLayer.surface, 0, 0, canvas.width / d, canvas.height / d);
+    } else yieldLayer = null;
+    function paintYields(ctx) {
       const palette = [
         "",
         "#76818e",
@@ -948,9 +992,11 @@ export function mountMap(canvas, g, events) {
   }
   function resize() {
     const r = canvas.getBoundingClientRect();
+    const d = window.devicePixelRatio || 1;
+    if (r.width === w && r.height === h && canvas.width === Math.round(w*d) && canvas.height === Math.round(h*d)) return;
     w = r.width;
     h = r.height;
-    const d = window.devicePixelRatio || 1;
+    yieldLayer = null;
     background = fading = null;
     canvas.width = Math.round(w * d);
     canvas.height = Math.round(h * d);
@@ -997,7 +1043,7 @@ export function mountMap(canvas, g, events) {
       const cell = cellAt(q.x, q.y);
       if (!over || distance(cell, over)) {
         over = cell;
-        draw();
+        scheduleDraw();
       }
       return;
     }
@@ -1018,7 +1064,7 @@ export function mountMap(canvas, g, events) {
       canvas.classList.add("dragging");
       camera.x = clamp(start.worldX - dx / camera.z, 1, SIZE);
       camera.y = clamp(start.worldY - dy / camera.z, 1, SIZE);
-      draw();
+      scheduleDraw();
     }
   });
   function up(e, cancel = false) {
@@ -1060,9 +1106,11 @@ export function mountMap(canvas, g, events) {
     settle: travel.finish,
     invalidate: () => {
       background = fading = null;
-      draw();
+      yieldLayer = null;
+      scheduleDraw();
     },
     dispose: () => {
+      cancelAnimationFrame(queued);
       clearTimeout(glintTimer);
       travel.dispose();
       background = fading = null;

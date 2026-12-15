@@ -30,9 +30,11 @@ function noise(x, y) {
     v * ((1 - u) * dice(i, j + 1) + u * dice(i + 1, j + 1))
   );
 }
-const data = new Map(),
-  span = 4;
-let sheet, wilds, grass, field;
+// Charge by RGBA pixels. A zoomed-out viewport can use over 480 small
+// patches, while the same number of close-up patches costs about 68 MiB.
+const data = new Map(), span = 4, pixelBudget = 16 * 1024 * 1024;
+let sheet, wilds, grass, field, pixelsUsed = 0, groundPending = true;
+export const groundReady = () => !groundPending;
 export function loadArt(refresh) {
   if (sheet) return;
   sheet = new Image();
@@ -42,13 +44,20 @@ export function loadArt(refresh) {
   wilds.onload = refresh;
   wilds.src = "assets/wilds.webp";
   const ground = new Image();
-  ground.onload = () => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 512;
-    const ctx = c.getContext("2d");
-    ctx.drawImage(ground, 0, 0, 512, 512);
-    grass = ctx.getImageData(0, 0, 512, 512).data;
-    data.clear();
+  ground.onload = ground.onerror = () => {
+    try {
+      if (ground.naturalWidth) {
+        const c = document.createElement("canvas");
+        c.width = c.height = 512;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(ground, 0, 0, 512, 512);
+        grass = ctx.getImageData(0, 0, 512, 512).data;
+      }
+    } catch {
+      // Keep the procedural fallback if the browser blocks pixel access.
+      grass = null;
+    }
+    groundPending = false;
     refresh();
   };
   ground.src = "assets/meadow.webp";
@@ -56,25 +65,42 @@ export function loadArt(refresh) {
 const mirror = (n) => Math.abs(((n + 1024) % 1024) - 512);
 function patch(g, x0, y0, res) {
   const side = res * span;
-  // Invalidate only patches whose visible cells or their neighbours changed.
-  let key = res + ":" + x0 + ":" + y0 + ":",
-    visible = false;
+  // Terrain is immutable within a world. Keep a separate fog mask, including
+  // a one-cell halo, so a reveal only repaints pixels touched by new samples.
+  const key = res + ":" + x0 + ":" + y0;
+  let entry = data.get(key);
+  const mask = entry?.mask ?? new Uint8Array((span + 2) ** 2);
+  let left = side, top = side, right = 0, bottom = 0, n = 0;
   for (let j = y0 - 1; j <= y0 + span; j++)
     for (let i = x0 - 1; i <= x0 + span; i++) {
-      const k = idx(i, j, g),
-        known = valid(i, j, g) && g.seen[k];
-      key += known ? g.terrain[k] : "-";
-      if (known) visible = true;
+      const bit = valid(i, j, g) && g.seen[idx(i, j, g)] ? 1 : 0;
+      if (mask[n++] === bit) continue;
+      mask[n - 1] = bit;
+      // Bilinear sampling extends one cell, plus up to 0.305 cells of warp.
+      const x = (i - x0 + 0.5) * res, y = (j - y0 + 0.5) * res;
+      const reach = Math.ceil(1.31 * res);
+      left = Math.min(left, Math.max(0, x - reach));
+      top = Math.min(top, Math.max(0, y - reach));
+      right = Math.max(right, Math.min(side, x + reach));
+      bottom = Math.max(bottom, Math.min(side, y + reach));
     }
-  if (!visible) return;
-  if (data.has(key)) return data.get(key);
-  const c = document.createElement("canvas");
-  c.width = c.height = side;
-  const ctx = c.getContext("2d"),
-    pixels = ctx.createImageData(side, side),
+  if (entry) {
+    data.delete(key);
+    data.set(key, entry);
+  }
+  if (left >= right || top >= bottom) return entry?.surface;
+  if (!entry) {
+    const surface = document.createElement("canvas");
+    surface.width = surface.height = side;
+    entry = { surface, mask };
+    data.set(key, entry);
+    pixelsUsed += side * side;
+  }
+  const ctx = entry.surface.getContext("2d"),
+    pixels = ctx.createImageData(right - left, bottom - top),
     rgb = pixels.data;
-  for (let j = 0; j < side; j++)
-    for (let i = 0; i < side; i++) {
+  for (let j = top; j < bottom; j++)
+    for (let i = left; i < right; i++) {
       const x = x0 - 0.5 + (i + 0.5) / res,
         y = y0 - 0.5 + (j + 0.5) / res;
       const cloud =
@@ -141,16 +167,14 @@ function patch(g, x0, y0, res) {
         }
       }
       const fog = clamp((seen - 0.07) / 0.81);
-      const p = (j * side + i) * 4;
+      const p = ((j - top) * pixels.width + i - left) * 4;
       rgb[p] = r * fog + (80 + cloud * 55) * (1 - fog);
       rgb[p + 1] = h * fog + (119 + cloud * 50) * (1 - fog);
       rgb[p + 2] = l * fog + (143 + cloud * 45) * (1 - fog);
       rgb[p + 3] = 255 * fog * fog * (3 - 2 * fog);
     }
-  ctx.putImageData(pixels, 0, 0);
-  if (data.size >= 480) data.delete(data.keys().next().value);
-  data.set(key, c);
-  return c;
+  ctx.putImageData(pixels, left, top);
+  return entry.surface;
 }
 export function miniature(ctx, id, x, y, size) {
   if (id >= 16) {
@@ -204,6 +228,7 @@ export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom) {
   if (g.terrain !== field) {
     field = g.terrain;
     data.clear();
+    pixelsUsed = 0;
   }
   for (let y = 1 + span * Math.floor((top - 1) / span); y <= bottom; y += span)
     for (
@@ -224,6 +249,13 @@ export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom) {
         );
       }
     }
+  // Evict after the entire pass so an older row needed later in this frame
+  // cannot be pushed out by the first newly visible row.
+  while (pixelsUsed > pixelBudget) {
+    const oldest = data.keys().next().value;
+    pixelsUsed -= data.get(oldest).surface.width ** 2;
+    data.delete(oldest);
+  }
   // Paint from north to south so tree crowns can project beyond the footprint.
   for (let y = top; y <= bottom; y++)
     for (let x = left; x <= right; x++) {

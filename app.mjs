@@ -2,7 +2,7 @@ import * as D from "./display.mjs";
 import {battleMarks} from "./battle-marks.mjs";
 import * as T from "./tactics.mjs";
 import * as J from "./journey.mjs";
-import { openForge, forgeDialog, forgeCompanies, handleForge } from "./forge.mjs";
+import { openForge, forgeDialog, forgeCompanies, handleForge, updateForgeSelection } from "./forge.mjs";
 import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
 import * as B from "./combat.mjs";
@@ -1596,7 +1596,7 @@ function action(value) {
         if (arg==="equip") stepTutorial("upgradeGear");
         persist();
         render();
-      } else drawDialog();
+      } else if (!updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
       for (const [selector,left] of saved) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;

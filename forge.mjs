@@ -94,7 +94,14 @@ const tabNames = () => ({
   work: t("Мастерская", "Workshop"),
 });
 const selectedHero = (g, u) => I.inTown(g) && (W.crew(g).find(h => h.id === u.hero) || W.crew(g)[0]);
-const find = (g, id) => I.owned(g).find(i => i.id === id);
+function find(g, id) {
+  if (!id) return;
+  const stored = g.forge.pile.find(i => i.id === id) || g.forge.store.find(i => i.id === id);
+  if (stored) return stored;
+  for (const h of g.heroes)
+    for (const slot of I.slots)
+      if (h[slot].id === id) return h[slot];
+}
 
 function filtered(g, u, h) {
   if (u.tab === "work" && u.workMode === "reforge") return [];
@@ -392,6 +399,29 @@ function reforgePanel(g, u) {
     return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}">
       <b>${on ? t("✓ В объединение", "✓ Selected") : t("Останется", "Keeping")} · ${origin}</b>${card(q)}</button>`;
   }).join("")}</div>`;
+}
+
+// A selection never changes the order, contents or filters of a normal grid.
+// Keep the cards and company list mounted, including keyboard focus.
+export function updateForgeSelection(dialog, g, u, cmd) {
+  if (u.tab === "work" || u.recycle || !["item", "ask", "cancel", "hero"].includes(cmd)) return false;
+  if (u.confirm === "bulk" || dialog.querySelector('[data-act="ig:bulk"]')) return false;
+  const grid = dialog.querySelector(".ig-grid");
+  const filters = dialog.querySelector(".ig-filters");
+  if (!grid || !filters) return false;
+  const h = selectedHero(g, u), i = find(g, u.selected);
+  if (cmd === "hero") {
+    const panel = dialog.querySelector(".ig-roster");
+    if (!panel || !h) return false;
+    panel.outerHTML = roster(g, u, h);
+  } else if (cmd === "item") {
+    dialog.querySelector('.ig-worn [aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    grid.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    if (i) grid.querySelector('[data-act="ig:item:' + i.id + '"]')?.setAttribute("aria-pressed", "true");
+  }
+  dialog.querySelector(".ig-inspect")?.remove();
+  if (i) filters.insertAdjacentHTML("beforebegin", selection(g, u, h, i));
+  return true;
 }
 
 export function forgeDialog(g, ui) {

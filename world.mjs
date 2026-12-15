@@ -13,7 +13,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.08ha";
+export const VERSION = "0.09";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -96,9 +96,10 @@ export function siteName(s, lang) {
     return lang === "ru" ? "Древняя печать" : "Ancient seal";
   return lang === "ru" ? "Портал вторжения" : "Invasion rift";
 }
+export const vision = 5;
 export function reveal(g, p) {
-  for (let y = Math.max(1, p.y - 5); y <= Math.min(g.size, p.y + 5); y++)
-    for (let x = Math.max(1, p.x - 5); x <= Math.min(g.size, p.x + 5); x++)
+  for (let y = Math.max(1, p.y - vision); y <= Math.min(g.size, p.y + vision); y++)
+    for (let x = Math.max(1, p.x - vision); x <= Math.min(g.size, p.x + vision); x++)
       g.seen[idx(x, y, g)] = 1;
 }
 // Warp the sampling coordinates rather than drawing nine separate maps.
@@ -1063,6 +1064,11 @@ function musterMilitia(g) {
 }
 
 function invaders(g) {
+  // Eligible companies do not move during the invasion. Retain party order
+  // for equal distances and keep city losses visible to subsequent enemies.
+  const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
+  const targets = g.parties.filter(p => able.has(p.id));
+  const towns = cities(g);
   const nearest = (e, items) =>
     items.reduce(
       (a, b) => (!a || distance(e, b) < distance(e, a) ? b : a),
@@ -1071,16 +1077,8 @@ function invaders(g) {
   for (const e of g.enemies) {
     if (e.hold) continue;
     if (intercept(g, e)) continue;
-    let c = nearest(
-      e,
-      cities(g).filter((s) => s.humans > 0),
-    );
-    const target = nearest(
-      e,
-      g.parties.filter((p) =>
-        crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100),
-      ),
-    );
+    const c = nearest(e, towns.filter(s => s.humans > 0));
+    const target = nearest(e, targets);
     if (!c) e.target = 2;
     if (e.target === 2 && target) {
       const old = { x: e.x, y: e.y };
@@ -1237,14 +1235,16 @@ function endDay(g) {
   report.threats = g.enemies
     .filter((e) => g.seen[idx(e.x, e.y, g)] && !known.has(e.id))
     .map((e) => ({ x: e.x, y: e.y }));
+  const remaining = new Map(cities(g).map(c => [c.id, c]));
+  const producing = new Set(report.output.map(v => v.id));
   for (const prev of old) {
-    const c = cities(g).find((v) => v.id === prev.id);
+    const c = remaining.get(prev.id);
     report.towns.push({
       id: prev.id,
       name: prev.name,
       lost: !c,
       delta: (c?.humans ?? 0) - prev.population,
-      blocked: !report.output.some((v) => v.id === prev.id),
+      blocked: !producing.has(prev.id),
       upgrades: c
         ? RES.filter((k) => c.resourseLevel[k] > prev.levels[k]).map((key) => ({
             key,

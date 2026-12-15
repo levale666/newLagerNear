@@ -1,5 +1,5 @@
 // Travel is visual only. World positions, resources and saves always settle immediately.
-import { party, siteAt, enemyAt, idx, tile } from "./world.mjs";
+import { party, idx, tile } from "./world.mjs";
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const limit = (v) => Math.max(0, Math.min(1, v));
 const smooth = (v) => {
@@ -26,15 +26,14 @@ function progress(leg, phase, camera = false) {
   return leg.running ? run : mix(single, run, blend);
 }
 const facing = new WeakMap();
-function pose(g, unit) {
-  const overlap =
-    !unit.type &&
-    (siteAt(g, unit) || (g.parties.includes(unit) && enemyAt(g, unit)));
+function pose(g, unit, sites, enemies) {
+  const k = idx(unit.x, unit.y, g);
+  const overlap = !unit.type && (sites.has(k) || (enemies.has(k) && g.parties.includes(unit)));
   return {
     x: unit.x,
     y: unit.y,
     offset: overlap ? 1 : 0,
-    visible: !!g.seen[idx(unit.x, unit.y, g)],
+    visible: !!g.seen[k],
   };
 }
 export function createTravel(g, camera, draw) {
@@ -42,13 +41,16 @@ export function createTravel(g, camera, draw) {
     follow = false,
     last = 0,
     active = true;
-  const tracks = new Map(),
-    still = new Map();
-  function remember() {
-    still.clear();
-    for (const u of [...g.parties, ...g.enemies]) still.set(u, pose(g, u));
+  const tracks = new Map();
+  function snapshot() {
+    const key = u => idx(u.x, u.y, g);
+    const sites = new Set(g.sites.map(key)), enemies = new Set(g.enemies.map(key));
+    const poses = new Map();
+    for (const u of [...g.parties, ...g.enemies])
+      poses.set(u, pose(g, u, sites, enemies));
+    return poses;
   }
-  remember();
+  let still = snapshot();
   function finish() {
     if (follow) {
       camera.x = party(g).x;
@@ -61,7 +63,7 @@ export function createTravel(g, camera, draw) {
   }
   function sample(u) {
     const leg = tracks.get(u)?.[0];
-    if (!leg) return still.get(u) ?? pose(g, u);
+    if (!leg) return still.get(u) ?? u;
     const { from, to, phase } = leg;
     const t = progress(leg, phase);
     return {
@@ -114,9 +116,9 @@ export function createTravel(g, camera, draw) {
     else last = 0;
   }
   function refresh(key) {
-    for (const u of [...g.parties, ...g.enemies]) {
-      const from = still.get(u),
-        to = pose(g, u);
+    const next = snapshot();
+    for (const [u, to] of next) {
+      const from = still.get(u);
       if (
         !from ||
         !from.visible ||
@@ -145,7 +147,7 @@ export function createTravel(g, camera, draw) {
       });
       tracks.set(u, queue);
     }
-    remember();
+    still = next;
     if (key === "move") follow = true;
     if (reduced.matches || document.hidden) finish();
     if (tracks.size && !frame) frame = requestAnimationFrame(tick);

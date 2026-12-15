@@ -127,7 +127,10 @@ const dirs = [
 export function route(g, matches) {
   const p = party(g),
     queue = [p],
-    visited = new Set([idx(p.x, p.y, g)]);
+    visited = new Uint8Array(g.seen.length),
+    occupied = new Set(g.enemies.map(e => idx(e.x, e.y, g))),
+    bridges = new Set(cities(g).map(c => idx(c.x, c.y, g)));
+  visited[idx(p.x, p.y, g)] = 1;
   for (let n = 0; n < queue.length; n++) {
     const a = queue[n];
     if (n && matches(a)) {
@@ -139,21 +142,22 @@ export function route(g, matches) {
       }
       return path.reverse();
     }
-    if (n && enemyAt(g, a)) continue;
+    const from = idx(a.x, a.y, g);
+    if (n && occupied.has(from)) continue;
     for (const [dx, dy] of dirs) {
       const x = a.x + dx,
         y = a.y + dy,
         k = idx(x, y, g);
-      if (!W.valid(x, y, g) || !g.seen[k] || visited.has(k)) continue;
+      if (!W.valid(x, y, g) || !g.seen[k] || visited[k]) continue;
       const b = { x, y, parent: n };
       if (
         tile(g, a) === 5 &&
         tile(g, b) === 5 &&
-        siteAt(g, a)?.type !== "city" &&
-        siteAt(g, b)?.type !== "city"
+        !bridges.has(from) &&
+        !bridges.has(k)
       )
         continue;
-      visited.add(k);
+      visited[k] = 1;
       queue.push(b);
     }
   }
