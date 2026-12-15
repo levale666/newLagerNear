@@ -209,6 +209,7 @@ function persist() {
 function close() {
   if (["result","debt"].includes(ui.modal)) ui.debt = null;
   if (ui.modal === "confirmImport") pendingSave = null;
+  ui.rebirthConfirm = false;
   ui.modal = null;
   if (dialog.open) dialog.close();
 }
@@ -1623,9 +1624,31 @@ function action(value) {
     }
     case "rebirth":
       ui.donor = 0;
+      ui.rebirthConfirm = false;
       modal("rebirth");
       return;
+    case "pickDonor": {
+      const id = Number(arg);
+      ui.donor = ui.donor === id ? 0 : id;
+      ui.rebirthConfirm = false;
+      drawDialog();
+      return;
+    }
+    case "askRebirth": {
+      const h = chosenHero(g, ui),
+        candidates = W.rebirthCandidates(g, h),
+        donor = candidates.find((q) => q.id === ui.donor);
+      if (!donor || !H.rebirthGain(h)) return;
+      ui.rebirthConfirm = true;
+      drawDialog();
+      return;
+    }
+    case "cancelRebirth":
+      ui.rebirthConfirm = false;
+      drawDialog();
+      return;
     case "rebirthWorkshop":
+      ui.rebirthConfirm = false;
       modal("rebirthWorkshop");
       return;
     case "workshopPick": {
@@ -1652,8 +1675,11 @@ function action(value) {
     case "confirmRebirth": {
       const h = chosenHero(g, ui),
         candidates = W.rebirthCandidates(g, h),
-        donor = candidates.find((q) => q.id === ui.donor) || candidates[0];
-      if (showResult(W.rebirth(g, h.id, donor?.id))) {
+        donor = ui.rebirthConfirm && ui.donor ? candidates.find((q) => q.id === ui.donor) : null;
+      if (!donor) return;
+      if (showResult(W.rebirth(g, h.id, donor.id))) {
+        ui.donor = 0;
+        ui.rebirthConfirm = false;
         close();
         W.fillRanks(g, g.selected);
         stepTutorial("rebirth");

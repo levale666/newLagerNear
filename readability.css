@@ -12,7 +12,7 @@ body {
 }
 .map-side,.trail-head,.tile-card,.company-entry,.dialog-body { overflow-wrap:anywhere }
 #overlay:is([data-view="dawn"],[data-view="log"]) { width:min(960px,calc(100vw - 24px)) }
-#overlay[data-view="rebirth"] { width:min(670px,calc(100vw - 24px)) }
+#overlay[data-view="rebirth"] { width:min(760px,calc(100vw - 24px)) }
 #overlay[data-view="settings"] .tabs { flex-wrap:wrap }
 .scale-row {
   display:grid;

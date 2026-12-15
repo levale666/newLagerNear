@@ -350,47 +350,232 @@ function talentPreview(h) {
     const gain = rank===5 ? t("Ранг 5 · максимум","Rank 5 · maximum") :
       t("Ур. ","Lv. ")+level+" · +"+(step*rank)+"% → +"+(step*(rank+1))+"% ("+t("ранг ","rank ")+rank+" → "+(rank+1)+")";
     return "<li>"+esc(H.talentText(a,lang))+"<br><b>"+gain+"</b></li>";
-  }).join("");
-  return rows ? '<div class="talent-preview"><h3>'+t("Таланты при повторной прокачке","Talents when levelling again")+'</h3><ul>'+rows+'</ul></div>' : "";
+  }).filter(Boolean);
+  return rows.length
+    ? '<details class="talent-preview rb-talents"><summary>' +
+        t("Таланты при повторной прокачке", "Talents when levelling again") +
+        " · " + rows.length +
+        "</summary><ul>" + rows.join("") + "</ul></details>"
+    : "";
 }
+const attrSum = (h) => H.ATTRIBUTES.reduce((s, k) => s + h[k], 0);
 export function rebirthDialog(g, ui) {
   const h = chosenHero(g, ui),
-    others = W.rebirthCandidates(g, h),
-    donor = others.find(v => v.id === ui.donor) || others[0],
+    parties = new Map(g.parties.map((p) => [p.id, p])),
+    others = W.rebirthCandidates(g, h).sort(
+      (a, b) => a.level - b.level || attrSum(a) - attrSum(b) || a.id - b.id,
+    ),
+    donor = others.find((v) => v.id === ui.donor) || null,
     points = H.rebirthGain(h),
     minLevel = H.rebirthMinDonorLevel(h),
     inTown = W.siteAt(g)?.type === "city" && !W.enemyAt(g),
-    roster = g.heroes.filter(q => q.groupId !== 666),
-    readyCount = roster.filter(q => q.level >= 10).length;
-  const cost = donor && W.crew(g, donor.partyId).length === 1
-    ? t("Груз, кровь, долг времени и усталость отряда донора перейдут к вам.", "You inherit the donor company’s cargo, blood, time debt and fatigue.") : "";
-  return '<div class="rebirth-workshop-bar"><div><b>' +
+    roster = g.heroes.filter((q) => q.groupId !== 666),
+    readyCount = roster.filter((q) => q.level >= 10).length,
+    hSum = attrSum(h),
+    hParty = parties.get(h.partyId),
+    confirming = !!(ui.rebirthConfirm && donor && points > 0);
+  const donorPartyName = (d) =>
+    d.partyId === h.partyId
+      ? t("ваш отряд", "your company")
+      : W.partyName(parties.get(d.partyId), lang);
+  const cost =
+    donor && W.crew(g, donor.partyId).length === 1
+      ? t(
+          "Груз, кровь, долг времени и усталость отряда донора перейдут к вам.",
+          "You inherit the donor company’s cargo, blood, time debt and fatigue.",
+        )
+      : "";
+  const survivorCard =
+    '<div class="rb-card rb-survivor"><span class="rb-tag">' +
+    t("Перерождается · останется", "Reborn · stays") +
+    '</span><div class="rb-card-head">' +
+    portrait(h) +
+    "<div><b>" +
+    nm(h) +
+    "</b><small>" +
+    role(h) +
+    " · " +
+    esc(W.partyName(hParty, lang)) +
+    "</small></div></div>" +
+    labelLine(t("Уровень", "Level"), h.level + " → 0") +
+    labelLine(
+      t("Сумма статов", "Attribute total"),
+      points > 0 ? hSum + " → " + (hSum + points) + "/72 (+" + points + ")" : hSum + "/72 (+0)",
+    ) +
+    labelLine(
+      t("Нужен донор", "Donor required"),
+      t("от ур. " + minLevel + " (½ ур.)", "Lv. " + minLevel + "+ (½ Lv.)"),
+    ) +
+    "</div>";
+  const donorCard = (d) =>
+    '<div class="rb-card rb-sacrifice"><span class="rb-tag">' +
+    t("Будет уничтожен навсегда", "Destroyed permanently") +
+    '</span><div class="rb-card-head">' +
+    portrait(d) +
+    "<div><b>" +
+    nm(d) +
+    "</b><small>" +
+    role(d) +
+    " · " +
+    esc(donorPartyName(d)) +
+    "</small></div></div>" +
+    labelLine(t("Уровень", "Level"), t("ур. ", "Lv. ") + d.level) +
+    labelLine(t("Сумма статов", "Attribute total"), attrSum(d) + "/72") +
+    labelLine(
+      t("Судьба", "Fate"),
+      t("Покинет экспедицию навсегда", "Leaves permanently"),
+    ) +
+    "</div>";
+
+  if (confirming) {
+    const notes = [
+      donor.weapon.id || donor.armour.id
+        ? t("Снаряжение донора перейдёт в хранилище.", "The donor’s gear will be moved to storage.")
+        : "",
+      cost,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      '<div class="rb-confirm-banner">' +
+      icon("skull", 24) +
+      "<div><b>" +
+      t("Подтвердите уничтожение героя", "Confirm permanent hero destruction") +
+      "</b><p>" +
+      t(
+        nm(donor) + " будет безвозвратно удалён, чтобы переродить " + nm(h) + ".",
+        nm(donor) + " will be permanently deleted to rebirth " + nm(h) + ".",
+      ) +
+      "</p></div></div>" +
+      '<div class="rb-pair">' +
+      survivorCard +
+      donorCard(donor) +
+      "</div>" +
+      (notes ? '<p class="rb-note">' + notes + "</p>" : "") +
+      '<div class="rb-confirm-actions">' +
+      btn("cancelRebirth", t("Отмена", "Cancel"), "undo", "soft") +
+      btn(
+        "confirmRebirth",
+        t("Уничтожить " + H.heroName(donor, lang) + " и переродить", "Destroy " + H.heroName(donor, lang) + " & rebirth"),
+        "skull",
+        "rb-destroy-btn",
+      ) +
+      "</div>"
+    );
+  }
+
+  let rightCard = "";
+  if (!points) {
+    rightCard =
+      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
+      t("Перерождение недоступно", "Rebirth unavailable") +
+      "</span><p>" +
+      (H.ATTRIBUTES.some((k) => h[k] < 18)
+        ? t("Нет прироста. Первый бонус открывается на 10-м уровне.", "No gain yet. First bonus unlocks at level 10.")
+        : t("Все 4 характеристики уже на максимуме (18).", "All 4 attributes are already at the cap (18).")) +
+      "</p></div>";
+  } else if (!others.length) {
+    rightCard =
+      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
+      t("Нет донора", "No donor available") +
+      "</span><p>" +
+      (!inTown
+        ? t("Перерождение доступно только в свободном поселении.", "Rebirth requires an uncontested town.")
+        : t(
+            "В этом поселении нет донора от ур. " + minLevel + " (½ уровня героя).",
+            "No donor of Lv. " + minLevel + "+ (half the hero’s level) in this town.",
+          )) +
+      "</p></div>";
+  } else if (!donor) {
+    rightCard =
+      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
+      t("Жертва · не выбрана", "Sacrifice · none selected") +
+      "</span><p>" +
+      t(
+        "Выберите героя-донора из списка ниже. Никто не будет удалён без вашего выбора и подтверждения.",
+        "Pick a donor hero from the list below. Nobody is deleted until you pick one and confirm.",
+      ) +
+      "</p></div>";
+  } else {
+    rightCard = donorCard(donor);
+  }
+
+  const donorPicker =
+    points > 0 && others.length
+      ? '<div class="rb-picker"><div class="rb-picker-head"><b>' +
+        t("Кого принести в жертву (донор от ур. " + minLevel + ")", "Choose hero to sacrifice (donor Lv. " + minLevel + "+)") +
+        "</b><small>" +
+        t("Сначала менее прокачанные · кликните для выбора", "Lowest level first · click to select") +
+        '</small></div><div class="rb-donor-list">' +
+        others
+          .map((d) => {
+            const active = donor && donor.id === d.id;
+            return (
+              '<button type="button" class="rb-donor-row" data-act="pickDonor:' +
+              d.id +
+              '" aria-pressed="' +
+              active +
+              '">' +
+              portrait(d) +
+              '<span class="rb-donor-who"><strong>' +
+              nm(d) +
+              "</strong><small>" +
+              role(d) +
+              " · " +
+              esc(donorPartyName(d)) +
+              " · " +
+              t("Пок. ", "Gen. ") +
+              d.generation +
+              '</small></span><span class="rb-donor-meta"><b>' +
+              t("ур. ", "Lv. ") +
+              d.level +
+              "</b><small>" +
+              t("Статы ", "Stats ") +
+              attrSum(d) +
+              "/72</small></span>" +
+              (active ? '<span class="rb-picked-pill">' + t("Жертва", "Sacrifice") + "</span>" : "") +
+              "</button>"
+            );
+          })
+          .join("") +
+        "</div></div>" +
+        '<div class="rb-actions">' +
+        (donor
+          ? btn(
+              "askRebirth",
+              t("Переродить (в жертву: " + H.heroName(donor, lang) + ")…", "Rebirth (sacrifice: " + H.heroName(donor, lang) + ")…"),
+              "spark",
+              "rb-step-btn",
+            )
+          : '<button type="button" class="soft full" disabled>' +
+            icon("spark") +
+            t("Сначала выберите героя-донора выше", "Select a donor hero above first") +
+            "</button>") +
+        "</div>"
+      : "";
+
+  return (
+    '<div class="rebirth-workshop-bar"><div><b>' +
     t("Рейтинг экспедиции по статам", "Expedition stat rating") +
     "</b><small>" +
     t("Готовы к перерождению (ур. 10+): ", "Ready for rebirth (Lv. 10+): ") +
-    readyCount + " / " + roster.length +
+    readyCount +
+    " / " +
+    roster.length +
     "</small></div>" +
     btn("rebirthWorkshop", t("Мастерская перерождения", "Rebirth workshop"), "star", "soft") +
-    '</div><div class="rebirth-card">' + portrait(h) + "<div><b>" + nm(h) + "</b>" +
-    labelLine(t("Уровень", "Level"), h.level + " → 0") +
-    labelLine(t("Опыт", "Experience"), h.currentExp + " → 0") +
-    labelLine(t("Очки характеристик", "Attribute points"), "+" + points) +
-    labelLine(t("Нужен донор", "Donor required"), t("от ур. " + minLevel + " (½ уровня)", "Lv. " + minLevel + "+ (half level)")) + "</div></div><p>" +
-    t("За каждые 10 уровней +1 случайная характеристика (до 18). Навыки и таланты сохраняются, а при повторной прокачке растут ранги талантов.",
-      "Every 10 levels grant +1 random attribute (up to 18). Skills and talents stay, and talent ranks grow when levelling again.") + "</p>" +
-    (donor && (donor.weapon.id || donor.armour.id) ? '<p>'+t("Вещи донора перейдут в хранилище.","The donor’s items will go to storage.")+'</p>' : "") +
+    '</div><div class="rb-pair">' +
+    survivorCard +
+    rightCard +
+    '</div><p class="rb-rule">' +
+    t(
+      "За каждые 10 уровней +1 случайная характеристика (до 18). Навыки и таланты сохраняются, а при повторной прокачке растут ранги талантов.",
+      "Every 10 levels grant +1 random attribute (up to 18). Skills and talents stay, and talent ranks grow when levelling again.",
+    ) +
+    "</p>" +
     talentPreview(h) +
-    (!points ? '<p class="reason">' + (H.ATTRIBUTES.some(k=>h[k]<18) ?
-      t("Нет прироста. Первый бонус на 10-м уровне.", "No gain. First bonus at level 10.") :
-      t("Все характеристики уже на максимуме.", "All attributes are at their limit.")) + "</p>" :
-    !donor ? '<p class="reason">' + (!inTown
-      ? t("Перерождение доступно в свободном поселении.", "Rebirth requires an uncontested town.")
-      : t("В этом поселении нет донора от ур. " + minLevel + " (½ уровня героя).", "No donor of Lv. " + minLevel + "+ (half the hero’s level) in this town.")) + "</p>" :
-    selectField(t("Герой-донор (от ур. " + minLevel + ")", "Donor (Lv. " + minLevel + "+)"), "donor", others.map(d=>[d.id,H.heroName(d,lang) + t(" · ур. "," · Lv. ")+d.level+
-      (d.partyId===h.partyId ? t(" · ваш отряд"," · your company") : t(" · другой отряд — "," · other company — ")+
-      W.partyName(g.parties.find(p=>p.id===d.partyId),lang))]), donor.id) +
-    '<p class="reason">' + nm(donor) + t(" покинет экспедицию навсегда. ", " will leave the expedition permanently. ") + cost + "</p>" +
-    btn("confirmRebirth",t("Подтвердить перерождение","Confirm rebirth"),"spark","danger"));
+    donorPicker
+  );
 }
 export function rebirthWorkshopDialog(g, ui) {
   const readyOnly = !!ui.workshopReadyOnly;
