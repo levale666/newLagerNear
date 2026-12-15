@@ -384,25 +384,29 @@ function damageWithSet(unit, base, bonus) {
 }
 
 export function baseDamage(unit, allies) {
-  const base = Gear.stats(unit.weapon,"weapon",unit).base;
-  return damageWithSet(unit, base, damageBonus(unit, allies)) + Gear.extraDamage(unit);
+  const base = Gear.stats(unit.weapon, "weapon", unit).base;
+  const pct = Gear.value(unit.weapon, "damage") + Gear.value(unit.armour, "fervor");
+  return Math.floor((damageWithSet(unit, base, damageBonus(unit, allies)) * (100 + pct)) / 100);
 }
 
 export function forecast(battle, attackerOrId, targetOrId) {
   const attacker = getUnit(battle, attackerOrId);
   const target = getUnit(battle, targetOrId);
-  if (!attacker || !target) return { chance: 0, damage: 0, expected: 0 };
+  if (!attacker || !target) return { chance: 0, damage: 0, crit: 0, expected: 0 };
   const allies = side(battle.units, attacker);
   const defenders = side(battle.units, target);
   const weapon = attacker.weapon.equipmentClass;
   const counter = target.weapon.equipmentClass === (weapon % 3) + 1;
-  const base = Gear.stats(attacker.weapon,"weapon",attacker).base;
+  const base = Gear.stats(attacker.weapon, "weapon", attacker).base;
   const bonus =
     damageBonus(attacker, allies) +
     (counter ? 50 : 0) +
     talentBonus(attacker, 1, allies, target);
-  const damage = Math.max(1,damageWithSet(attacker,base,bonus) +
-    Gear.extraDamage(attacker,target) - Gear.value(target.armour,"absorb",target));
+  const dmgPct = Gear.value(attacker.weapon, "damage") + Gear.value(attacker.armour, "fervor");
+  const ward = Gear.value(target.armour, "ward");
+  const rawDamage = Math.floor((damageWithSet(attacker, base, bonus) * (100 + dmgPct)) / 100);
+  const damage = Math.max(1, Math.floor((rawDamage * (100 - ward)) / 100));
+  const crit = Gear.value(attacker.weapon, "crit");
   const attack =
     attacker[ATTRIBUTE[weapon]] + attacker[ATTACK[weapon]].mainStat;
   const defense = target[ATTRIBUTE[weapon]] + target[DEFENSE[weapon]].mainStat;
@@ -412,13 +416,14 @@ export function forecast(battle, attackerOrId, targetOrId) {
     (counter ? 25 : 0) +
     talentBonus(attacker, 2, allies, target) -
     talentBonus(target, 3, defenders, attacker) +
-    Gear.value(attacker.weapon,"accuracy",attacker) +
+    Gear.value(attacker.weapon, "accuracy") +
     setAccuracy(attacker) -
-    Gear.value(target.weapon,"guard",target,weapon) -
-    Gear.value(target.armour,"guard",target,weapon);
+    Gear.value(target.weapon, "evasion") -
+    Gear.value(target.armour, "evasion");
   if (chance > 90) chance = Math.min(99, 90 + Math.trunc((chance - 90) / 5));
   if (chance < 10) chance = Math.max(1, 10 - Math.trunc((10 - chance) / 5));
-  return { chance, damage, counter, expected: Math.round((chance * damage) / 100) };
+  const expected = Math.round((chance * damage * (100 + crit)) / 10000);
+  return { chance, damage, crit, counter, expected };
 }
 
 export function allowedTargets(battle, action) {
@@ -466,21 +471,23 @@ export function takeDamage(target, damage) {
     target.health.peakDebt = Math.max(target.health.peakDebt || 0, debt);
 }
 function strike(battle, actor, target, rng) {
-  const { chance, damage } = forecast(battle, actor, target);
+  const { chance, damage, crit } = forecast(battle, actor, target);
   const hit = roll(rng, 1, 100) <= chance;
+  const isCrit = hit && crit > 0 && roll(rng, 1, 100) <= crit;
+  const dealt = isCrit ? damage * 2 : damage;
   const type = actor.weapon.equipmentClass;
   skillUp(actor[ATTACK[type]], hit);
   skillUp(target[DEFENSE[type]], !hit);
   skillUp(target.health, !hit);
   addEvent(
     battle,
-    hit ? "hit" : "miss",
+    !hit ? "miss" : isCrit ? "crit" : "hit",
     actor,
     target,
-    hit ? damage : undefined,
+    hit ? dealt : undefined,
   );
   if (!hit) return;
-  takeDamage(target, damage);
+  takeDamage(target, dealt);
   if (target.currentHp > 0) return;
   addEvent(battle, "down", target);
   if (actor.groupId === PLAYER) actor.currentExp += battle.monsterLevel;
@@ -656,6 +663,10 @@ export function formatBattleEvent(battle, event, lang = "ru") {
       `${actor} наносит ${n} урона. Цель — ${target}.`,
       `${actor} hits ${target} for ${n} damage.`,
     ],
+    crit: [
+      `${actor} наносит критический удар на ${n} урона! Цель — ${target}.`,
+      `${actor} lands a critical hit on ${target} for ${n} damage!`,
+    ],
     miss: [
       `${actor} промахивается. Цель — ${target}.`,
       `${actor} misses ${target}.`,
@@ -728,7 +739,7 @@ export function dummyReport(
     target.maxHp = maxHealth(target, [target]);
     target.currentHp = target.maxHp;
     const result = forecast({ units }, hero, target);
-    const expected = (result.chance * result.damage) / 100;
+    const expected = result.expected;
     return {
       ...result,
       position: targetPosition,
@@ -736,9 +747,7 @@ export function dummyReport(
       armor: targetArmor,
       maxHp: target.maxHp,
       dps: Math.round(expected / Math.max(0.01, secondsPerAttack)),
-      turns: Math.ceil(
-        Math.ceil(target.maxHp / result.damage) / (result.chance / 100),
-      ),
+      turns: Math.ceil(target.maxHp / Math.max(1, expected)),
     };
   }
   return {

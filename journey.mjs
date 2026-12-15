@@ -26,8 +26,8 @@ export const benefit = (k) =>
       "Herbs speed up healing at rest",
     ),
     ore: t(
-      "Кузница из руды выпускает оружие и броню каждое утро при накоплении очков",
-      "Ore opens a smithy. It crafts gear at dawn once enough points accumulate",
+      "Кузница из руды входит в Топ-3 королевства, ускоряя ковку до 1 предмета в день и повышая редкость",
+      "Ore builds a smithy; your top 3 smithies drive forging speed (up to 1/day) and rarity",
     ),
     gems: t("Самоцветы усиливают оборону", "Gems strengthen defences"),
   })[k];
@@ -986,8 +986,16 @@ export function report(g, full = false) {
   const rows = {battle:[],heal:[],build:[],stock:[],time:[]};
   for(const event of r.battles || []) rows.battle.push(esc(event[lang]));
   function add(kind,text) { rows[kind].push(text); changes.push(text); }
-  for(const batch of r.items||[]) add("build",esc(batch.town[lang])+t(" · Кузня · ур. "," · Smithy · Lv. ")+batch.level+" × "+batch.made+
-    (batch.recycled?t(" · Утилизировано "," · Recycled ")+batch.recycled+t(" · Золото +"," · Gold +")+batch.gold:""));
+  for(const batch of r.items||[]) {
+    if (batch.town) {
+      add("build",esc(batch.town[lang])+t(" · Кузня · ур. "," · Smithy · Lv. ")+batch.level+" × "+batch.made+
+        (batch.recycled?t(" · Утилизировано "," · Recycled ")+batch.recycled+t(" · Золото +"," · Gold +")+batch.gold:""));
+    } else if (batch.slot) {
+      const itemLabel = batch.slot === "weapon" ? H.weaponName(batch.equipmentClass, lang) : H.armourName(batch.equipmentClass, lang);
+      add("build", t("Кузницы королевства · ","Kingdom smithies · ") + itemLabel + " (T" + batch.tier + ")" +
+        (batch.recycled ? t(" · Утилизировано · Золото +"," · Recycled · Gold +") + batch.gold : ""));
+    }
+  }
   for (const c of r.towns) {
     const output = r.output.find((o) => o.id === c.id);
     const title = esc(c.name[lang]);

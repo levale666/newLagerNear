@@ -471,13 +471,12 @@ export function leadershipBonus(allies = []) {
 }
 
 export function maxHealth(hero, partyHeroes = []) {
-  const base = hero.health.mainStat * 100 + Gear.stats(hero.armour,"armour",hero).base +
-    Gear.value(hero.armour,"hp",hero);
+  const base = hero.health.mainStat * 100 + Gear.stats(hero.armour, "armour", hero).base;
   const activeAllies = partyHeroes.filter(
     (ally) => ally.partyId === hero.partyId && ally.groupId === hero.groupId,
   );
   const bonus =
-    talentBonus(hero, 4, activeAllies) + leadershipBonus(activeAllies) + Gear.value(hero.armour,"health",hero);
+    talentBonus(hero, 4, activeAllies) + leadershipBonus(activeAllies) + Gear.value(hero.armour, "health");
   return base + Math.floor((base * bonus) / 100);
 }
 

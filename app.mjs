@@ -1601,7 +1601,7 @@ function action(value) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;
       }
-      if (["tab","item","slot","craft","back","donor","off","recycle","storeBulk","openStore","reforgeGroup"].includes(arg))
+      if (["tab","workMode","item","slot","craft","back","donor","off","recycle","storeBulk","openStore","reforgeGroup"].includes(arg))
         dialog.querySelector(".dialog-body").scrollTop=0;
       return;
     }

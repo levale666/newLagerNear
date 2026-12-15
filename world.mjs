@@ -13,8 +13,8 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.08gc";
-export const SCHEMA = 5;
+export const VERSION = "0.08h";
+export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
@@ -687,6 +687,7 @@ function magic(g, p, action) {
   if (action === "exit") {
     g.worlds[g.jumps] = { day: g.day, size:g.size, victoryDay: g.victoryDay ?? null, saved: !!g.finished, biome: g.biome ?? null, biomeRegion: g.biomeRegion ?? null };
     g.forge.pile = [];
+    g.forge.work = 0;
     delete g.dawn;
     g.militia = [];
     g.sites = [];
@@ -928,17 +929,6 @@ function updateCity(g, s, report) {
       );
     }
   }
-  if (lv.ore>0) {
-    const batch = Gear.produce(g,s,()=>random(g));
-    if (batch.made) {
-      report.items.push({town:s.name,firstId:g.forge.next-batch.made,...batch});
-      const summary = " × "+batch.made;
-      note(g,s.name.ru+" · Кузня · ур. "+batch.level+summary+
-        (batch.recycled ? " · Утилизировано "+batch.recycled+" · Золото +"+batch.gold : ""),
-        s.name.en+" · Smithy · Lv. "+batch.level+summary+
-        (batch.recycled ? " · Recycled "+batch.recycled+" · Gold +"+batch.gold : ""),"build");
-    }
-  }
   const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
   recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
   stock.food -= consumption;
@@ -1163,22 +1153,41 @@ function veilTurn(g) {
   for (let i = 0; i < g.veil.length; i++) g.veil[i]++;
   spawnEnemy(g);
 }
-// Wait for all towns: a later batch can displace an earlier item from the pile.
-function announceItems(g,report) {
-  const threshold=g.forge.notifyTier ?? 3;
-  if (!threshold || !report.items.length) return;
-  for (const i of g.forge.pile) {
-    if (i.tier<threshold) continue;
-    const batch=report.items.find(b=>i.id>=b.firstId && i.id<b.firstId+b.made);
-    if (!batch) continue;
-    const name=i.slot==="weapon"?weaponName:armourName;
-    const ru=["синий","фиолетовый","легендарный"][i.tier-3];
-    const en=["Rare","Epic","Legendary"][i.tier-3];
-    report.rare.push(note(g,
-      "★ "+batch.town.ru+" · Выкован "+ru+" предмет · "+name(i.equipmentClass,"ru")+" · ур. "+i.level+" (тир "+i.tier+")",
-      "★ "+batch.town.en+" · Forged "+en+" "+name(i.equipmentClass,"en")+" · Lv. "+i.level+" (Tier "+i.tier+")",
-      "rare"+i.tier));
+// Kingdom-wide forge runs once per dawn using Top-3 unbesieged smithies.
+function forgeMorning(g, report) {
+  const res = Gear.produceKingdom(g, () => random(g));
+  if (!res.made || !res.item) return;
+  const i = res.item;
+  const itemTitle = i.slot === "weapon" ? weaponName : armourName;
+  const ruTier = ["", "белый", "зелёный", "синий", "фиолетовый", "легендарный"][i.tier];
+  const enTier = ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"][i.tier];
+  report.items.push({
+    id: i.id,
+    slot: i.slot,
+    equipmentClass: i.equipmentClass,
+    tier: i.tier,
+    recycled: res.recycled,
+    gold: res.gold,
+    power: res.power,
+  });
+  if (res.recycled) {
+    note(
+      g,
+      "Кузницы королевства · " + itemTitle(i.equipmentClass, "ru") + " (" + ruTier + ", Т" + i.tier + ") · утилизировано · Золото +" + res.gold,
+      "Kingdom smithies · " + itemTitle(i.equipmentClass, "en") + " (" + enTier + ", T" + i.tier + ") · recycled · Gold +" + res.gold,
+      "build",
+    );
+    return;
   }
+  const threshold = g.forge.notifyTier ?? 3;
+  const alert = threshold > 0 && i.tier >= threshold && g.forge.pile.includes(i);
+  const entry = note(
+    g,
+    (alert ? "★ " : "") + "Кузницы королевства · Выкован " + ruTier + " предмет · " + itemTitle(i.equipmentClass, "ru") + " (Тир " + i.tier + ")",
+    (alert ? "★ " : "") + "Kingdom smithies · Forged " + enTier + " " + itemTitle(i.equipmentClass, "en") + " (Tier " + i.tier + ")",
+    alert ? "rare" + i.tier : "build",
+  );
+  if (alert) report.rare.push(entry);
 }
 function endDay(g) {
   // Record actual outcomes, including the random harvest before consumption.
@@ -1216,7 +1225,7 @@ function endDay(g) {
     p.move = Math.min(p.move, 32);
   }
   for (const c of cities(g)) updateCity(g, c, report);
-  announceItems(g,report);
+  forgeMorning(g, report);
   recallMilitia(g);
   invaders(g);
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));

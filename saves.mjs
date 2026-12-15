@@ -28,7 +28,7 @@ export function validSave(g) {
   return (
     !!g &&
     (g.size === undefined || (Number.isInteger(g.size) && g.size >= 50 && g.size <= 150)) &&
-    [1, 2, 3, 4, SCHEMA].includes(schema(g)) &&
+    [1, 2, 3, 4, 5, SCHEMA].includes(schema(g)) &&
     typeof g.version === "string" && /^0\.\d+[a-z]{0,2}$/.test(g.version) &&
     Number.isInteger(g.day) &&
     Array.isArray(g.parties) &&
@@ -109,17 +109,17 @@ export function decode(text, external = false) {
       g.reserveReview = g.heroes.filter(h => h.groupId === 0 && (h.level || h.currentExp))
         .map(({id,level,currentExp}) => ({id,level,currentExp}));
     }
-    if (schema(g)<5) {
+    if (schema(g) < 5) {
       Gear.migrate(g);
-      for (const p of g.parties) syncHealth(crew(g,p.id));
+      for (const p of g.parties) syncHealth(crew(g, p.id));
+    } else if (schema(g) < 6) {
+      Gear.migrateV6(g);
+      if (!g.battle) for (const p of g.parties) syncHealth(crew(g, p.id));
     }
     if (!Gear.validInventory(g)) return null;
     g.forge.notifyTier ??= 3;
-    if (!g.forge.autoRules) {
-      g.forge.autoRules = Gear.autoRulesOf(g.forge);
-      g.forge.autoLevel = 0;
-      g.forge.autoTier = 0;
-    }
+    g.forge.work ??= 0;
+    g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
     g.size ??= SIZE;
     g.schemaVersion = SCHEMA;

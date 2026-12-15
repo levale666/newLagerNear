@@ -258,7 +258,7 @@ export async function playCombat(
   };
   // The live DOM still represents the turn before takeAction. Only change HP at impact.
   if (
-    (event.code === "hit" || event.code === "miss") &&
+    (event.code === "hit" || event.code === "crit" || event.code === "miss") &&
     actor &&
     target &&
     start &&

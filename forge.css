@@ -217,3 +217,20 @@
 .ig-reforge-group span {display:inline-flex;align-items:center;gap:4px;font-size:.88em;color:var(--rarity)}
 .ig-forged {border-color:#ffd17a88}
 .ig-forged-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;color:var(--amber)}
+.ig-power-label {color:#e7eff8;font-size:.98em;margin-right:auto}
+.ig-power-label span {color:var(--amber);font-size:1.08em}
+.ig-siege-note {color:#ff9890;font-weight:500}
+.ig-odds {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:.9em}
+.ig-odd {padding:2px 7px;border-radius:5px;background:#0b192b;border:1px solid color-mix(in srgb,var(--rarity) 55%,#16263a);color:var(--rarity);font-weight:600}
+.ig-odd.tier-1 {--rarity:#e6edf9}
+.ig-odd.tier-2 {--rarity:#75e5aa}
+.ig-odd.tier-3 {--rarity:#7cbcff}
+.ig-odd.tier-4 {--rarity:#d8a4ff}
+.ig-odd.tier-5 {--rarity:#ffb94e}
+.ig-progress-wrap {background:#0815248c;border:var(--br);border-radius:8px;margin:10px 0;padding:12px}
+.ig-progress-wrap .ig-progress {background:none;border:0;margin:8px 0 0;padding:0}
+.ig-top-town {border-color:#d8ad6399;background:linear-gradient(135deg,#1d3149,#0b192b)}
+.ig-hero-val {color:#c7d9ec;font-size:.88em}
+.ig-hero-val b {color:#ffe6b6}
+.ig-up {position:absolute;top:-2px;right:-2px;font-style:normal;font-size:.72em;line-height:15px;min-width:15px;text-align:center;border-radius:50%;background:#184a34;color:#8feabd;border:1px solid #8feabd}
+.ig-up-inline {font-style:normal;color:#8feabd;font-size:.82em;vertical-align:middle}
