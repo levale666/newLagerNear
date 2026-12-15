@@ -8,12 +8,13 @@ import {
   syncHealth,
   healWounds,
   missingHp,
+  rebirthMinDonorLevel,
   reincarnate,
 } from "./hero.mjs";
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.09a";
+export const VERSION = "0.09ab";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -373,8 +374,8 @@ const FAIL = {
   active: pair("Завершите текущую битву.", "Finish the current battle."),
   scrySite: pair("Для прогноза нужна свободная клетка под поселение.", "Choose an empty site for a settlement forecast."),
   donor: pair(
-    "Выберите другого героя в этом поселении.",
-    "Choose another hero in this settlement.",
+    "Выберите подходящего донора в этом поселении (от половины уровня героя).",
+    "Choose a qualifying donor in this settlement (at least half the hero’s level).",
   ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
@@ -1322,8 +1323,9 @@ export function transfer(g, ids, targetId) {
 }
 export function rebirthCandidates(g, hero) {
   if (!hero || hero.partyId !== g.selected || siteAt(g)?.type !== "city" || enemyAt(g)) return [];
+  const minLevel = rebirthMinDonorLevel(hero);
   const local = new Set(g.parties.filter(p => !distance(p,party(g))).map(p => p.id));
-  return g.heroes.filter(h => h.id !== hero.id && local.has(h.partyId));
+  return g.heroes.filter(h => h.id !== hero.id && local.has(h.partyId) && h.level >= minLevel);
 }
 export function rebirth(g, heroId, donorId) {
   if (g.battle) return refusal("active");

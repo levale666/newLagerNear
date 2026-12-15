@@ -75,6 +75,10 @@ const text = {
     "Both parents must be from the same generation.",
   ],
   noGain: ["Перерождение не даст прироста характеристик.", "Rebirth would not improve any attributes."],
+  donorLevel: [
+    "Донор должен быть не ниже половины уровня героя.",
+    "The donor must be at least half the hero’s level.",
+  ],
   talentRank: [
     "Изменить можно талант ранга 2 или выше.",
     "A talent must be rank 2 or higher to reroll.",
@@ -649,6 +653,10 @@ export function relatives(hero, heroes) {
   return { parents, children, siblings };
 }
 
+export function rebirthMinDonorLevel(h) {
+  return Math.max(5, Math.floor((h?.level || 0) / 2));
+}
+
 export function rebirthGain(h) {
   return Math.min(Math.floor(h.level / 10),
     ATTRIBUTES.reduce((n, k) => n + Math.max(0, 18 - h[k]), 0));
@@ -661,6 +669,8 @@ export function reincarnate(survivor, donor, heroes, rng = Math.random) {
   if (index < 0 || !heroes.some((hero) => hero.id === survivor.id))
     return { ok: false, reason: "losingParty" };
   if (!rebirthGain(survivor)) return { ok: false, reason: "noGain" };
+  if (donor.level < rebirthMinDonorLevel(survivor))
+    return { ok: false, reason: "donorLevel" };
   const initial = ATTRIBUTES.map((key) => survivor[key]);
   distribute(
     rebirthGain(survivor),

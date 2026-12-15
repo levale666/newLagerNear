@@ -1390,8 +1390,8 @@ export function roadmap(g) {
       ? side(
           t("Перерождение", "Rebirth"),
           t(
-            "В карточке героя откройте прогноз перерождения. С 10-го уровня можно усилить характеристики за счёт другого героя любого уровня в этом поселении.",
-            "Open Rebirth preview in the hero card. From level 10 you can give up another hero of any level in the same town to improve attributes.",
+            "В карточке героя откройте прогноз перерождения. С 10-го уровня можно усилить характеристики за счёт другого героя в этом поселении (не ниже половины уровня).",
+            "Open Rebirth preview in the hero card. From level 10 you can give up another hero in the same town (at least half your level) to improve attributes.",
           ),
           "study:" + donor.id + ":rebirth",
           j.rebirth,

@@ -378,22 +378,27 @@ export function rebirthDialog(g, ui) {
   const h = chosenHero(g, ui),
     others = W.rebirthCandidates(g, h),
     donor = others.find(v => v.id === ui.donor) || others[0],
-    points = H.rebirthGain(h);
+    points = H.rebirthGain(h),
+    minLevel = H.rebirthMinDonorLevel(h),
+    inTown = W.siteAt(g)?.type === "city" && !W.enemyAt(g);
   const cost = donor && W.crew(g, donor.partyId).length === 1
     ? t("Груз, кровь, долг времени и усталость отряда донора перейдут к вам.", "You inherit the donor company’s cargo, blood, time debt and fatigue.") : "";
   return '<div class="rebirth-card">' + portrait(h) + "<div><b>" + nm(h) + "</b>" +
     labelLine(t("Уровень", "Level"), h.level + " → 0") +
     labelLine(t("Опыт", "Experience"), h.currentExp + " → 0") +
-    labelLine(t("Очки характеристик", "Attribute points"), "+" + points) + "</div></div><p>" +
-    t("За каждые 10 уровней одна случайная характеристика растёт на 1, максимум до 18. Навыки и таланты сохраняются.",
-      "Every ten levels grant one random attribute point, up to 18 per attribute. Skills and talents stay.") + "</p>" +
+    labelLine(t("Очки характеристик", "Attribute points"), "+" + points) +
+    labelLine(t("Нужен донор", "Donor required"), t("от ур. " + minLevel + " (½ уровня)", "Lv. " + minLevel + "+ (half level)")) + "</div></div><p>" +
+    t("За каждые 10 уровней +1 случайная характеристика (до 18). Навыки и таланты сохраняются, а при повторной прокачке растут ранги талантов.",
+      "Every 10 levels grant +1 random attribute (up to 18). Skills and talents stay, and talent ranks grow when levelling again.") + "</p>" +
     (donor && (donor.weapon.id || donor.armour.id) ? '<p>'+t("Вещи донора перейдут в хранилище.","The donor’s items will go to storage.")+'</p>' : "") +
     talentPreview(h) +
     (!points ? '<p class="reason">' + (H.ATTRIBUTES.some(k=>h[k]<18) ?
       t("Нет прироста. Первый бонус на 10-м уровне.", "No gain. First bonus at level 10.") :
       t("Все характеристики уже на максимуме.", "All attributes are at their limit.")) + "</p>" :
-    !donor ? '<p class="reason">' + t("Приведите обоих героев в одно свободное поселение. Уровень донора не важен.", "Bring both heroes to the same uncontested town. The donor can be any level.") + "</p>" :
-    selectField(t("Герой-донор любого уровня","Donor of any level"), "donor", others.map(d=>[d.id,H.heroName(d,lang) + t(" · ур. "," · Lv. ")+d.level+
+    !donor ? '<p class="reason">' + (!inTown
+      ? t("Перерождение доступно в свободном поселении.", "Rebirth requires an uncontested town.")
+      : t("В этом поселении нет донора от ур. " + minLevel + " (½ уровня героя).", "No donor of Lv. " + minLevel + "+ (half the hero’s level) in this town.")) + "</p>" :
+    selectField(t("Герой-донор (от ур. " + minLevel + ")", "Donor (Lv. " + minLevel + "+)"), "donor", others.map(d=>[d.id,H.heroName(d,lang) + t(" · ур. "," · Lv. ")+d.level+
       (d.partyId===h.partyId ? t(" · ваш отряд"," · your company") : t(" · другой отряд — "," · other company — ")+
       W.partyName(g.parties.find(p=>p.id===d.partyId),lang))]), donor.id) +
     '<p class="reason">' + nm(donor) + t(" покинет экспедицию навсегда. ", " will leave the expedition permanently. ") + cost + "</p>" +
