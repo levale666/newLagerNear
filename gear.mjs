@@ -42,7 +42,7 @@ export const anchors = [
   { power: 3000, chances: [0, 0, 0, 35, 65], floor: 0.85 },
 ];
 
-const ATTACK_KEYS = ["", "MeleeAttack", "RangeAttack", "MagicAttack"];
+const ATTACK_KEYS = ["", "MeleeAtack", "RangeAtack", "MagicAtack"];
 const ATTR_KEYS = ["", "str", "dex", "mag"];
 const LEGACY_FACTORS = { damage: 10, hunter: 20, hp: 100, absorb: 10 };
 
