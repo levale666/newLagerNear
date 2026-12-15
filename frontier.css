@@ -1692,7 +1692,7 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  width: min(1220px, 100%);
+  width: min(1340px, 100%);
   max-height: 100%;
   min-width: 0;
   overflow: hidden;
@@ -1715,7 +1715,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 18px 18px;
+  padding: 14px 16px 18px;
   scrollbar-width: thin;
   scrollbar-color: #637c98 transparent;
 }
