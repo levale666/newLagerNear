@@ -36,6 +36,7 @@ import {
   chosenHero,
   splitDialog,
   rebirthDialog,
+  rebirthWorkshopDialog,
   dummyDialog,
   prepareDialog,
   battleView,
@@ -66,6 +67,14 @@ setLang(S.readLanguage());
 let g = S.readSlot() || S.readSlot("previous");
 const speedKey = "wayfarers.expedition.speed";
 const heroSectionsKey = "wayfarers.expedition.heroSections";
+const workshopReadyKey = "wayfarers.expedition.workshopReadyOnly";
+function savedWorkshopReady() {
+  try {
+    return localStorage.getItem(workshopReadyKey) === "true";
+  } catch {
+    return false;
+  }
+}
 const defaultHeroSections = () => ({
   gear: true,
   skills: false,
@@ -99,6 +108,7 @@ let ui = {
   view: "home",
   heroesOpen: false,
   heroSections: savedHeroSections(),
+  workshopReadyOnly: savedWorkshopReady(),
   modal: null,
   guide: "basics",
   auto: false,
@@ -1035,6 +1045,11 @@ function drawDialog() {
       title = t("Перерождение", "Rebirth");
       body = rebirthDialog(g, ui);
       break;
+    case "rebirthWorkshop":
+      wide = true;
+      title = t("Мастерская перерождения", "Rebirth workshop");
+      body = rebirthWorkshopDialog(g, ui);
+      break;
     case "family":
       wide = true;
       title = t("Семья и наследники", "Family and heirs");
@@ -1610,6 +1625,30 @@ function action(value) {
       ui.donor = 0;
       modal("rebirth");
       return;
+    case "rebirthWorkshop":
+      modal("rebirthWorkshop");
+      return;
+    case "workshopPick": {
+      const h = g.heroes.find((q) => q.id === Number(arg));
+      const p = h && g.parties.find((q) => q.id === h.partyId);
+      if (!h || !p || g.battle) return;
+      close();
+      g.selected = p.id;
+      ui.heroId = h.id;
+      ui.cityId = null;
+      ui.view = "map";
+      ui.heroesOpen = true;
+      if (h.groupId === 0) ui.reserveOpen = true;
+      setCell(p, true);
+      persist();
+      if (screen.querySelector("#world-map")) updateMap(null, true);
+      else render();
+      showHero(screen);
+      screen
+        .querySelector('.heroes-window .roster-row[aria-pressed="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     case "confirmRebirth": {
       const h = chosenHero(g, ui),
         candidates = W.rebirthCandidates(g, h),
@@ -1813,6 +1852,14 @@ document.addEventListener("change", (e) => {
     try {
       localStorage.setItem(pauseKey, String(pauseHidden));
     } catch {}
+    return;
+  }
+  if (k === "workshopReadyOnly") {
+    ui.workshopReadyOnly = c.checked;
+    try {
+      localStorage.setItem(workshopReadyKey, String(ui.workshopReadyOnly));
+    } catch {}
+    drawDialog();
     return;
   }
   if (c.dataset.transferHero) {

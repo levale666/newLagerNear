@@ -359,10 +359,19 @@ export function rebirthDialog(g, ui) {
     donor = others.find(v => v.id === ui.donor) || others[0],
     points = H.rebirthGain(h),
     minLevel = H.rebirthMinDonorLevel(h),
-    inTown = W.siteAt(g)?.type === "city" && !W.enemyAt(g);
+    inTown = W.siteAt(g)?.type === "city" && !W.enemyAt(g),
+    roster = g.heroes.filter(q => q.groupId !== 666),
+    readyCount = roster.filter(q => q.level >= 10).length;
   const cost = donor && W.crew(g, donor.partyId).length === 1
     ? t("Груз, кровь, долг времени и усталость отряда донора перейдут к вам.", "You inherit the donor company’s cargo, blood, time debt and fatigue.") : "";
-  return '<div class="rebirth-card">' + portrait(h) + "<div><b>" + nm(h) + "</b>" +
+  return '<div class="rebirth-workshop-bar"><div><b>' +
+    t("Рейтинг экспедиции по статам", "Expedition stat rating") +
+    "</b><small>" +
+    t("Готовы к перерождению (ур. 10+): ", "Ready for rebirth (Lv. 10+): ") +
+    readyCount + " / " + roster.length +
+    "</small></div>" +
+    btn("rebirthWorkshop", t("Мастерская перерождения", "Rebirth workshop"), "star", "soft") +
+    '</div><div class="rebirth-card">' + portrait(h) + "<div><b>" + nm(h) + "</b>" +
     labelLine(t("Уровень", "Level"), h.level + " → 0") +
     labelLine(t("Опыт", "Experience"), h.currentExp + " → 0") +
     labelLine(t("Очки характеристик", "Attribute points"), "+" + points) +
@@ -382,6 +391,123 @@ export function rebirthDialog(g, ui) {
       W.partyName(g.parties.find(p=>p.id===d.partyId),lang))]), donor.id) +
     '<p class="reason">' + nm(donor) + t(" покинет экспедицию навсегда. ", " will leave the expedition permanently. ") + cost + "</p>" +
     btn("confirmRebirth",t("Подтвердить перерождение","Confirm rebirth"),"spark","danger"));
+}
+export function rebirthWorkshopDialog(g, ui) {
+  const readyOnly = !!ui.workshopReadyOnly;
+  const current = chosenHero(g, ui);
+  const parties = new Map(g.parties.map((p) => [p.id, p]));
+  const statLabels = [
+    ["str", t("Сил", "STR")],
+    ["dex", t("Лов", "DEX")],
+    ["mag", t("Маг", "MAG")],
+    ["chr", t("Оба", "CHR")],
+  ];
+  const entries = g.heroes
+    .filter((h) => h.groupId !== 666 && parties.has(h.partyId))
+    .map((h) => {
+      const sum = H.ATTRIBUTES.reduce((s, k) => s + h[k], 0);
+      const tier = h.level >= 30 ? 3 : h.level >= 20 ? 2 : h.level >= 10 ? 1 : 0;
+      return {
+        h,
+        sum,
+        tier,
+        gain: H.rebirthGain(h),
+        party: parties.get(h.partyId),
+      };
+    })
+    .sort((a, b) => b.sum - a.sum || b.h.level - a.h.level || a.h.id - b.h.id);
+  const visible = readyOnly ? entries.filter((e) => e.h.level >= 10) : entries;
+  const rows = visible
+    .map((e, i) => {
+      const { h, sum, tier, gain, party } = e;
+      const lvlBadge =
+        t("ур. ", "Lv. ") +
+        h.level +
+        (h.level >= 10
+          ? gain > 0
+            ? " · +" + gain
+            : " · " + t("макс.", "max")
+          : "");
+      const statsHtml = statLabels
+        .map(
+          ([k, lbl]) =>
+            '<span class="rw-stat' +
+            (h[k] >= 18 ? " rw-max" : "") +
+            '"><i>' +
+            lbl +
+            "</i><b>" +
+            h[k] +
+            "</b></span>",
+        )
+        .join("");
+      const meta =
+        esc(W.partyName(party, lang)) +
+        " · " +
+        role(h) +
+        " · " +
+        t("Пок. ", "Gen. ") +
+        h.generation +
+        (h.groupId === 0 ? " · " + t("Резерв", "Reserve") : "");
+      return (
+        '<button type="button" class="rw-row rw-tier-' +
+        tier +
+        (current && current.id === h.id ? " is-current" : "") +
+        '" data-act="workshopPick:' +
+        h.id +
+        '"><span class="rw-rank">#' +
+        (i + 1) +
+        "</span>" +
+        portrait(h) +
+        '<span class="rw-who"><strong class="rw-name">' +
+        (tier === 3 ? '<span class="rw-crest" aria-hidden="true">✦</span>' : "") +
+        nm(h) +
+        '</strong><small class="rw-meta">' +
+        meta +
+        '</small></span><span class="rw-stats">' +
+        statsHtml +
+        '</span><span class="rw-score"><b class="rw-sum" title="' +
+        t("Сумма характеристик (макс. 72)", "Attribute total (max 72)") +
+        '">' +
+        sum +
+        "<small>/72</small></b><span class=\"rw-lvl\">" +
+        lvlBadge +
+        "</span></span></button>"
+      );
+    })
+    .join("");
+  return (
+    '<div class="rw-toolbar">' +
+    '<label class="rw-filter"><input type="checkbox" data-change="workshopReadyOnly"' +
+    (readyOnly ? " checked" : "") +
+    "><span>" +
+    t("Только 10+ уровень (готовые)", "Level 10+ only (ready)") +
+    "</span></label>" +
+    '<div class="rw-tools-right">' +
+    '<span class="rw-count">' +
+    t("Показано: ", "Shown: ") +
+    visible.length +
+    " / " +
+    entries.length +
+    "</span>" +
+    btn("rebirth", t("К перерождению", "Back to rebirth"), "undo", "tiny-btn") +
+    "</div></div>" +
+    '<div class="rw-legend" aria-hidden="true">' +
+    '<span class="rw-chip rw-tier-0">' + t("0–9 · рано", "0–9 · early") + "</span>" +
+    '<span class="rw-chip rw-tier-1">' + t("10+ · готов", "10+ · ready") + "</span>" +
+    '<span class="rw-chip rw-tier-2">' + t("20+ · золото", "20+ · gold") + "</span>" +
+    '<span class="rw-chip rw-tier-3">' + t("✦ 30+ · астрал", "✦ 30+ · astral") + "</span>" +
+    '<small class="rw-hint">' +
+    t("Нажмите на героя, чтобы открыть его отряд и профиль.", "Click a hero to open their company and profile.") +
+    "</small></div>" +
+    (rows
+      ? '<div class="rw-list">' + rows + "</div>"
+      : '<p class="rw-empty">' +
+        t(
+          "Пока нет героев 10-го уровня и выше.",
+          "No heroes of level 10 or higher yet.",
+        ) +
+        "</p>")
+  );
 }
 export function dummyDialog(g, ui) {
   const h = chosenHero(g, ui),
