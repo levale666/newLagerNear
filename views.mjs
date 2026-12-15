@@ -304,7 +304,8 @@ function field(g, ui) {
     bag = W.sum(p.res),
     enemy = W.enemyAt(g);
   const fresh = J.replacement(g),
-    n = crew.filter((h) => h.groupId === 1 && !J.severe(h)).length;
+    n = crew.filter((h) => h.groupId === 1 && !J.severe(h)).length,
+    hasHealthy = crew.some((h) => !J.severe(h));
   const alert = fresh
     ? btn(
         "replace",
@@ -315,16 +316,37 @@ function field(g, ui) {
         "soft full",
       )
     : "";
-  if (enemy)
+  if (enemy) {
+    if (enemy.hold && !hasHealthy)
+      return (
+        '<div class="encounter captured" role="status"><b>' +
+        icon("lock", 17) +
+        t("Отряд в плену", "Company captured") +
+        "</b><p>" +
+        t("Удерживает враг силы ", "Held by enemy strength ") +
+        enemy.level +
+        ".</p>" +
+        btn(
+          "guide:capture",
+          t("Как освободить отряд", "How to free a company"),
+          "book",
+          "soft full",
+        ) +
+        "</div>"
+      );
     return (
-      '<div class="encounter"><b>' +
-      icon("swords") +
-      t("Столкновение", "Encounter") +
+      '<div class="encounter' +
+      (enemy.hold ? " captured" : "") +
+      '"><b>' +
+      icon(enemy.hold ? "lock" : "swords") +
+      (enemy.hold
+        ? t("Отряд в плену", "Company captured")
+        : t("Столкновение", "Encounter")) +
       "</b><p>" +
       t("В строю ", "Ready to fight ") +
       n +
       "/5</p>" +
-      (enemy.hold ? T.rescue(g) : T.warning(g, enemy)) +
+      (enemy.hold ? "" : T.warning(g, enemy)) +
       alert +
       btn(
         "prepare",
@@ -332,9 +354,17 @@ function field(g, ui) {
         "swords",
         "primary",
       ) +
-      btn("surrender", t("Сдаться", "Surrender"), "", "text-btn") +
+      (enemy.hold
+        ? btn(
+            "guide:capture",
+            t("Как освободить отряд", "How to free a company"),
+            "book",
+            "text-btn",
+          )
+        : btn("surrender", t("Сдаться", "Surrender"), "", "text-btn")) +
       "</div>"
     );
+  }
   const here = !ui.cell || !W.distance(ui.cell, p);
   const magic =
     g.stage === 1 && p.blood && c
@@ -524,11 +554,6 @@ export function mapView(g, ui) {
     ) +
     "</div></section>" +
     '<aside class="map-side">' +
-    (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
-    (W.captured(g)
-      ? '<section class="encounter" role="status">' + T.rescue(g) + "</section>"
-      : "") +
-    (en && !W.captured(g) ? field(g, ui) : "") +
     '<section class="tile-card">' +
     (seen
       ? '<img src="assets/' +
@@ -566,6 +591,27 @@ export function mapView(g, ui) {
         "</small>"
       : "") +
     "</div></section>" +
+    '<button class="party-preview" data-act="nav:heroes"><span class="portrait-stack">' +
+    team
+      .filter((h) => h.groupId === 1)
+      .sort((a, b) => a.partyPosition - b.partyPosition)
+      .slice(0, 5)
+      .map((h) => portrait(h))
+      .join("") +
+    "</span><span>" +
+    t("Строй ", "Line ") +
+    team.filter((h) => h.groupId === 1).length +
+    " / 5<br>" +
+    t("Резерв ", "Reserve ") +
+    team.filter((h) => h.groupId !== 1).length +
+    "</span>" +
+    icon("chevron", 16) +
+    "</button>" +
+    partySelector(g) +
+    (W.captured(g)
+      ? '<section class="encounter captured" role="status">' + T.rescue(g) + "</section>"
+      : "") +
+    (en && !W.captured(g) ? field(g, ui) : "") +
     (seen && s?.type === "city" ? cityOverview(g,s) : "") +
     (!local && seen && e ? T.warning(g, e) : "") +
     (other && !local
@@ -624,23 +670,7 @@ export function mapView(g, ui) {
       ? btn("split", t("Отряды", "Companies"), "split", "soft")
       : "") +
     "</div>" +
-    '<button class="party-preview" data-act="nav:heroes"><span class="portrait-stack">' +
-    team
-      .filter((h) => h.groupId === 1)
-      .sort((a, b) => a.partyPosition - b.partyPosition)
-      .slice(0, 5)
-      .map((h) => portrait(h))
-      .join("") +
-    "</span><span>" +
-    t("Строй ", "Line ") +
-    team.filter((h) => h.groupId === 1).length +
-    " / 5<br>" +
-    t("Резерв ", "Reserve ") +
-    team.filter((h) => h.groupId !== 1).length +
-    "</span>" +
-    icon("chevron", 16) +
-    "</button>" +
-    partySelector(g) +
+    (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
     "</aside></main>"
   );
 }
@@ -1151,6 +1181,7 @@ export function guide(page = "basics") {
     ["squad", t("Отряд и бой", "Company & combat")],
     ["settle", t("Поселения", "Settlements")],
     ["goal", t("Порталы", "Rifts")],
+    ["capture", t("Плен", "Capture")],
   ];
   const txt = (a, b) => "<p>" + t(a, b) + "</p>";
   let body = "";
@@ -1221,6 +1252,20 @@ export function guide(page = "basics") {
       txt(
         "Побеждайте монстров и приносите кровь на алтарь одного поселения. Для первой печати нужно 100 единиц, затем на 100 больше за каждую закрытую. Найдите портал и закройте его на месте. Пятый закрытый портал останавливает вторжение.",
         "Defeat monsters and carry their blood to one settlement altar. The first seal needs 100 blood, then 100 more for each sealed rift. Find the rift and close it on its tile. Sealing the fifth ends the invasion.",
+      );
+  if (page === "capture")
+    body =
+      txt(
+        "Если все бойцы отряда потеряли боеспособность в бою, враг остаётся на клетке и удерживает отряд в плену. Вернуть его можно двумя способами:",
+        "If every fighter in a company falls in battle, the enemy stays on the tile and holds the company captive. You can free them in two ways:",
+      ) +
+      txt(
+        "1) Уничтожить вражеских монстров, которые победили отряд. Подведите другой свободный отряд на клетку с пленными и победите врага — после победы отряд сразу освободится. Если в самом пленном отряде остался здоровый резерв, замените раненых и снова вступите в бой.",
+        "1) Defeat the enemy monsters that beat the company. Move another free company onto the captured tile and win the battle — the captives are freed immediately. If the captured company still has healthy reserves, replace the wounded and fight again.",
+      ) +
+      txt(
+        "2) Перейти в другой мир — пленный отряд перенесётся вместе с вами и будет освобождён (поселения останутся в старом мире). Для перехода откройте раздел «Пелена» и идите по подсказкам к Вратам исхода любым свободным отрядом.",
+        "2) Cross into a new world — the captured company travels with you and is freed upon arrival (settlements stay behind). Open The Veil and follow the directions to the Waygate with any free company.",
       );
   return (
     '<div class="tabs">' +

@@ -1270,9 +1270,25 @@
   padding: 5px 0;
 }
 .map-side #company-choice {
-  margin-top: 16px;
-  border-top: 1px solid #485467;
-  padding-top: 6px;
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #485467;
+}
+.encounter.captured {
+  border-color: #c89d4e;
+  background: #2f2618;
+}
+.encounter.captured > b {
+  color: #ffd97d;
+}
+.encounter.captured p {
+  color: #f3e4be;
+}
+.encounter.captured .soft {
+  margin-top: 8px;
 }
 .company-entry {
   display: grid;
