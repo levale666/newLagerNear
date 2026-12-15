@@ -65,6 +65,28 @@ const screen = document.querySelector("#screen"),
 setLang(S.readLanguage());
 let g = S.readSlot() || S.readSlot("previous");
 const speedKey = "wayfarers.expedition.speed";
+const heroSectionsKey = "wayfarers.expedition.heroSections";
+const defaultHeroSections = () => ({
+  gear: true,
+  skills: false,
+  talent: false,
+  family: false,
+});
+function savedHeroSections() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(heroSectionsKey) || "null");
+    return raw && typeof raw === "object"
+      ? { ...defaultHeroSections(), ...raw }
+      : defaultHeroSections();
+  } catch {
+    return defaultHeroSections();
+  }
+}
+function saveHeroSections() {
+  try {
+    localStorage.setItem(heroSectionsKey, JSON.stringify(ui.heroSections));
+  } catch {}
+}
 function savedSpeed() {
   try {
     const n = Number(localStorage.getItem(speedKey));
@@ -75,6 +97,8 @@ function savedSpeed() {
 }
 let ui = {
   view: "home",
+  heroesOpen: false,
+  heroSections: savedHeroSections(),
   modal: null,
   guide: "basics",
   auto: false,
@@ -187,6 +211,35 @@ function stepTutorial(event) {
   const j = J.progress(g, event);
   if (j.track && J.completed(g)[j.track - 1]) j.track = 0;
 }
+function syncHeroes(resetScroll = false) {
+  const pane = screen.querySelector(".map-pane");
+  if (!pane || ui.view !== "map") {
+    render();
+    return;
+  }
+  const existing = pane.querySelector(".heroes-backdrop");
+  const scrollTop =
+    !resetScroll && existing
+      ? existing.querySelector(".heroes-body")?.scrollTop || 0
+      : 0;
+  if (ui.heroesOpen) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = heroesView(g, ui);
+    const next = tpl.content.firstElementChild;
+    if (existing) existing.replaceWith(next);
+    else pane.append(next);
+    const body = next.querySelector(".heroes-body");
+    if (body) body.scrollTop = scrollTop;
+  } else {
+    existing?.remove();
+  }
+  screen
+    .querySelector('[data-act="nav:map"]')
+    ?.classList.toggle("on", ui.view === "map" && !ui.heroesOpen);
+  screen
+    .querySelector('[data-act="nav:heroes"]')
+    ?.classList.toggle("on", !!ui.heroesOpen);
+}
 function navigation(view, top = true) {
   flash.classList.remove("shown");
   close();
@@ -200,11 +253,31 @@ function navigation(view, top = true) {
     return;
   }
   if (g?.battle && view !== "home") view = "battle";
-  ui.view = view;
-  if (view === "heroes")
+  if (view === "heroes") {
+    ui.heroesOpen = true;
     ui.reserveOpen = !!W.crew(g).find(
       (h) => h.id === ui.heroId && h.groupId !== 1,
     );
+    if (ui.view === "map" && screen.querySelector("#world-map")) {
+      syncHeroes(true);
+      return;
+    }
+    ui.view = "map";
+    if (g && !ui.cell) {
+      ui.cell = { x: W.party(g).x, y: W.party(g).y };
+      centerOn(W.party(g), true);
+    }
+    render();
+    if (top) window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  const wasHeroes = ui.heroesOpen;
+  ui.heroesOpen = false;
+  if (view === "map" && ui.view === "map" && screen.querySelector("#world-map")) {
+    if (wasHeroes) syncHeroes();
+    return;
+  }
+  ui.view = view;
   if (view === "map" && g && !ui.cell) {
     ui.cell = { x: W.party(g).x, y: W.party(g).y };
     centerOn(W.party(g), true);
@@ -213,7 +286,7 @@ function navigation(view, top = true) {
   if (top) window.scrollTo({ top: 0, behavior: "instant" });
 }
 // Keep the active canvas and its gesture/animation state alive between turns.
-function updateMap(key) {
+function updateMap(key, resetHeroesScroll = false) {
   screen
     .querySelectorAll(".guided")
     .forEach((el) => el.classList.remove("guided"));
@@ -234,6 +307,8 @@ function updateMap(key) {
       .querySelector(selector)
       .replaceWith(fragment.content.querySelector(selector));
   }
+  if (ui.heroesOpen || screen.querySelector(".heroes-backdrop"))
+    syncHeroes(resetHeroesScroll);
   placeWindows();
   refreshMap(key);
 }
@@ -250,17 +325,22 @@ function render() {
       render();
       return;
     }
-    if (g.battle) ui.view = "battle";
-    else if (ui.view === "battle") ui.view = "map";
-    const renderBody =
-      {
-        map: mapView,
-        heroes: heroesView,
-        town: townView,
-        magic: magicView,
-        battle: battleView,
-      }[ui.view] || mapView;
-    screen.innerHTML = shell(g, ui, renderBody(g, ui));
+    if (g.battle) {
+      ui.view = "battle";
+      ui.heroesOpen = false;
+    } else if (ui.view === "battle") ui.view = "map";
+    const bodyHtml =
+      ui.view === "map"
+        ? mapView(g, ui, ui.heroesOpen ? heroesView(g, ui) : "")
+        : (
+            {
+              heroes: heroesView,
+              town: townView,
+              magic: magicView,
+              battle: battleView,
+            }[ui.view] || mapView
+          )(g, ui);
+    screen.innerHTML = shell(g, ui, bodyHtml);
     if (ui.view === "map") {
       setInspect(ui.cell);
       mountMap(document.querySelector("#world-map"), g, {
@@ -300,7 +380,11 @@ function selectParty(id) {
   ui.cityId = null;
   setCell(p, true);
   persist();
-  render();
+  if (ui.view === "map" && screen.querySelector("#world-map")) {
+    updateMap(null, true);
+  } else {
+    render();
+  }
   if (screen.querySelector(".map-side"))
     screen.querySelector(".map-side").scrollTop = side;
   if (screen.querySelector("#company-choice"))
@@ -452,39 +536,11 @@ function applySlot(n) {
   h.groupId = n ? 1 : 0;
   B.assignFormation(g.heroes, g.selected);
   persist();
-  if (ui.view !== "heroes" || ui.modal) {
-    render();
+  if (ui.view === "map" && !ui.modal && screen.querySelector("#world-map")) {
+    updateMap();
     return;
   }
-  // Keep the screen, scroll containers and header mounted through a swap.
-  const top = window.scrollY,
-    list = screen.querySelector(".roster-list");
-  const keep = list.scrollTop;
-  const openDetails = [...screen.querySelectorAll(".hero-detail details")].map(el=>el.open);
-  const next = document.createElement("template");
-  next.innerHTML = heroesView(g, ui);
-  for (const selector of [
-    "#company-choice",
-    ".formation",
-    ".roster-list",
-    ".hero-detail",
-  ]) {
-    const live = screen.querySelector(selector),
-      replacement = next.content.querySelector(selector);
-    if (!live || !replacement) continue;
-    if (selector === ".formation") {
-      live.previousElementSibling.replaceWith(
-        replacement.previousElementSibling,
-      );
-      live.nextElementSibling?.remove();
-      if (replacement.nextElementSibling)
-        live.after(replacement.nextElementSibling);
-    }
-    live.replaceChildren(...replacement.childNodes);
-  }
-  screen.querySelectorAll(".hero-detail details").forEach((el,i)=>el.open=!!openDetails[i]);
-  list.scrollTop = keep;
-  window.scrollTo({ left: 0, top, behavior: "instant" });
+  render();
 }
 function updatePace() {
   const next = document.createElement("template");
@@ -1141,7 +1197,7 @@ function action(value) {
     g = pendingSave.current;
     pendingSave = null;
     close();
-    ui = {view:"home",guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null};
+    ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null};
     navigation(g.battle ? "battle" : "map");
     return;
   }
@@ -1229,6 +1285,8 @@ function action(value) {
     g = null;
     ui = {
       view: "home",
+      heroesOpen: false,
+      heroSections: savedHeroSections(),
       modal: null,
       guide: "basics",
       auto: false,
@@ -1259,7 +1317,16 @@ function action(value) {
       navigation("home");
       return;
     case "nav":
-      navigation(arg);
+      if (arg === "heroes" && ui.heroesOpen) {
+        ui.heroesOpen = false;
+        syncHeroes();
+      } else {
+        navigation(arg);
+      }
+      return;
+    case "closeHeroes":
+      ui.heroesOpen = false;
+      syncHeroes();
       return;
     case "doRewind": {
       const prev = S.readSlot("previous");
@@ -1339,6 +1406,10 @@ function action(value) {
       return;
     case "study":
       ui.heroId = Number(arg);
+      if (["talent", "family", "skills", "gear"].includes(extra)) {
+        ui.heroSections[extra] = true;
+        saveHeroSections();
+      }
       navigation("heroes");
       if (extra === "rebirth") return action("rebirth");
       {
@@ -1481,6 +1552,7 @@ function action(value) {
     case "hero":
       ui.heroId = Number(arg);
       if (ui.modal === "prepare") navigation("heroes");
+      else if (ui.view === "map" && ui.heroesOpen && !ui.modal) syncHeroes();
       else render();
       showHero(screen);
       if (window.innerWidth < 760)
@@ -1514,7 +1586,8 @@ function action(value) {
       if (showResult(r)) {
         close();
         persist();
-        render();
+        if (ui.view === "map" && ui.heroesOpen) updateMap();
+        else render();
       }
       return;
     }
@@ -1525,7 +1598,8 @@ function action(value) {
       if (showResult(r)) {
         stepTutorial(key);
         persist();
-        render();
+        if (ui.view === "map" && ui.heroesOpen) syncHeroes();
+        else render();
         msg(H.talentText(r.talent, lang));
       }
       return;
@@ -1543,7 +1617,8 @@ function action(value) {
         W.fillRanks(g, g.selected);
         stepTutorial("rebirth");
         persist();
-        render();
+        if (ui.view === "map" && ui.heroesOpen) updateMap();
+        else render();
         msg(t("Перерождение завершено.", "Rebirth complete."));
       }
       return;
@@ -1648,7 +1723,8 @@ function action(value) {
         g.heroes.find((q) => q.id === h.id).partyPosition = i + 1;
       });
       persist();
-      render();
+      if (ui.view === "map" && ui.heroesOpen) updateMap();
+      else render();
       return;
     case "rate":
       ui.speed = Number(arg);
@@ -1782,6 +1858,11 @@ document.addEventListener("keydown", (e) => {
     return;
   if (e.key === "Escape" && !ui.modal && ui.view !== "home") {
     e.preventDefault();
+    if (ui.heroesOpen) {
+      ui.heroesOpen = false;
+      syncHeroes();
+      return;
+    }
     if (ui.full || ui.pane) {
       ui.full = false;
       ui.pane = null;
@@ -1803,7 +1884,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (ui.modal || ui.view !== "map" || !g) return;
+  if (ui.modal || ui.heroesOpen || ui.view !== "map" || !g) return;
   const dir = {
     ArrowLeft: [-1, 0],
     KeyA: [-1, 0],
@@ -1938,8 +2019,13 @@ document.addEventListener("pointermove", (e) => {
     return;
   }
   if (d.hero) {
-    // Scroll gradually at the viewport edges without recentering the whole panel.
-    if (!dialog.open && d.hero.closest(".roster-row") && e.clientY < 48)
+    // Scroll gradually at the viewport or heroes window edges without recentering the whole panel.
+    const hBody = d.hero.closest(".heroes-body");
+    if (hBody && d.hero.closest(".roster-row")) {
+      const r = hBody.getBoundingClientRect();
+      if (e.clientY < r.top + 48) hBody.scrollTop -= 12;
+      else if (e.clientY > r.bottom - 48) hBody.scrollTop += 12;
+    } else if (!dialog.open && d.hero.closest(".roster-row") && e.clientY < 48)
       window.scrollBy({ top: -12, behavior: "instant" });
     if (!d.copy) {
       const hero = g.heroes.find(h=>h.id===+d.hero.dataset.hero);
@@ -2020,6 +2106,20 @@ function release(e) {
 }
 document.addEventListener("pointerup", release);
 document.addEventListener("pointercancel", release);
+document.addEventListener(
+  "toggle",
+  (e) => {
+    const el = e.target;
+    if (el?.matches?.(".hero-detail details[data-section]")) {
+      ui.heroSections[el.dataset.section] = el.open;
+      saveHeroSections();
+    }
+    if (el?.matches?.(".reserve-list")) {
+      ui.reserveOpen = el.open;
+    }
+  },
+  true,
+);
 document.addEventListener(
   "click",
   (e) => {

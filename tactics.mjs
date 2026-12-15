@@ -115,7 +115,7 @@ ${n >= 2 && n < 4 ? `<p>${t("Риск плена. При поражении вр
 }
 const name = (h) => esc(H.heroName(h, lang).split(" ")[0]);
 export function plan(g) {
-  let team = ranks(g);
+  let team = W.crew(g).filter((h) => h.groupId === 1);
   if (team.length !== 5) return [];
   let best = [],
     value = -Infinity;
@@ -132,9 +132,7 @@ export function plan(g) {
       let w = h.weapon.equipmentClass;
       let points =
         pos === 5
-          ? severe(h)
-            ? 1000
-            : 2 * (h.chr + h.leadership.mainStat)
+          ? 2 * (h.chr + h.leadership.mainStat)
           : pos === w || pos === w + 1
             ? 50
             : 0;
@@ -149,24 +147,29 @@ export function plan(g) {
   return best;
 }
 export function counsel(g) {
-  let team = plan(g),
+  let active = W.crew(g).filter((h) => h.groupId === 1),
+    team = plan(g),
     lead = team[4];
   if (!lead) return "";
-  let current = H.leadershipBonus(ranks(g)),
-    bonus = severe(lead) ? 0 : 2 * (lead.chr + lead.leadership.mainStat);
+  const slot5 = active.find((h) => h.partyPosition === 5);
+  let current = slot5 ? 2 * (slot5.chr + slot5.leadership.mainStat) : 0,
+    bonus = 2 * (lead.chr + lead.leadership.mainStat);
   const fits = (h,n) => n===h.weapon.equipmentClass || n===h.weapon.equipmentClass+1;
   const fixed = team.find((h,i)=>!fits(h,h.partyPosition) && fits(h,i+1) && h.partyPosition!==5);
-  const ready = team.filter((h,i)=>fits(h,i+1)).length;
+  const ready = active.filter((h)=>h.partyPosition < 5 && fits(h,h.partyPosition)).length;
   const changed = team.some((h,i)=>h.partyPosition!==i+1);
-  const reason = severe(lead)
-    ? name(lead)+t(" · тяжёлое ранение. Замените из резерва или поставьте лидером."," · severely wounded. Replace with a reserve or move to command.")
-    : fixed ? name(fixed)+" · "+H.weaponName(fixed.weapon.equipmentClass,lang)+" ("+fixed.partyPosition+" → "+(team.indexOf(fixed)+1)+")"
+  const leadWounded = slot5 && severe(slot5)
+    ? t(" (ранен — вернётся после отдыха)", " (wounded — returns after rest)")
+    : "";
+  const reason = fixed
+    ? name(fixed)+" · "+H.weaponName(fixed.weapon.equipmentClass,lang)+" ("+fixed.partyPosition+" → "+(team.indexOf(fixed)+1)+")"
     : bonus>current ? name(lead)+t(" усилит командование · +"," improves leadership · +")+current+"% → +"+bonus+"%"
-    : changed ? name(lead)+t(" займёт место лидера"," takes command") : t("Строй уже оптимален по позициям и лидерству","Best fit for slots and leadership");
-  return `<div class="counsel">${t("Лидер", "Leader")} · ${t("сейчас", "now")} +${current}% ${t("к здоровью на старте и базовому урону. Бонус = 2 × (обаяние + лидерство).", "starting HP and base damage. Bonus = 2 × (charisma + leadership).")}
+    : changed ? name(lead)+t(" займёт место лидера"," takes command")
+    : t("Строй оптимален по позициям и лидерству","Best fit for slots and leadership");
+  return `<div class="counsel">${t("Лидер", "Leader")} · +${current}%${leadWounded} ${t("к здоровью на старте и базовому урону. Бонус = 2 × (обаяние + лидерство).", "starting HP and base damage. Bonus = 2 × (charisma + leadership).")}
 ${t("+50% от базы за позицию. Меч 1–2, лук 2–3, магия 3–4.", "+50% of base damage in preferred slots. Blade 1–2, bow 2–3, magic 3–4.")}
 <p>${reason} · <b>${t("На своих местах","Preferred slots")} ${ready}/4</b></p>
-${team.some((h, i) => h.partyPosition !== i + 1) ? btn("lineup", t("Применить строй", "Apply formation"), "people", "tiny-btn") : ""} ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
+${changed ? btn("lineup", t("Применить строй", "Apply formation"), "people", "tiny-btn") : ""} ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
 }
 export function attributes(h) {
   let scores = [1, 2, 3].map((n) => H.weaponRating(h, n)),
@@ -186,7 +189,7 @@ export function attributes(h) {
             );
       return `<div class="stat ${(h.partyPosition === 5 ? 3 : h.weapon.equipmentClass - 1) === i ? "core" : ""}" tabindex="0" aria-label="${hint}"><small>${H.label(k, lang)}</small><b>${h[k]}</b><em>${hint}</em></div>`;
     }).join("") +
-    `</div><div class="counsel">${t("Атака по параметру и навыку", "Attribute + attack skill")} · ${scores.map((s, i) => H.weaponName(i + 1, lang) + " " + s).join(" · ")}. ${t("Лучший профиль", "Best fit")} — ${H.weaponName(best, lang)}. ${t("Смените оружие в инвентаре в любом поселении. Уровень ускоряет ход. Таланты на 1, 5, 10, 15…", "Change weapons in your inventory in any town. Levels improve initiative. Talents at 1, 5, 10, 15…")}`
+    `</div><div class="counsel">${t("Атака по параметру и навыку", "Attribute + attack skill")} · ${scores.map((s, i) => H.weaponName(i + 1, lang) + " " + s).join(" · ")}. ${t("Лучший профиль", "Best fit")} — ${H.weaponName(best, lang)}. ${t("Смените снаряжение в Кузне в любом поселении. Уровень ускоряет ход. Таланты на 1, 5, 10, 15…", "Change gear in the Smithy in any town. Levels improve initiative. Talents at 1, 5, 10, 15…")}`
   );
 }
 

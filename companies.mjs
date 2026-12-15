@@ -19,9 +19,6 @@ import * as B from "./combat.mjs";
 import {
   role,
   hr,
-  titleBlock,
-  partySelector,
-  tutorial,
 } from "./views.mjs";
 const nm = (h) => esc(H.heroName(h, lang));
 const roleIcon = (h) =>
@@ -95,35 +92,28 @@ export function formationSlots(g, ui) {
   );
 }
 export function heroesView(g, ui) {
-  const team = W.crew(g),
+  const p = W.party(g),
+    team = W.crew(g),
     h = chosenHero(g, ui),
     en = W.enemyAt(g);
+  const slotOrder = (q) => (q.partyPosition === 5 ? 0 : q.partyPosition);
   return (
-    '<main class="content-wrap">' +
-    titleBlock(
-      t("Герои экспедиции", "Expedition heroes"),
-      t(
-        "Состав отряда, боевой строй и развитие героев.",
-        "Company roster, formation and hero development.",
-      ),
-    ) +
-    '<div class="roster-top">' +
-    btn(
-      "split",
-      t("Разделить или объединить", "Split or merge"),
-      "split",
-      "soft",
-    ) +
-    btn("dummy", t("Манекен", "Training dummy"), "focus", "soft") +
+    '<div class="heroes-backdrop"><div class="heroes-scrim" data-act="closeHeroes" aria-hidden="true"></div>' +
+    '<section class="heroes-window view-heroes" role="dialog" aria-label="' +
+    t("Герои отряда", "Company heroes") +
+    '"><div class="dialog-head"><h2>' +
+    esc(W.partyName(p, lang)) +
+    t(" · ур. ", " · Lv. ") +
+    T.level(g, p) +
+    '</h2><div class="heroes-head-actions">' +
     (en
       ? btn("prepare", t("К бою", "Prepare for battle"), "swords", "primary")
       : "") +
-    "</div>" +
-    tutorial(g, true) +
-    '<section class="panel"><div class="section-title"><h2>' +
+    ib("closeHeroes", t("Закрыть", "Close"), "cross") +
+    '</div></div><div class="heroes-body"><section class="panel"><div class="section-title"><h2>' +
     t("Боевой строй", "Battle formation") +
     '</h2><span class="quiet">' +
-    team.filter((h) => h.groupId === 1).length +
+    team.filter((q) => q.groupId === 1).length +
     " / 5</span></div>" +
     formationSlots(g, ui) +
     '</section><div class="roster-grid"><section class="panel"><div class="section-title"><h2>' +
@@ -135,6 +125,7 @@ export function heroesView(g, ui) {
       .map((group) => {
         const list = team.filter((q) => Number(q.groupId === 1) === group);
         if (!list.length) return "";
+        if (group) list.sort((a, b) => slotOrder(a) - slotOrder(b));
         const rows = list
           .map(
             (q) =>
@@ -159,7 +150,9 @@ export function heroesView(g, ui) {
               T.bar(g, q) +
               "</span><i>" +
               (q.groupId === 1
-                ? "#" + q.partyPosition
+                ? q.partyPosition === 5
+                  ? t("⚑ Лидер", "⚑ Leader")
+                  : "#" + q.partyPosition
                 : t("Резерв", "Reserve")) +
               "</i></button>",
           )
@@ -174,8 +167,8 @@ export function heroesView(g, ui) {
               list.length +
               "</summary><p>" +
               t(
-                "Идут со всеми, помогают собирать и нести груз. Выберите героя, чтобы поставить его в строй.",
-                "They travel together, gather and carry supplies. Select a hero to put them in formation.",
+                "Идут со всеми, помогают собирать и нести груз. Перетащите героя в строй для замены.",
+                "They travel together, gather and carry supplies. Drag a hero into the formation to swap.",
               ) +
               "</p>" +
               rows +
@@ -183,10 +176,8 @@ export function heroesView(g, ui) {
       })
       .join("") +
     "</div></section>" +
-    heroDetail(g, h) +
-    "</div>" +
-    partySelector(g) +
-    "</main>"
+    heroDetail(g, h, ui) +
+    "</div></div></section></div>"
   );
 }
 function learning(skill) {
@@ -194,10 +185,14 @@ function learning(skill) {
   const hint = t("Средний опыт за попытку при равных шансах успеха и неудачи","Average XP per attempt at equal odds") + " · "+rate;
   return rate < 6 ? "" : '<span class="learning" title="'+hint+'">'+(rate>=8?"▲▲":"▲")+'</span>';
 }
-function heroDetail(g, h) {
+function heroDetail(g, h, ui) {
   if (!h) return "";
   const [health, hp] = T.healthPair(g, h);
   const severe = h.health.damage >= H.baseHp(h);
+  const sections = ui?.heroSections || {};
+  const openAttr = (key, fallback = false) =>
+    (sections[key] ?? fallback) ? " open" : "";
+  const talentCount = h.talentList.filter(Boolean).length;
   const talents = h.talentList
     .map((a, i) =>
       a
@@ -231,7 +226,9 @@ function heroDetail(g, h) {
     "</h2><p>" +
     t("Поколение ", "Generation ") +
     h.generation +
-    '</p></div></div><div class="char-meter">' +
+    "</p></div>" +
+    ib("rename", t("Переименовать героя", "Rename hero"), "pencil", "hero-rename-btn") +
+    '</div><div class="char-meter">' +
     labelLine(t("Здоровье", "Health"), health + " / " + hp) +
     meter(health, hp, "health") +
     T.woundBar([h]) +
@@ -250,29 +247,13 @@ function heroDetail(g, h) {
     '</div><div class="attribs">' +
     T.attributes(h) +
     "</div>" +
-    '<div class="field-row"><label>' +
-    t("Место в строю", "Formation slot") +
-    '<select data-change="slot">' +
-    options(
-      [
-        [0, t("Резерв", "Reserve")],
-        ...[1, 2, 3, 4, 5].map((n) => [
-          n,
-          n + " · " + profile(n),
-        ]),
-      ],
-      h.groupId === 1 ? h.partyPosition : 0,
-    ) +
-    "</select></label>" +
-    btn("rename", t("Переименовать", "Rename"), "", "soft") +
-    "</div>" +
-    "<details open><summary>" +
+    '<details data-section="gear"' + openAttr("gear", true) + "><summary>" +
     t("Снаряжение", "Equipment") +
     "</summary>" +
     loadout(g,h) +
     "</details>" +
-    "<details><summary>" +
-    t("Навыки и обучение", "Skills and training") +
+    '<details data-section="skills"' + openAttr("skills", false) + "><summary>" +
+    t("Боевые навыки и прокачка", "Combat skills & growth") +
     "</summary>" +
     H.SKILLS.map(
       (k) =>
@@ -298,8 +279,9 @@ function heroDetail(g, h) {
         "</small></div>",
     ).join("") +
     "</details>" +
-    '<details data-topic="talent"><summary>' +
-    t("Таланты", "Talents") +
+    '<details data-section="talent" data-topic="talent"' + openAttr("talent", false) + "><summary>" +
+    t("Пассивные таланты", "Passive talents") +
+    (talentCount ? " · " + talentCount : "") +
     "</summary>" +
     (talents ||
       "<p>" +
@@ -309,7 +291,7 @@ function heroDetail(g, h) {
         ) +
         "</p>") +
     "</details>" +
-    '<details data-topic="family"><summary>' +
+    '<details data-section="family" data-topic="family"' + openAttr("family", false) + "><summary>" +
     t("Родословная и перерождение", "Lineage and rebirth") +
     "</summary>" +
     labelLine(t("Родители", "Parents"), list(fam.parents)) +
@@ -318,10 +300,7 @@ function heroDetail(g, h) {
     labelLine(t("Плодовитость", "Fertility"), h.fertility) +
     "</details>" +
     btn("rebirth", t("Прогноз перерождения", "Rebirth preview"), "spark", "soft full") +
-    '<div class="side-links">' +
-    btn("heroOrder:-1", t("Выше в списке", "Move earlier"), "", "tiny-btn") +
-    btn("heroOrder:1", t("Ниже в списке", "Move later"), "", "tiny-btn") +
-    "</div></section>"
+    "</section>"
   );
 }
 const selectField = (title, key, rows, v) =>

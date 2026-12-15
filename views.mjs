@@ -129,7 +129,12 @@ export function shell(g, ui, body) {
           "nav:" + id,
           title,
           ic,
-          "nav-item " + (ui.view === id ? "on" : ""),
+          "nav-item " +
+            ((id === "heroes"
+              ? ui.heroesOpen
+              : ui.view === id && !(id === "map" && ui.heroesOpen))
+              ? "on"
+              : ""),
           battle ? "disabled" : "",
         ),
       )
@@ -486,7 +491,7 @@ function field(g, ui) {
     "</div>"
   );
 }
-export function mapView(g, ui) {
+export function mapView(g, ui, overlay = "") {
   const p = W.party(g),
     team = W.crew(g),
     sel = ui.cell || p,
@@ -552,7 +557,9 @@ export function mapView(g, ui) {
       "Колесо — масштаб · Перетаскивание — обзор",
       "Scroll to zoom · Drag to pan",
     ) +
-    "</div></section>" +
+    "</div>" +
+    overlay +
+    "</section>" +
     '<aside class="map-side">' +
     '<section class="tile-card">' +
     (seen

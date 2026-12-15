@@ -146,14 +146,6 @@ export function validateFormation(heroes, partyId) {
     return { ok: false, error: "formationSlots" };
   if (fighters.every(severelyWounded))
     return { ok: false, error: "noFighters" };
-  const leader = fighters.find((unit) => unit.partyPosition === 5);
-  if (
-    fighters.length === 5 &&
-    fighters.some(severelyWounded) &&
-    !severelyWounded(leader) &&
-    fighters.some((h) => h !== leader && !severelyWounded(h))
-  )
-    return { ok: false, error: "woundedLeader" };
   return { ok: true };
 }
 
@@ -298,7 +290,6 @@ export function createBattle(
     };
   const strength = Math.max(0, Math.trunc(monsterLevel));
   const monsters = createMonsterPack(strength, enemyPartyId, rng);
-  const restoreFormation = fighters.every((unit) => !severelyWounded(unit));
   const battle = {
     units: [...fighters, ...monsters],
     round: 1,
@@ -311,21 +302,25 @@ export function createBattle(
     status: "active",
     log: [],
     sequence: 0,
-    formation: restoreFormation
-      ? fighters.map((unit) => [unit.id, unit.partyPosition])
-      : [],
+    formation: fighters.map((unit) => [unit.id, unit.partyPosition]),
   };
-  // The rear cannot be targeted and cannot attack. A lone commander must take the field.
+  // The rear cannot be targeted and cannot attack. Move a healthy leader into a fallen or empty front slot for this battle.
   const leader = fighters.find(
     (h) => h.partyPosition === 5 && !severelyWounded(h),
   );
-  if (
-    leader &&
-    !fighters.some((h) => h.partyPosition < 5 && !severelyWounded(h))
-  ) {
-    const first = fighters.find((h) => h.partyPosition === 1);
-    if (first) exchange(leader, first);
-    else leader.partyPosition = 1;
+  if (leader) {
+    const fallen = fighters.filter(
+      (h) => h.partyPosition < 5 && severelyWounded(h),
+    );
+    if (fallen.length) {
+      const w = leader.weapon.equipmentClass;
+      const target =
+        fallen.find((h) => h.partyPosition === w || h.partyPosition === w + 1) ||
+        fallen[0];
+      exchange(leader, target);
+    } else if (!fighters.some((h) => h.partyPosition < 5 && !severelyWounded(h))) {
+      leader.partyPosition = 1;
+    }
   }
   // Seed both sides' availability before calculating leadership and adjacent equipment bonuses.
   for (const unit of battle.units)

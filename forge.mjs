@@ -83,9 +83,8 @@ function card(i, h = null, slot = i.slot, detail = false) {
   </span>`;
 }
 
-export function loadout(g, h, battle = false) {
-  return '<div class="ig-slots">' + I.slots.map(s => card(h[s], h, s, true)).join("") + "</div>" +
-    (!battle && (I.maximum(g) || I.inTown(g)) ? btn("inventory:" + h.id, t("Инвентарь", "Inventory"), "bag", "soft full") : "");
+export function loadout(g, h) {
+  return '<div class="ig-slots">' + I.slots.map(s => card(h[s], h, s, true)).join("") + "</div>";
 }
 
 const tabNames = () => ({
