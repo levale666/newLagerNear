@@ -1247,8 +1247,8 @@ export function guide(page = "basics") {
         "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Без героев в городе и рядом кузница выставляет ополчение навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in or next to town, militia deploy against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege.",
       );
   if (page === "goal")
     body =

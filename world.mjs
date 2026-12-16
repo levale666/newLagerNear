@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10a";
+export const VERSION = "0.10aa";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -1026,7 +1026,7 @@ function musterMilitia(g) {
   const towns = cities(g);
   g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
   for (const c of towns) {
-    if (!c.resourseLevel.ore || g.parties.some(p => distance(p, c) <= 1) ||
+    if (!c.resourseLevel.ore || g.parties.some(p => distance(p, c) === 0) ||
         g.enemies.some(e => distance(e, c) <= 1)) continue;
     const guards = g.militia.filter(m => m.cityId === c.id);
     const deployed = guards.reduce((n, m) => n + m.level, 0);
@@ -1039,7 +1039,7 @@ function musterMilitia(g) {
     for (const e of approaches) {
       if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
       const options = STEPS.map(([dx,dy]) => ({x:c.x+dx, y:c.y+dy}))
-        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1);
+        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1 && !g.parties.some(p => distance(p, q) === 0));
       if (options.length) posts.push(options.length === 1 ? options[0] : options[roll(g,0,1)]);
     }
     for (const [i, post] of posts.entries()) {
