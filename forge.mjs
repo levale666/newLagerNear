@@ -172,7 +172,7 @@ function reforgePicksFor(u, group) {
 
 export function openForge(g, ui, hero) {
   const h = W.crew(g).find(x => x.id === hero) || W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
-  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: I.inTown(g) && h ? "fit" : "", selected: 0, picks: [] };
+  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: "", selected: 0, picks: [] };
 }
 
 function reset(u, selected = 0) {
@@ -607,8 +607,6 @@ export function handleForge(g, ui, cmd, arg) {
       g.selected = p.id;
       const next = W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
       u.hero = next ? next.id : 0;
-      if (!(u.tab === "store" && u.recycle) && !(u.tab === "work" && u.workMode === "reforge"))
-        u.kind = I.inTown(g) && next ? "fit" : "";
       if (i && I.owner(g, i)) reset(u);
       else u.confirm = "";
       changed = true;
