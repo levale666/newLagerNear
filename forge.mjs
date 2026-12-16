@@ -43,9 +43,9 @@ function bonusLabel(b) {
     init: [t("Инициатива", "Initiative"), "+"],
     evasion: [t("Уклонение", "Evasion"), "+"],
     health: [t("Здоровье", "Health"), "+"],
-    ward: [t("Снижение урона", "Damage taken"), "−"],
-    lightness: [t("Лёгкость (вес)", "Lightness (weight)"), "−"],
-    fervor: [t("Напор (урон)", "Fervor (damage)"), "+"],
+    ward: [t("Поглощение урона", "Damage absorb"), "+"],
+    lightness: [t("Вес брони", "Armour weight"), "−"],
+    fervor: [t("Урон", "Damage"), "+"],
   };
   const [label, sign] = labels[b.key] || [b.key, "+"];
   return label + " " + sign + b.value + "%";
@@ -272,7 +272,7 @@ function compare(g, h, i) {
   const evaDiff = (I.value(next.weapon, "evasion") + I.value(next.armour, "evasion")) - (I.value(h.weapon, "evasion") + I.value(h.armour, "evasion"));
   if (evaDiff) changes.push([t("Уклонение", "Evasion"), evaDiff, "%"]);
   const wardDiff = I.value(next.armour, "ward") - I.value(h.armour, "ward");
-  if (wardDiff) changes.push([t("Сниж. урона", "Dmg taken"), -wardDiff, "%", wardDiff > 0 ? "gain" : "loss"]);
+  if (wardDiff) changes.push([t("Поглощение урона", "Damage absorb"), wardDiff, "%"]);
   return "<b>" + t("Изменения у героя", "Hero stat changes") + '</b><div class="ig-deltas">' + changes.map(([label, d, unit, tone]) =>
     '<span class="' + (tone || (d > 0 ? "gain" : d < 0 ? "loss" : "")) + '">' + label + " <b>" + plus(d) + (unit || "") + "</b></span>").join("") + "</div>";
 }
