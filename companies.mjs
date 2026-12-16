@@ -944,12 +944,14 @@ export function battleView(g, ui) {
             '" ' +
             (!legal ? "disabled" : "") +
             '><div class="card-picture">' +
-            '<span class="sprite" style="--row:' +
+            '<span class="sprite' +
+            (side === 666 && q.portrait >= 8 ? (q.portrait < 16 ? " beasts-a" : " beasts-b") : "") +
+            '" style="--row:' +
             (side === 1
               ? q.weapon.equipmentClass -
                 1 +
                 ((q.weapon.equipmentClass === 1) === (q.sex === 2) ? 11 : 0)
-              : q.portrait + 3) +
+              : q.portrait < 8 ? q.portrait + 3 : q.portrait % 8) +
             '"></span></div><div class="field-tag">' +
             unitMarks(b,q) +
             '<span class="battle-weapon" title="' + H.weaponName(q.weapon.equipmentClass,lang) + '">' + icon(roleIcon(q),15) + '</span><b>' +

@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.09ca";
+export const VERSION = "0.10";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -210,20 +210,9 @@ function newParty(g, pos) {
 }
 export function addHero(g, p, extra = {}) {
   const h = createHero(
-    { id: g.nextHero++, partyId: p.id, level: 1, ...extra },
+    { id: g.nextHero++, partyId: p.id, level: 1, ...extra, campaign: g },
     () => random(g),
   );
-  const used = new Set(
-    g.heroes.filter((q) => q.partyId === p.id).map((q) => q.portrait),
-  );
-  if (used.has(h.portrait)) {
-    const available = Array.from(
-      { length: 8 },
-      (_, i) => i + (h.sex === 2 ? 0 : 8),
-    ).filter((n) => !used.has(n));
-    if (available.length)
-      h.portrait = available[roll(g, 0, available.length - 1)];
-  }
   g.heroes.push(h);
   return h;
 }
@@ -253,6 +242,7 @@ export function newGame(
     sites: [],
     enemies: [],
     heroes: [],
+    portraitHistory: { 1: [], 2: [] },
     log: [],
     selected: 1,
     tutorial: 0,

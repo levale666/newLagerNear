@@ -295,6 +295,12 @@
   filter: drop-shadow(2px 4px 3px #150f0970);
   transform-origin: bottom;
 }
+.arena .sprite:is(.beasts-a, .beasts-b) {
+  background-position-y: calc(var(--row) * 100% / 7);
+  background-size: 400% 800%;
+}
+.arena .sprite.beasts-a { background-image: url(assets/beasts-a.webp); }
+.arena .sprite.beasts-b { background-image: url(assets/beasts-b.webp); }
 .arena .down .sprite {
   transform: rotate(-62deg) scale(0.55);
 }

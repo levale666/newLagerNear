@@ -1278,6 +1278,8 @@ function action(value) {
     if (!g) {
       g = W.newGame();
       persist();
+    } else if (!S.writeSlot(g)) {
+      msg(t("Не удалось сохранить изменения.", "Could not save changes."));
     }
     ui.cell = null;
     ui.auto = false;
@@ -1710,7 +1712,7 @@ function action(value) {
       const r = H.makeChild(
         a,
         b,
-        { id: g.nextHero, party: W.party(g), settlement: cityAt(g), parties: g.parties },
+        { id: g.nextHero, party: W.party(g), settlement: cityAt(g), parties: g.parties, campaign: g },
         () => W.random(g),
       );
       if (showResult(r)) {

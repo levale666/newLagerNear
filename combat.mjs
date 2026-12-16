@@ -28,15 +28,33 @@ export const combatTiming = Object.freeze({
   auto: 2000,
 });
 
-const monsterNames = [
-  ["Ночной волк", "Night wolf"],
-  ["Древень", "Elder treant"],
-  ["Горный дракон", "Mountain drake"],
-  ["Пепельный ворон", "Ash raven"],
-  ["Болотный тролль", "Mire troll"],
-  ["Лесной гоблин", "Woodland goblin"],
-  ["Рогатая пантера", "Horned panther"],
-  ["Призрачный олень", "Spectral stag"],
+// Array index is the permanent portrait and animation ID. Attack types
+// follow ATTACK_SKILLS (melee, ranged, magic), eight species each.
+export const bestiary = [
+  [1, "Ночной волк", "Night wolf"],
+  [1, "Древень", "Elder treant"],
+  [2, "Горный дракон", "Mountain drake"],
+  [3, "Пепельный ворон", "Ash raven"],
+  [1, "Болотный тролль", "Mire troll"],
+  [2, "Лесной гоблин", "Woodland goblin"],
+  [1, "Рогатая пантера", "Horned panther"],
+  [3, "Призрачный олень", "Spectral stag"],
+  [1, "Шипастый медведь", "Thorn bear"],
+  [2, "Гребенчатый ящер", "Crested lizard"],
+  [3, "Лунный филин", "Moon owl"],
+  [1, "Железный вепрь", "Iron boar"],
+  [2, "Багряная кобра", "Crimson cobra"],
+  [3, "Сумеречная тень", "Twilight wraith"],
+  [2, "Рыжий лис", "Red fox"],
+  [1, "Чёрный минотавр", "Black minotaur"],
+  [2, "Пятнистая гиена", "Spotted hyena"],
+  [3, "Нефритовый змей", "Jade serpent"],
+  [1, "Панцирный жук", "Ironclad beetle"],
+  [2, "Пещерный крысолов", "Cave ratling"],
+  [3, "Огненный муфлон", "Ember ram"],
+  [2, "Колючий дикобраз", "Barbed porcupine"],
+  [3, "Ледяной голем", "Frost golem"],
+  [3, "Мудрый мухомор", "Toadstool sage"],
 ];
 
 const ruleText = {
@@ -189,19 +207,16 @@ export function createMonsterPack(
   rng = Math.random,
 ) {
   const { globalLevel, smallLevel } = monsterLevels(strength);
-  const available = monsterNames.map((_, index) => index);
+  const available = [[], [], [], []];
+  bestiary.forEach(([type], id) => available[type].push(id));
   return ALL_SLOTS.map((partyPosition) => {
-    const portrait = available.splice(roll(rng, 0, available.length - 1), 1)[0];
-    const [nameRu, nameEn] = monsterNames[portrait];
+    // Draw at the original point in the RNG stream to keep combat stats intact.
+    const appearance = rng();
     const monster = {
       id: -partyPosition,
       partyId: enemyPartyId,
       groupId: ENEMY,
       partyPosition,
-      portrait,
-      nameRu,
-      nameEn,
-      name: nameRu,
       surname: "",
       sex: roll(rng, 1, 2),
       level: globalLevel,
@@ -239,6 +254,10 @@ export function createMonsterPack(
     }
     if (monster.armour.level > 0)
       monster.armour.equipmentClass = roll(rng, 1, 3);
+    const pool = available[monster.weapon.equipmentClass];
+    const [portrait] = pool.splice(roll(() => appearance, 0, pool.length - 1), 1);
+    const [, nameRu, nameEn] = bestiary[portrait];
+    Object.assign(monster, { portrait, nameRu, nameEn, name: nameRu });
     return monster;
   });
 }

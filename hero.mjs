@@ -1,4 +1,5 @@
 import * as Gear from "./gear.mjs";
+import { drawPortrait } from "./portraits.mjs";
 // Character rules shared by expedition management and tactical combat.
 // Object fields keep the names used in the original save model. All data is JSON-safe.
 export const ATTRIBUTES = ["str", "dex", "mag", "chr"];
@@ -251,7 +252,7 @@ export function createHero(options = {}, rng = Math.random) {
     sex,
     name: options.name ?? generateName(sex, rng),
     surname: options.surname ?? generateName(sex, rng),
-    portrait: options.portrait ?? defaultPortrait(sex, rng),
+    portrait: drawPortrait(sex, rng, options.campaign, partyId, options.portrait),
     old: integer(16, 40, rng),
     level: 0,
     currentExp: 0,
@@ -275,10 +276,6 @@ export function createHero(options = {}, rng = Math.random) {
   hero.weapon.equipmentClass = preferredWeapon(hero, rng);
   hero.maxHp = hero.currentHp = hero.health.mainStat * 100;
   return hero;
-}
-
-function defaultPortrait(sex, rng) {
-  return integer(0, 7, rng) + (sex === 2 ? 0 : 8);
 }
 
 export function renameHero(hero, name, surname) {
@@ -603,6 +600,7 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
       groupId: 0,
       level: 0,
       portrait,
+      campaign: options.campaign ?? { heroes: [first, second] },
       surname: first.surname,
     },
     rng,
@@ -715,7 +713,9 @@ export function recruitHero(
   else if ((settlement.humans ?? settlement.population ?? 0) < people)
     reason = "people";
   if (reason) return { ok: false, reason, people, hours };
-  const hero = createHero({ ...options, partyId: party.id, level: 1 }, rng);
+  const hero = createHero({
+    ...options, partyId: party.id, level: 1, campaign: options.campaign ?? { heroes },
+  }, rng);
   heroes.push(hero);
   party.move -= hours;
   party.fatigue += hours;

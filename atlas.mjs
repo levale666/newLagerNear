@@ -734,7 +734,7 @@ export function mountMap(canvas, g, events) {
       const id = ally
         ? 12
         : enemy
-          ? [13, 22, 23, 24][v.id % 4]
+          ? [13, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32][v.id % (v.legacyMarker ? 4 : 12)]
           : v.type === "city"
             ? v.capital ||
               (v.humans >= 18 && Object.values(v.resourseLevel).some(Boolean))

@@ -1,6 +1,7 @@
 import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured } from "./world.mjs";
 import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
+import { restorePortraits } from "./portraits.mjs";
 const stem = "wayfarers.expedition.";
 export const keys = {
   now: stem + "current",
@@ -116,7 +117,8 @@ export function decode(text, external = false) {
       Gear.migrateV6(g);
       if (!g.battle) for (const p of g.parties) syncHealth(crew(g, p.id));
     }
-    if (!Gear.validInventory(g)) return null;
+    if (!g.portraitHistory) for (const e of g.enemies) e.legacyMarker = true;
+    if (!Gear.validInventory(g) || !restorePortraits(g)) return null;
     g.forge.notifyTier ??= 3;
     g.forge.work ??= 0;
     g.forge.autoTier ??= 0;
@@ -135,7 +137,7 @@ const entities = list => Array.isArray(list) && list.every(v => number(v.id) && 
 const bag = b => RES.every(k => number(b[k]));
 const named = v => typeof v.ru === "string" && typeof v.en === "string";
 const unit = h => typeof h.name === "string" && typeof h.surname === "string" &&
-  number(h.portrait,15) && number(h.level,1e6) && number(h.currentExp,1e9) &&
+  number(h.portrait,h.groupId === 666 ? 23 : 47) && number(h.level,1e6) && number(h.currentExp,1e9) &&
   ATTRIBUTES.every(k => number(h[k])) && SKILLS.every(k =>
     ["mainStat","currentExp","expingPlus","expingMinus","damage"].every(f => number(h[k][f]))) &&
   h.health.mainStat > 0 && number(h.health.bonusDamage ?? 0) &&

@@ -33,7 +33,7 @@ function noise(x, y) {
 // Charge by RGBA pixels. A zoomed-out viewport can use over 480 small
 // patches, while the same number of close-up patches costs about 68 MiB.
 const data = new Map(), span = 4, pixelBudget = 16 * 1024 * 1024;
-let sheet, wilds, grass, field, pixelsUsed = 0, groundPending = true;
+let sheet, wilds, beasts, grass, field, pixelsUsed = 0, groundPending = true;
 export const groundReady = () => !groundPending;
 export function loadArt(refresh) {
   if (sheet) return;
@@ -43,6 +43,9 @@ export function loadArt(refresh) {
   wilds = new Image();
   wilds.onload = refresh;
   wilds.src = "assets/wilds.webp";
+  beasts = new Image();
+  beasts.onload = refresh;
+  beasts.src = "assets/beasts-map.webp";
   const ground = new Image();
   ground.onload = ground.onerror = () => {
     try {
@@ -177,6 +180,13 @@ function patch(g, x0, y0, res) {
   return entry.surface;
 }
 export function miniature(ctx, id, x, y, size) {
+  if (id >= 25) {
+    if (!beasts?.naturalWidth || id > 32) return false;
+    const slot = id - 25, n = beasts.width / 4;
+    ctx.drawImage(beasts, (slot % 4) * n, Math.floor(slot / 4) * n, n, n,
+      x - size / 2, y - size / 2, size, size);
+    return true;
+  }
   if (id >= 16) {
     if (!wilds?.naturalWidth) return false;
     const slot = id - 16,
