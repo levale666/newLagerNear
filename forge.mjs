@@ -55,6 +55,28 @@ function lock(i) {
   return chip("lock:" + i.id, icon("lock", 16) + (i.locked ? t("Снять замок", "Unlock") : t("Защитить", "Lock")), i.locked);
 }
 
+const viewKey = "wayfarers.expedition.forgeView";
+const VIEW_MODES = ["full", "compact", "icons"];
+function readViewMode() {
+  try {
+    const v = localStorage.getItem(viewKey);
+    return VIEW_MODES.includes(v) ? v : "full";
+  } catch {
+    return "full";
+  }
+}
+function saveViewMode(v) {
+  try {
+    localStorage.setItem(viewKey, v);
+  } catch {}
+}
+function itemTip(i) {
+  const k = i.equipmentClass + (i.slot === "armour" ? 3 : 0);
+  const label = i.equipmentClass ? title(k) : t("Без доспеха", "Unarmoured");
+  const head = label + (i.tier ? " · " + t("Тир ", "Tier ") + i.tier + " (" + tier(i.tier) + ")" : "");
+  const mods = (i.bonuses || []).map(bonusLabel);
+  return esc([head, ...mods].join("\n"));
+}
 function card(i, h = null, slot = i.slot, detail = false) {
   const k = i.equipmentClass + (slot === "armour" ? 3 : 0);
   const label = i.equipmentClass ? title(k) : t("Без доспеха", "Unarmoured");
@@ -71,15 +93,16 @@ function card(i, h = null, slot = i.slot, detail = false) {
   const v = h ? I.stats(i, slot, h) : null;
   return `<span class="ig-card tier-${i.tier || 0}">
     <span class="ig-title">${i.equipmentClass ? art(k) : icon("shield", 28)}
-      <span><strong>${label}</strong>
+      <span class="ig-title-text"><strong>${label}</strong>
       <small>${i.tier ? t("Тир ", "Tier ") + i.tier + " · " + tier(i.tier) : t("Без предмета", "Empty slot")}</small></span>
       ${i.locked ? icon("lock", 17) : ""}</span>
+    ${i.tier ? `<span class="ig-tier-pill" aria-hidden="true">T${i.tier}</span>` : ""}
     ${traits ? `<span class="ig-base">${traits}</span>` : ""}
     ${v && (i.tier || i.level)
       ? `<small class="ig-hero-val">${slot === "weapon" ? t("На герое: база ", "On hero: base ") : t("На герое: HP ", "On hero: HP ")}<b>${v.base}</b> · ${t("Иниц. ", "Init. ")}<b>${plus(v.initiative)}</b>${detail ? " (" + t("вес ", "wt ") + v.weight + (v.initGain ? ", +" + v.initGain : "") + ")" : ""}</small>`
       : ""}
     ${(i.bonuses || []).map(b => '<span class="ig-mod">' + bonusLabel(b) + "</span>").join("")}
-    ${i.tier === 5 ? "<small>" + t("Особый навык · пока пусто", "Unique skill · empty") + "</small>" : ""}
+    ${i.tier === 5 ? '<small class="ig-t5-note">' + t("Особый навык · пока пусто", "Unique skill · empty") + "</small>" : ""}
   </span>`;
 }
 
@@ -145,7 +168,7 @@ function reforgePicksFor(u, group) {
 
 export function openForge(g, ui, hero) {
   const h = W.crew(g).find(x => x.id === hero) || W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
-  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", hero: h.id, kind: "", selected: 0, picks: [] };
+  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: "", selected: 0, picks: [] };
 }
 
 function reset(u, selected = 0) {
@@ -320,7 +343,7 @@ function mergePanel(g, u, i) {
 
 function itemButton(g, i, on, source, action = "item") {
   const origin = source ? (g.forge.store.includes(i) ? t("Хранилище", "Storage") : g.forge.pile.includes(i) ? t("Кузня", "Smithy") : t("Надето", "Equipped")) : "";
-  return `<button class="ig-item" aria-pressed="${on}" data-act="ig:${action}:${i.id}">${origin ? "<small>" + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null)}</button>`;
+  return `<button class="ig-item" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null)}</button>`;
 }
 
 function storageBatch(list, rule) {
@@ -342,9 +365,9 @@ function storagePanel(u, list) {
         t("Нажмите на предмет ниже, чтобы оставить его. Вещи с замком не затрагиваются.", "Click an item below to keep it. Locked items are never touched.")}</small>
     </div>
   </div>
-  <div class="ig-grid">${candidates.map(i => {
+  <div class="ig-grid ig-view-${u.view || "full"}">${candidates.map(i => {
     const on = !rule.keep.has(i.id);
-    return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:keep:${i.id}">
+    return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:keep:${i.id}" title="${itemTip(i)}">
       <b>${on ? t("✓ В утиль", "✓ Recycle") : t("Останется", "Keeping")}</b>${card(i)}</button>`;
   }).join("")}</div>
   ${candidates.length ? "" : '<p class="ig-empty">' + (rule.tier ? t("Нет вещей без замка по этому фильтру.", "No unlocked items match this filter.") : t("Выберите тир выше, чтобы отметить вещи на утилизацию.", "Choose a tier above to mark items for recycling.")) + "</p>"}`;
@@ -392,10 +415,10 @@ function reforgePanel(g, u) {
       <small>${outcomeHint}</small>
     </div>
   </div>
-  <div class="ig-grid">${current.items.map(q => {
+  <div class="ig-grid ig-view-${u.view || "full"}">${current.items.map(q => {
     const on = picks.includes(q.id);
     const origin = g.forge.store.includes(q) ? t("Хранилище", "Storage") : t("Кузня", "Smithy");
-    return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}">
+    return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}" title="${itemTip(q)}">
       <b>${on ? t("✓ В объединение", "✓ Selected") : t("Останется", "Keeping")} · ${origin}</b>${card(q)}</button>`;
   }).join("")}</div>`;
 }
@@ -448,8 +471,14 @@ export function forgeDialog(g, ui) {
     : u.tab === "pile"
       ? t("Через Врата пройдут только надетые вещи и хранилище. Сверх 150 вещей слабейшие без замка уйдут в утиль.", "Only equipped and stored items cross the gate. Above 150 items the weakest unlocked ones are recycled.")
       : "";
+  const viewMode = VIEW_MODES.includes(u.view) ? u.view : "full";
   const kinds = [t("Все", "All"), t("Оружие", "Weapons"), t("Броня", "Armour"), ...[1, 2, 3, 4, 5, 6].map(title)];
-  const filters = `<div class="ig-line ig-filters">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], u.kind === k)).join("")}</div>`;
+  const viewSwitch = `<div class="ig-view-modes" role="group" aria-label="${t("Режим отображения", "View mode")}">
+    ${chip("view:full", t("Полный", "Full"), viewMode === "full")}
+    ${chip("view:compact", t("Компакт", "Compact"), viewMode === "compact")}
+    ${chip("view:icons", t("Иконки", "Icons"), viewMode === "icons")}
+  </div>`;
+  const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], u.kind === k)).join("")}</div>${viewSwitch}</div>`;
 
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
   if (work && workMode === "reforge") return `<div class="ig">${toolbar}${workBar}${filters}${reforgePanel(g, u)}</div>`;
@@ -461,7 +490,7 @@ export function forgeDialog(g, ui) {
     ${i ? selection(g, u, h, i) : ""}
     ${filters}
     ${hint ? '<div class="ig-hint">' + hint + "</div>" : ""}
-    <div class="ig-grid">${list.map(q => itemButton(g, q, i === q, work)).join("")}</div>
+    <div class="ig-grid ig-view-${viewMode}">${list.map(q => itemButton(g, q, i === q, work)).join("")}</div>
     ${list.length ? "" : '<p class="ig-empty">' + (u.kind ? t("Нет предметов по фильтру.", "No matching items.") : u.tab === "pile" ? t("Пока пусто. Кузницы королевства работают каждое утро вне осады.", "Empty for now. Kingdom smithies work at dawn unless besieged.") : t("Пока нет предметов.", "No items yet.")) + "</p>"}`}
   </div>`;
 }
@@ -548,6 +577,12 @@ export function handleForge(g, ui, cmd, arg) {
       u.recycle = null; reset(u); changed = true; break;
     }
     case "kind": u.kind = arg; reset(u); break;
+    case "view":
+      if (VIEW_MODES.includes(arg)) {
+        u.view = arg;
+        saveViewMode(arg);
+      }
+      break;
     case "hero":
       if (!h || !W.crew(g).some(q => q.id === n)) return;
       u.hero = n;

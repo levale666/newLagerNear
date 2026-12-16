@@ -110,7 +110,10 @@
 .ig-faces img.portrait {width:100%;height:100%;border:0;border-radius:50%}
 .ig-faces small {position:absolute;bottom:0;right:-1px;line-height:17px;min-width:17px;text-align:center;border-radius:50%;background:#102033;color:#ffe4a9}
 .ig-note,.ig-empty {color:#ffdf9d;padding:10px 0}
-.ig-filters {margin:12px 0 8px}
+.ig-filters {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:12px 0 8px}
+.ig-view-modes {display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none}
+.ig-view-modes .ig-chip {padding:5px 9px;font-size:.88em}
+.ig-tier-pill {display:none}
 .ig-hint {padding:6px 0 12px}
 .ig-grid,.ig-slots,.ig-compare,.ig-work,.ig-choices {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .ig-grid {grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr))}
@@ -234,3 +237,101 @@
 .ig-hero-val b {color:#ffe6b6}
 .ig-up {position:absolute;top:-2px;right:-2px;font-style:normal;font-size:.72em;line-height:15px;min-width:15px;text-align:center;border-radius:50%;background:#184a34;color:#8feabd;border:1px solid #8feabd}
 .ig-up-inline {font-style:normal;color:#8feabd;font-size:.82em;vertical-align:middle}
+
+/* Forge view modes: compact plates & icon grid */
+.ig-grid.ig-view-compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: 8px;
+}
+.ig-grid.ig-view-compact .ig-card {
+  padding: 7px 9px;
+  gap: 0;
+}
+.ig-grid.ig-view-compact .ig-card .ig-title {
+  margin-bottom: 0;
+  align-items: center;
+}
+.ig-grid.ig-view-compact .ig-card .ig-art {
+  width: 34px;
+  height: 34px;
+}
+.ig-grid.ig-view-compact .ig-card .ig-base,
+.ig-grid.ig-view-compact .ig-card .ig-hero-val,
+.ig-grid.ig-view-compact .ig-card .ig-mod,
+.ig-grid.ig-view-compact .ig-card .ig-t5-note {
+  display: none;
+}
+
+.ig-grid.ig-view-icons {
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 8px;
+}
+.ig-grid.ig-view-icons .ig-item {
+  position: relative;
+}
+.ig-grid.ig-view-icons .ig-item > .ig-origin {
+  display: none;
+}
+.ig-grid.ig-view-icons .ig-batch > b {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  z-index: 2;
+  padding: 0 4px;
+  font-size: .72em;
+  line-height: 1.3;
+  border-radius: 4px;
+  background: #0a1524d9;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-grid.ig-view-icons .ig-card {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-height: 78px;
+  padding: 8px;
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--rarity) 72%, #1a2d44);
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--rarity) 28%, transparent), #0b192b 82%);
+}
+.ig-grid.ig-view-icons .ig-card .ig-title {
+  margin: 0;
+  align-items: center;
+  justify-content: center;
+}
+.ig-grid.ig-view-icons .ig-card .ig-art {
+  width: 44px;
+  height: 44px;
+}
+.ig-grid.ig-view-icons .ig-card .ig-title-text,
+.ig-grid.ig-view-icons .ig-card .ig-base,
+.ig-grid.ig-view-icons .ig-card .ig-hero-val,
+.ig-grid.ig-view-icons .ig-card .ig-mod,
+.ig-grid.ig-view-icons .ig-card .ig-t5-note {
+  display: none;
+}
+.ig-grid.ig-view-icons .ig-card .ig-title .ic {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+.ig-grid.ig-view-icons .ig-card .ig-tier-pill {
+  display: block;
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font-size: .72em;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--rarity);
+  background: #07121fe0;
+  border: 1px solid color-mix(in srgb, var(--rarity) 48%, transparent);
+}
