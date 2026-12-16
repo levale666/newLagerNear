@@ -236,7 +236,11 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
     '</span><span class="action-name"><b>' +
     title +
     "</b><small>" +
-    (err ? esc(why) : desc) +
+    (err
+      ? (["tower", "upgradeTower", "pave"].includes(id) && desc
+          ? desc + (err !== "resources" ? " · " + esc(why) : "")
+          : esc(why))
+      : desc) +
     "</small></span>" +
     (meta
       ? '<span class="cost">' +
@@ -245,6 +249,9 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
         [
           "deliver",
           "build",
+          "tower",
+          "upgradeTower",
+          "pave",
           "camp",
           "recover",
           "gather",
@@ -434,8 +441,16 @@ function field(g, ui) {
     );
   const formatCost = (cost) =>
     Object.entries(cost)
-      .map(([rk, n]) => n + " " + resName(rk).toLowerCase())
+      .map(([rk, n]) => resName(rk) + " " + (p.res[rk] || 0) + "/" + n)
       .join(" · ");
+  const staticCard = (ic, title, desc) =>
+    '<button type="button" class="action-card unavailable" disabled aria-disabled="true"><span class="action-ic">' +
+    icon(ic, 22) +
+    '</span><span class="action-name"><b>' +
+    title +
+    "</b><small>" +
+    desc +
+    "</small></span></button>";
   const buildPanel = () => {
     const tr = W.tile(g, p),
       isTower = s?.type === "tower",
@@ -463,40 +478,36 @@ function field(g, ui) {
             hr(W.TOWER_HOURS[1]),
           )
         : isTower
-          ? '<button type="button" class="action-btn" disabled>' +
-            icon("eye") +
-            '<span class="action-name"><b>' +
-            t("Дозорная башня II (макс.)", "Watchtower II (max)") +
-            "</b><small>" +
-            t("Обзор ", "Vision ") +
-            r2 +
-            "</small></span></button>"
+          ? staticCard(
+              "eye",
+              t("Дозорная башня II (макс.)", "Watchtower II (max)"),
+              t("Обзор ", "Vision ") + r2,
+            )
           : "";
     const paveBtn =
       tr === 5
-        ? '<button type="button" class="action-btn" disabled>' +
-          icon("map") +
-          '<span class="action-name"><b>' +
-          t("Улучшить дорогу", "Pave road") +
-          "</b><small>" +
-          t("На воде дорогу не проложить", "Cannot pave on water") +
-          "</small></span></button>"
+        ? staticCard(
+            "map",
+            t("Улучшить дорогу", "Pave road"),
+            t("На воде дорогу не проложить", "Cannot pave on water"),
+          )
         : paved
-          ? '<button type="button" class="action-btn" disabled>' +
-            icon("map") +
-            '<span class="action-name"><b>' +
-            t("Дорога проложена", "Road paved") +
-            "</b><small>" +
-            t("Переход через клетку ускорен", "Travel across this tile is faster") +
-            "</small></span></button>"
+          ? staticCard(
+              "map",
+              t("Дорога проложена", "Road paved"),
+              t("Переход через клетку ускорен", "Travel across this tile is faster"),
+            )
           : action(
               g,
               "pave",
               t("Улучшить дорогу", "Pave road"),
               "map",
-              paveStones +
+              resName("stones") +
                 " " +
-                t("камня · ускорит проход вдвое", "stone · halves tile cost"),
+                (p.res.stones || 0) +
+                "/" +
+                paveStones +
+                t(" · ускорит проход вдвое", " · halves tile cost"),
               hr(W.PAVE_HOURS),
             );
     return (
@@ -529,15 +540,15 @@ function field(g, ui) {
     alert +
     scryResult(g) +
     (canConstruct
-      ? '<button type="button" class="action-btn" data-act="buildMenu:1">' +
-        icon("hammer") +
-        '<span class="action-name"><b>' +
+      ? '<button type="button" class="action-card" data-act="buildMenu:1"><span class="action-ic">' +
+        icon("hammer", 22) +
+        '</span><span class="action-name"><b>' +
         t("Стройка", "Build") +
         "</b><small>" +
         t("Поселение · Башня · Дорога", "Settlement · Watchtower · Road") +
-        "</small></span>" +
+        '</small></span><span class="cost">' +
         icon("chevron", 16) +
-        "</button>"
+        "</span></button>"
       : "") +
     action(
       g,
