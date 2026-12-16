@@ -1074,7 +1074,7 @@ export function guideSnapshot(g) {
     selected: g.selected, size: g.size, day: g.day, jumps: g.jumps,
     stage: g.stage, closed: g.closed, finished: g.finished, journey: g.journey,
     terrain: Uint8Array.from(g.terrain), seen: Uint8Array.from(g.seen), rich: Uint8Array.from(g.rich),
-    parties: g.parties, enemies: g.enemies, heroes: g.heroes,
+    parties: g.parties, enemies: g.enemies, heroes: g.heroes, roads: g.roads || [],
     sites: g.sites.map(({ledger, smithyStart, ...site}) => site),
     forge: { pile: {length: g.forge.pile.length}, store: {length: g.forge.store.length} },
   };

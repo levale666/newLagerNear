@@ -4,6 +4,10 @@ import {
   roadLinks,
   townStage,
   townLevel,
+  cityVision,
+  towerVision,
+  computeVisible,
+  hasRoad,
   valid,
   vision,
   idx,
@@ -61,15 +65,30 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets;
+let sheets, towerSheets;
 function drawTown(ctx, g, c, x, y, z, glint) {
   const type = tile(g, c),
-    stage = townStage(c),
-    img = sheets[stage === 3 ? 2 : Math.floor(type / 3)];
-  if (!img.naturalWidth) return false;
-  const frame = frames[type][stage],
-    size = z * [0.79, 0.96, 1.08, 1.15][stage],
-    height = (size * frame[3]) / frame[2];
+    stage = townStage(c);
+  let img, frame, size;
+  if (stage === 3) {
+    img = sheets[3];
+    frame = [(type % 3) * 418, Math.floor(type / 3) * 418, 418, 418];
+    size = z * 1.12;
+  } else if (stage === 5) {
+    img = sheets[4];
+    frame = [(type % 3) * 418, Math.floor(type / 3) * 418, 418, 418];
+    size = z * 1.26;
+  } else if (stage === 4) {
+    img = sheets[2];
+    frame = frames[type][3];
+    size = z * 1.16;
+  } else {
+    img = sheets[Math.floor(type / 3)];
+    frame = frames[type][stage];
+    size = z * [0.78, 0.94, 1.04][stage];
+  }
+  if (!img?.naturalWidth) return false;
+  const height = (size * frame[3]) / frame[2];
   ctx.drawImage(
     img,
     ...frame,
@@ -78,7 +97,7 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     size,
     height,
   );
-  if (glint && stage === 3 && z >= 48 && !reduced.matches) {
+  if (glint && stage >= 4 && z >= 48 && !reduced.matches) {
     // Sunlight catches the gilded roofs and the lanterns near the gates.
     const beat = performance.now() * 0.002 + c.id * 2.6;
     ctx.save();
@@ -106,6 +125,27 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     }
     ctx.restore();
   }
+  return true;
+}
+function drawTower(ctx, g, s, x, y, z, blinded) {
+  const img = towerSheets?.[(s.level || 1) >= 2 ? 1 : 0];
+  if (!img?.naturalWidth) return false;
+  const type = tile(g, s);
+  const size = z * ((s.level || 1) >= 2 ? 0.96 : 0.88);
+  ctx.save();
+  if (blinded) ctx.globalAlpha = 0.62;
+  ctx.drawImage(
+    img,
+    (type % 3) * 418,
+    Math.floor(type / 3) * 418,
+    418,
+    418,
+    x - size / 2,
+    y + z * 0.38 - size,
+    size,
+    size,
+  );
+  ctx.restore();
   return true;
 }
 function drawPatrol(ctx, x, y, scale, direction) {
@@ -206,6 +246,22 @@ export function mountMap(canvas, g, events) {
   const base = document.createElement("canvas");
   base.width = base.height = SIZE;
   const pixels = base.getContext("2d");
+  const fogCanvas = document.createElement("canvas");
+  fogCanvas.width = fogCanvas.height = SIZE;
+  const fogCtx = fogCanvas.getContext("2d");
+  let vis = new Uint8Array(SIZE * SIZE);
+  function rebuildVisibility() {
+    vis = computeVisible(g);
+    fogCtx.clearRect(0, 0, SIZE, SIZE);
+    fogCtx.fillStyle = "rgba(10, 17, 29, 0.54)";
+    for (let y = 0; y < SIZE; y++) {
+      const row = y * SIZE;
+      for (let x = 0; x < SIZE; x++) {
+        const k = row + x;
+        if (g.seen[k] && !vis[k]) fogCtx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
   const tones = [
     "#bfbd79",
     "#c29259",
@@ -246,6 +302,7 @@ export function mountMap(canvas, g, events) {
     return changed;
   }
   revealOverview();
+  rebuildVisibility();
   function overview() {
     if (!inset.clientWidth) return;
     const mini = inset.getContext("2d");
@@ -254,13 +311,16 @@ export function mountMap(canvas, g, events) {
     mini.fillRect(0, 0, 200, 200);
     mini.imageSmoothingEnabled = false;
     mini.drawImage(base, 0, 0, 200, 200);
+    mini.drawImage(fogCanvas, 0, 0, 200, 200);
     for (const v of [...g.sites, ...g.parties]) {
       if (!g.seen[idx(v.x, v.y, g)]) continue;
       mini.fillStyle = g.parties.includes(v)
         ? "#ffce64"
         : v.type === "city"
           ? "#c9faff"
-          : "#ff95ef";
+          : v.type === "tower"
+            ? "#8df2b8"
+            : "#ff95ef";
       mini.beginPath();
       const marker = g.parties.includes(v) ? travel.sample(v) : v;
       mini.arc(
@@ -295,10 +355,16 @@ export function mountMap(canvas, g, events) {
     { signal: ev.signal },
   );
   const readout = canvas.parentElement.querySelector(".map-readout");
-  sheets ??= [0, 1, 2].map((n) => {
+  sheets ??= [0, 1, 2, 3, 4].map((n) => {
     const im = new Image();
     im.onload = repaint;
     im.src = "assets/towns-" + n + ".webp";
+    return im;
+  });
+  towerSheets ??= [1, 2].map((n) => {
+    const im = new Image();
+    im.onload = repaint;
+    im.src = "assets/towers-" + n + ".webp";
     return im;
   });
   readyRider(repaint);
@@ -309,16 +375,26 @@ export function mountMap(canvas, g, events) {
       readout.hidden = true;
       return;
     }
-    const known = g.seen[idx(cell.x, cell.y, g)],
+    const k = idx(cell.x, cell.y, g),
+      known = g.seen[k],
+      liveVis = !!vis[k],
       spot = siteAt(g, cell),
-      enemy = enemyAt(g, cell);
+      enemy = liveVis ? enemyAt(g, cell) : null;
     const title = known
       ? spot
         ? siteName(spot, lang)
         : NAMES.terrain[tile(g, cell)][lang === "ru" ? 0 : 1]
       : t("Туман войны", "Unexplored");
     const info = [title, cell.x + ", " + cell.y];
+    if (known && hasRoad(g, cell)) info.push(t("Дорога", "Road"));
     if (known && spot?.capital) info.push(t("Столица", "Capital"));
+    if (known && spot?.type === "city")
+      info.push(t("Обзор ", "Vision ") + cityVision(spot));
+    if (known && spot?.type === "tower") {
+      const r = towerVision(g, spot);
+      info.push(r ? t("Обзор ", "Vision ") + r : t("Ослеплена врагом", "Blinded by enemy"));
+    }
+    if (known && !liveVis) info.push(t("Вне зоны обзора", "Out of sight"));
     if (known && enemy?.blood) info.push(t("Страж печати", "Seal guardian"));
     if (known) {
       for (const m of g.militia || [])
@@ -518,11 +594,16 @@ export function mountMap(canvas, g, events) {
       pixels.clearRect(0, 0, SIZE, SIZE);
       revealOverview();
     }
-    if (reset || (key === "move" && revealOverview(party(g)))) {
+    if (
+      reset ||
+      (key === "move" && revealOverview(party(g))) ||
+      (["build", "tower", "upgradeTower", "end"].includes(key) && revealOverview())
+    ) {
       resetLand(!reset && !reduced.matches);
       yieldLayer = null;
       lastTerrain = g.seen;
     }
+    rebuildVisibility();
     if (key) travel.refresh(key);
     draw();
   }
@@ -543,6 +624,27 @@ export function mountMap(canvas, g, events) {
     const top = clamp(Math.floor(camera.y - h / (2 * z) - 0.8), 1, SIZE),
       bottom = clamp(Math.ceil(camera.y + h / (2 * z) + 0.8), 1, SIZE);
     terrain(z, d);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fogCanvas, sx(0.5), sy(0.5), SIZE * z, SIZE * z);
+    ctx.restore();
+    if (Array.isArray(g.roads) && g.roads.length && z >= 22) {
+      ctx.save();
+      ctx.strokeStyle = "#e8d2a29e";
+      ctx.fillStyle = "#c9b07d6e";
+      ctx.lineWidth = clamp(z * 0.04, 1.2, 3);
+      for (const k of g.roads) {
+        if (!g.seen[k]) continue;
+        const rx = (k % SIZE) + 1, ry = Math.floor(k / SIZE) + 1;
+        if (rx < left || rx > right || ry < top || ry > bottom) continue;
+        const px = sx(rx), py = sy(ry);
+        ctx.beginPath();
+        ctx.roundRect(px - z * 0.16, py - z * 0.09, z * 0.32, z * 0.18, z * 0.07);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     const p = party(g),
       step = travel.sample(p);
     const phase = step.phase ?? 1;
@@ -714,6 +816,7 @@ export function mountMap(canvas, g, events) {
         key = idx(v.x, v.y, g);
       if (
         !g.seen[key] ||
+        (kind === "enemy" && !vis[key]) ||
         pos.x < left ||
         pos.x > right ||
         pos.y < top ||
@@ -753,7 +856,9 @@ export function mountMap(canvas, g, events) {
                 ? "#fc8c78"
                 : v.type === "city"
                   ? "#a6e3fe"
-                  : "#eeb2ff";
+                  : v.type === "tower"
+                    ? "#8df2b8"
+                    : "#eeb2ff";
       const groups = ["enemy", "ally", "militia"].filter((k) => cell[k]);
       const shared = groups.length > 1 && kind !== "site";
       const conflict = pos.offset ?? 0,
@@ -779,7 +884,7 @@ export function mountMap(canvas, g, events) {
         continue;
       }
       const scale = z * (shared ? 0.58 : 1 - 0.26 * conflict);
-      if (v.type === "city" && townStage(v) === 3) lit = true;
+      if (v.type === "city" && townStage(v) >= 4) lit = true;
       if (ally) trail(ctx, g, pos, sx, sy, z);
       const id = ally
         ? 12
@@ -813,6 +918,7 @@ export function mountMap(canvas, g, events) {
       const home = patrol && g.sites.find((s) => s.id === v.cityId);
       if (
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
+        !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
         !(
           patrol &&
           drawPatrol(ctx, x, y, scale, home ? Math.sign(v.x - home.x) : 0)

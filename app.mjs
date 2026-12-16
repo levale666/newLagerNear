@@ -109,6 +109,7 @@ function savedSpeed() {
 let ui = {
   view: "home",
   heroesOpen: false,
+  buildMenu: false,
   heroSections: savedHeroSections(),
   workshopReadyOnly: savedWorkshopReady(),
   modal: null,
@@ -420,6 +421,7 @@ function selectParty(id) {
   g.selected = p.id;
   ui.heroId = null;
   ui.cityId = null;
+  ui.buildMenu = false;
   setCell(p, true);
   persist();
   if (ui.view === "map" && screen.querySelector("#world-map")) {
@@ -473,6 +475,7 @@ function walk(c) {
   flash.classList.remove("shown");
   const r = W.move(g, c.x, c.y);
   if (r.ok) {
+    ui.buildMenu = false;
     setCell(W.party(g));
     stepTutorial("move");
     persist();
@@ -519,6 +522,7 @@ function act(key, confirmed = false) {
   const r = W.act(g, key);
   if (!showResult(r)) return;
   if (key === "build") ui.cityId = W.siteAt(g)?.id;
+  if (["build", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
   if (r.jump) {
     disposeMap();
     setCell(W.party(g), true);
@@ -1192,6 +1196,10 @@ function pointToGoal() {
     modal("next");
     return;
   }
+  if (target === "world:build" && ui.view === "map" && !ui.buildMenu) {
+    ui.buildMenu = true;
+    updateMap();
+  }
   const el =
     target === "company"
       ? screen.querySelector("#company-choice")
@@ -1391,6 +1399,10 @@ function action(value) {
     }
     case "world":
       act(arg);
+      return;
+    case "buildMenu":
+      ui.buildMenu = arg === "1";
+      updateMap();
       return;
     case "doJump":
       close();

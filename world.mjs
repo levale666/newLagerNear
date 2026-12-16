@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10b";
+export const VERSION = "0.10c";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -92,17 +92,82 @@ export function partyName(p, lang) {
 export function siteName(s, lang) {
   if (!s) return "";
   if (s.type === "city") return s.name[lang];
+  if (s.type === "tower")
+    return (lang === "ru" ? "Дозорная башня" : "Watchtower") + (s.level >= 2 ? " II" : " I");
   if (s.type === "exit") return lang === "ru" ? "Врата исхода" : "Waygate";
   if (s.type === "seal")
     return lang === "ru" ? "Древняя печать" : "Ancient seal";
   return lang === "ru" ? "Портал вторжения" : "Invasion rift";
 }
-export const vision = 5;
-export function reveal(g, p) {
-  for (let y = Math.max(1, p.y - vision); y <= Math.min(g.size, p.y + vision); y++)
-    for (let x = Math.max(1, p.x - vision); x <= Math.min(g.size, p.x + vision); x++)
-      g.seen[idx(x, y, g)] = 1;
+export const vision = 8;
+export const TOWER_VISION = [6, 7, 4, 5, 8, 8];
+export const TOWER_VISION_2 = [10, 11, 6, 8, 12, 12];
+export const TOWER_COST = [
+  { wood: 60, stones: 60, food: 60 },
+  { stones: 150, wood: 150, gems: 100 },
+];
+export const TOWER_HOURS = [8, 10];
+export const PAVE_HOURS = 6;
+export const cityVision = (c) =>
+  Math.min(14, 5 + Math.floor((townLevel(c) * 9) / 100));
+export const towerVision = (g, s) =>
+  !s || s.type !== "tower" || enemyAt(g, s)
+    ? 0
+    : (s.level >= 2 ? TOWER_VISION_2 : TOWER_VISION)[tile(g, s)] || 4;
+export function visionSources(g) {
+  const out = [];
+  for (const p of g.parties) out.push({ x: p.x, y: p.y, r: vision });
+  for (const s of g.sites) {
+    if (s.type === "city") out.push({ x: s.x, y: s.y, r: cityVision(s) });
+    else if (s.type === "tower") {
+      const r = towerVision(g, s);
+      if (r > 0) out.push({ x: s.x, y: s.y, r });
+    }
+  }
+  return out;
 }
+export function isVisible(g, pos) {
+  for (const src of visionSources(g)) {
+    const dx = pos.x - src.x, dy = pos.y - src.y;
+    if (dx * dx + dy * dy <= src.r * src.r) return true;
+  }
+  return false;
+}
+export function computeVisible(g) {
+  const n = g.size;
+  const vis = new Uint8Array(n * n);
+  for (const { x: cx, y: cy, r } of visionSources(g)) {
+    const r2 = r * r;
+    const y0 = Math.max(1, cy - r), y1 = Math.min(n, cy + r);
+    const x0 = Math.max(1, cx - r), x1 = Math.min(n, cx + r);
+    for (let y = y0; y <= y1; y++) {
+      const dy2 = (y - cy) * (y - cy);
+      const row = (y - 1) * n - 1;
+      for (let x = x0; x <= x1; x++) {
+        if ((x - cx) * (x - cx) + dy2 <= r2) vis[row + x] = 1;
+      }
+    }
+  }
+  return vis;
+}
+export function reveal(g, p, r = vision) {
+  const r2 = r * r;
+  for (let y = Math.max(1, p.y - r); y <= Math.min(g.size, p.y + r); y++)
+    for (let x = Math.max(1, p.x - r); x <= Math.min(g.size, p.x + r); x++)
+      if ((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) <= r2)
+        g.seen[idx(x, y, g)] = 1;
+}
+export function revealAll(g) {
+  for (const src of visionSources(g)) reveal(g, src, src.r);
+}
+export const hasRoad = (g, p) =>
+  Array.isArray(g.roads) && g.roads.includes(idx(p.x, p.y, g));
+export const roadCost = (g, p) => {
+  const t = tile(g, p);
+  return t === 5 ? 0 : FIELDS[t] * 50;
+};
+export const canAfford = (p, cost) =>
+  Object.entries(cost).every(([k, v]) => (p.res[k] || 0) >= v);
 // Warp the sampling coordinates rather than drawing nine separate maps.
 // The common terrain walks below cross the same edges in both directions.
 function paintRegion(g) {
@@ -240,6 +305,7 @@ export function newGame(
     nextEnemy: 1,
     parties: [],
     sites: [],
+    roads: [],
     enemies: [],
     heroes: [],
     portraitHistory: { 1: [], 2: [] },
@@ -272,9 +338,11 @@ export function buildCost(g, p = party(g)) {
 export function moveCost(g, a, b) {
   const cost = (p) => {
     const v = FIELDS[tile(g, p)];
-    return siteAt(g, p)?.type === "city" ? Math.max(1, Math.floor(v / 2)) : v;
+    if (siteAt(g, p)?.type === "city") return Math.max(1, Math.floor(v / 2));
+    if (hasRoad(g, p)) return v / 2;
+    return v;
   };
-  return cost(a) + cost(b);
+  return Math.max(1, Math.round(cost(a) + cost(b)));
 }
 function restore(g, p, hours) {
   if (enemyAt(g, p)) return;
@@ -367,6 +435,26 @@ const FAIL = {
     "Выберите подходящего донора в этом поселении (от половины уровня героя).",
     "Choose a qualifying donor in this settlement (at least half the hero’s level).",
   ),
+  resources: pair(
+    "Недостаточно ресурсов в грузе отряда.",
+    "Not enough supplies in the company’s cargo.",
+  ),
+  maxTower: pair(
+    "Дозорная башня уже максимального 2-го уровня.",
+    "This watchtower is already at maximum level 2.",
+  ),
+  waterRoad: pair(
+    "На воде нельзя проложить дорогу.",
+    "Roads cannot be paved on water.",
+  ),
+  hasRoad: pair(
+    "На этой клетке дорога уже проложена.",
+    "A road is already paved on this tile.",
+  ),
+  cityRoad: pair(
+    "В поселении уже действуют городские дороги.",
+    "Settlements already speed up travel.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -430,9 +518,30 @@ export function can(g, action, target) {
       maxFatigue = 23;
       break;
     case "build":
-      if (s) return "site";
+      if (s && s.type !== "tower") return "site";
       if (g.enemies.some((e) => distance(e, p) === 1)) return "near";
       hours = Math.min(24, buildCost(g));
+      maxFatigue = 23;
+      break;
+    case "tower":
+      if (s) return "site";
+      if (!canAfford(p, TOWER_COST[0])) return "resources";
+      hours = TOWER_HOURS[0];
+      maxFatigue = 23;
+      break;
+    case "upgradeTower":
+      if (s?.type !== "tower") return "site";
+      if ((s.level || 1) >= 2) return "maxTower";
+      if (!canAfford(p, TOWER_COST[1])) return "resources";
+      hours = TOWER_HOURS[1];
+      maxFatigue = 23;
+      break;
+    case "pave":
+      if (atCity) return "cityRoad";
+      if (tile(g, p) === 5) return "waterRoad";
+      if (hasRoad(g, p)) return "hasRoad";
+      if ((p.res.stones || 0) < roadCost(g, p)) return "resources";
+      hours = PAVE_HOURS;
       maxFatigue = 23;
       break;
     case "camp":
@@ -458,7 +567,7 @@ export function can(g, action, target) {
     case "family":
       break;
     case "scry":
-      if (s) return "scrySite";
+      if (s && s.type !== "tower") return "scrySite";
       if (g.finished) return "stage";
       hours = 2;
       maxFatigue = 23;
@@ -537,7 +646,9 @@ function build(g, p) {
     capital: false,
   };
   needs(g, s);
+  g.sites = g.sites.filter((o) => !(o.type === "tower" && o.x === p.x && o.y === p.y));
   g.sites.push(s);
+  reveal(g, s, cityVision(s));
   const foe = spawnEnemy(g, p, 3);
   return done(
     g,
@@ -683,6 +794,7 @@ function magic(g, p, action) {
     delete g.dawn;
     g.militia = [];
     g.sites = [];
+    g.roads = [];
     g.enemies = [];
     g.closed = 0;
     g.stage = 0;
@@ -795,6 +907,43 @@ export function act(g, key) {
     }
     case "build":
       return build(g, p);
+    case "tower": {
+      for (const [k, v] of Object.entries(TOWER_COST[0])) p.res[k] -= v;
+      spend(p, TOWER_HOURS[0]);
+      const tSite = { id: g.nextSite++, type: "tower", level: 1, x: p.x, y: p.y };
+      g.sites.push(tSite);
+      const r = towerVision(g, tSite);
+      reveal(g, tSite, r);
+      return done(
+        g,
+        "Построена дозорная башня I (обзор " + r + ").",
+        "Built Watchtower I (vision " + r + ").",
+      );
+    }
+    case "upgradeTower": {
+      for (const [k, v] of Object.entries(TOWER_COST[1])) p.res[k] -= v;
+      spend(p, TOWER_HOURS[1]);
+      s.level = 2;
+      const r = towerVision(g, s);
+      reveal(g, s, r);
+      return done(
+        g,
+        "Дозорная башня улучшена до II уровня (обзор " + r + ").",
+        "Upgraded to Watchtower II (vision " + r + ").",
+      );
+    }
+    case "pave": {
+      const stones = roadCost(g, p);
+      p.res.stones -= stones;
+      spend(p, PAVE_HOURS);
+      if (!Array.isArray(g.roads)) g.roads = [];
+      g.roads.push(idx(p.x, p.y, g));
+      return done(
+        g,
+        "Дорога проложена (" + stones + " камня). Переход через клетку ускорен.",
+        "Road paved (" + stones + " stone). Travel across this tile is faster.",
+      );
+    }
     case "deliver": {
       const items = RES.filter((k) => p.res[k]).map((k) => [
         RES.indexOf(k),
@@ -860,8 +1009,10 @@ export function act(g, key) {
   }
 }
 export const townLevel = (c) => sum(c.resourseLevel);
-export const townStage = (c) =>
-  townLevel(c) >= 200 ? 3 : townLevel(c) >= 60 ? 2 : c.resourseLevel.stones ? 1 : 0;
+export const townStage = (c) => {
+  const lv = townLevel(c);
+  return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
+};
 export const roadNeed = (a, b) => Math.max(2, distance(a, b));
 export function roadLinks(g, s) {
   return cities(g).filter(
@@ -1188,7 +1339,7 @@ function endDay(g) {
   }));
   const injuries = new Map(g.heroes.map((h) => [h.id, missingHp(h)]));
   const known = new Set(
-    g.enemies.filter((e) => g.seen[idx(e.x, e.y, g)]).map((e) => e.id),
+    g.enemies.filter((e) => isVisible(g, e)).map((e) => e.id),
   );
   const report = {
     battles: g.log.filter(e => e.world === g.jumps+1 && e.day === g.day && e.kind === "battle"),
@@ -1214,6 +1365,7 @@ function endDay(g) {
     p.move = Math.min(p.move, 32);
   }
   for (const c of cities(g)) updateCity(g, c, report);
+  revealAll(g);
   forgeMorning(g, report);
   recallMilitia(g);
   invaders(g);
@@ -1224,7 +1376,7 @@ function endDay(g) {
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
   report.threats = g.enemies
-    .filter((e) => g.seen[idx(e.x, e.y, g)] && !known.has(e.id))
+    .filter((e) => isVisible(g, e) && !known.has(e.id))
     .map((e) => ({ x: e.x, y: e.y }));
   const remaining = new Map(cities(g).map(c => [c.id, c]));
   const producing = new Set(report.output.map(v => v.id));

@@ -432,23 +432,112 @@ function field(g, ui) {
       "focus",
       "soft full",
     );
+  const formatCost = (cost) =>
+    Object.entries(cost)
+      .map(([rk, n]) => n + " " + resName(rk).toLowerCase())
+      .join(" · ");
+  const buildPanel = () => {
+    const tr = W.tile(g, p),
+      isTower = s?.type === "tower",
+      tLv = isTower ? s.level || 1 : 0,
+      r1 = W.TOWER_VISION[tr],
+      r2 = W.TOWER_VISION_2[tr],
+      paveStones = W.roadCost(g, p),
+      paved = W.hasRoad(g, p);
+    const towerBtn = !s
+      ? action(
+          g,
+          "tower",
+          t("Дозорная башня I", "Watchtower I"),
+          "eye",
+          t("Обзор ", "Vision ") + r1 + " · " + formatCost(W.TOWER_COST[0]),
+          hr(W.TOWER_HOURS[0]),
+        )
+      : isTower && tLv < 2
+        ? action(
+            g,
+            "upgradeTower",
+            t("Улучшить башню до II", "Upgrade tower to II"),
+            "eye",
+            t("Обзор ", "Vision ") + r1 + " → " + r2 + " · " + formatCost(W.TOWER_COST[1]),
+            hr(W.TOWER_HOURS[1]),
+          )
+        : isTower
+          ? '<button type="button" class="action-btn" disabled>' +
+            icon("eye") +
+            '<span class="action-name"><b>' +
+            t("Дозорная башня II (макс.)", "Watchtower II (max)") +
+            "</b><small>" +
+            t("Обзор ", "Vision ") +
+            r2 +
+            "</small></span></button>"
+          : "";
+    const paveBtn =
+      tr === 5
+        ? '<button type="button" class="action-btn" disabled>' +
+          icon("map") +
+          '<span class="action-name"><b>' +
+          t("Улучшить дорогу", "Pave road") +
+          "</b><small>" +
+          t("На воде дорогу не проложить", "Cannot pave on water") +
+          "</small></span></button>"
+        : paved
+          ? '<button type="button" class="action-btn" disabled>' +
+            icon("map") +
+            '<span class="action-name"><b>' +
+            t("Дорога проложена", "Road paved") +
+            "</b><small>" +
+            t("Переход через клетку ускорен", "Travel across this tile is faster") +
+            "</small></span></button>"
+          : action(
+              g,
+              "pave",
+              t("Улучшить дорогу", "Pave road"),
+              "map",
+              paveStones +
+                " " +
+                t("камня · ускорит проход вдвое", "stone · halves tile cost"),
+              hr(W.PAVE_HOURS),
+            );
+    return (
+      (!s || isTower
+        ? action(
+            g,
+            "build",
+            t("Основать поселение", "Found settlement"),
+            "castle",
+            t("Ежедневно · ", "Daily · ") +
+              resName(k) +
+              (isTower ? t(" · уберёт башню", " · replaces tower") : "") +
+              (g.finished ? "" : t(" · привлечёт врага", " · draws a foe")),
+            hr(W.buildCost(g)),
+          )
+        : "") +
+      towerBtn +
+      paveBtn +
+      btn("buildMenu:0", t("Вернуться", "Back"), "undo", "soft full")
+    );
+  };
+  if (ui.buildMenu && !c) {
+    return buildPanel();
+  }
+  const canConstruct = !c && (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
   return (
     magic +
     delivery +
     urban +
     alert +
     scryResult(g) +
-    (!s
-      ? action(
-          g,
-          "build",
-          t("Основать поселение", "Found settlement"),
-          "castle",
-          t("Ежедневно · ", "Daily · ") +
-            resName(k) +
-            (g.finished ? "" : t(" · привлечёт врага", " · draws a foe")),
-          hr(W.buildCost(g)),
-        )
+    (canConstruct
+      ? '<button type="button" class="action-btn" data-act="buildMenu:1">' +
+        icon("hammer") +
+        '<span class="action-name"><b>' +
+        t("Стройка", "Build") +
+        "</b><small>" +
+        t("Поселение · Башня · Дорога", "Settlement · Watchtower · Road") +
+        "</small></span>" +
+        icon("chevron", 16) +
+        "</button>"
       : "") +
     action(
       g,
@@ -496,11 +585,12 @@ export function mapView(g, ui, overlay = "", plan) {
     team = W.crew(g),
     sel = ui.cell || p,
     seen = g.seen[W.idx(sel.x, sel.y, g)],
+    liveVis = seen && W.isVisible(g, sel),
     local = W.distance(sel, p) === 0,
     en = W.enemyAt(g),
     s = W.siteAt(g, sel),
     tr = W.tile(g, sel),
-    e = W.enemyAt(g, sel),
+    e = liveVis ? W.enemyAt(g, sel) : null,
     other = g.parties.find((q) => q.id !== p.id && W.distance(q, sel) === 0);
   const canMove = W.distance(sel, p) === 1 ? W.can(g, "move", sel) : "adjacent";
   const name = seen
@@ -569,12 +659,21 @@ export function mapView(g, ui, overlay = "", plan) {
       : "") +
     '<div><span class="eyebrow">' +
     (seen && s?.type === "city"
-        ? [t("Лагерь", "Camp"), t("Деревня", "Village"), t("Город", "City"), t("Великий город", "Great city")][
-            W.townStage(s)
-          ] +
-          t(" · ур. ", " · Lv. ") +
-          W.townLevel(s)
-      : local ? t("Клетка отряда", "Company tile") : t("Выбранная клетка", "Selected tile")) +
+      ? [
+          t("Лагерь", "Camp"),
+          t("Деревня", "Village"),
+          t("Городок", "Town"),
+          t("Крепость", "Fortified town"),
+          t("Великий город", "Great city"),
+          t("Цитадель", "Imperial citadel"),
+        ][W.townStage(s)] +
+        t(" · ур. ", " · Lv. ") +
+        W.townLevel(s)
+      : seen && s?.type === "tower"
+        ? t("Дозорная башня · ур. ", "Watchtower · Lv. ") + (s.level || 1)
+        : local
+          ? t("Клетка отряда", "Company tile")
+          : t("Выбранная клетка", "Selected tile")) +
     " · " +
     sel.x +
     ", " +
@@ -589,12 +688,23 @@ export function mapView(g, ui, overlay = "", plan) {
             resName(W.RES[tr]) +
             " ×" +
             g.rich[W.idx(sel.x, sel.y, g)] / 5 +
-            t(" · дороги ур. ", " · roads Lv. ") +
-            s.resourseLevel.stones
-          : resName(W.RES[tr]) +
-            " · " +
-            t("для поселения ×", "town yield ×") +
-            (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang)) +
+            t(" · дороги ", " · roads ") +
+            s.resourseLevel.stones +
+            t(" · обзор ", " · vision ") +
+            W.cityVision(s)
+          : s?.type === "tower"
+            ? (W.towerVision(g, s)
+                ? t("Обзор ", "Vision ") + W.towerVision(g, s)
+                : t("Ослеплена врагом", "Blinded by enemy")) +
+              " · " +
+              terrainName(tr) +
+              (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "")
+            : resName(W.RES[tr]) +
+              " · " +
+              t("для поселения ×", "town yield ×") +
+              (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang) +
+              (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "") +
+              (!liveVis ? t(" · туман", " · shroud") : "")) +
         "</small>"
       : "") +
     "</div></section>" +
@@ -1247,8 +1357,8 @@ export function guide(page = "basics") {
         "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       );
   if (page === "goal")
     body =

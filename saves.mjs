@@ -121,6 +121,7 @@ export function decode(text, external = false) {
     if (!Gear.validInventory(g) || !restorePortraits(g)) return null;
     g.forge.notifyTier ??= 3;
     g.forge.work ??= 0;
+    if (!Array.isArray(g.roads)) g.roads = [];
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
     g.size ??= SIZE;
@@ -166,7 +167,9 @@ function validImport(g) {
         Number.isSafeInteger(p.move) && crew(g,p.id).length) ||
       !g.heroes.every(h => unit(h) && [0,1].includes(h.groupId)) ||
       !g.enemies.every(e=>pos(e) && number(e.level,1000000)) ||
-      !g.sites.every(s=>pos(s) && ["city","exit","seal","rift"].includes(s.type))) return false;
+      !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift"].includes(s.type) &&
+      (s.type !== "tower" || s.level === 1 || s.level === 2)) ||
+    (g.roads !== undefined && (!Array.isArray(g.roads) || !g.roads.every(k => Number.isInteger(k) && k >= 0 && k < g.seen.length)))) return false;
   for (const c of cities(g)) {
     if (!named(c.name) || !number(c.humans) || !number(c.growth) || !number(c.altar) ||
         !bag(c.resourseLevel) || !bag(c.resourseCurrent) || !bag(c.resourseNeed) ||
