@@ -1,4 +1,4 @@
-import { risk, colors, level } from "./tactics.mjs";
+import { mapForecasts, warning, colors, level } from "./tactics.mjs";
 import {
   cities,
   roadLinks,
@@ -18,7 +18,8 @@ import {
   siteName,
   NAMES,
 } from "./world.mjs";
-import { paintLand, miniature, loadArt, groundReady } from "./landscape.mjs";
+import { renderLand, miniature, loadArt, groundReady, scenery } from "./landscape.mjs";
+import { landJobs } from "./jobs.mjs";
 import { t, lang } from "./ui.mjs";
 import { createTravel, reduced, rider, readyRider, trail } from "./travel.mjs";
 // Native bounds in the regional and imperial atlases.
@@ -141,6 +142,9 @@ export function centerOn(p, reset = false) {
 export function refreshMap(key) {
   live?.refresh(key);
 }
+export function redrawMap() {
+  live?.scheduleDraw();
+}
 export function disposeMap() {
   live?.dispose();
   live = null;
@@ -160,6 +164,30 @@ export const atlasMode = () => mode;
 // the current map, even if the original view was closed during loading.
 const repaint = () => live?.invalidate();
 loadArt(repaint);
+let textures, sentTerrain;
+let threaded = typeof OffscreenCanvas !== "undefined" &&
+  typeof createImageBitmap === "function" && !!OffscreenCanvas.prototype.transferToImageBitmap;
+async function buildBackground(g, view) {
+  // Decode once. The worker retains its own textures and world between views.
+  try {
+    textures ??= scenery();
+    const art = await textures;
+    return await landJobs.run("terrain", () => {
+      const message = { view, size: g.size, seen: Uint8Array.from(g.seen) };
+      const transfer = [message.seen.buffer];
+      if (!sentTerrain) {
+        message.art = art;
+        transfer.push(art.sheet, art.wilds);
+      }
+      if (sentTerrain !== g.terrain) {
+        sentTerrain = g.terrain;
+        message.terrain = Uint8Array.from(g.terrain);
+        transfer.push(message.terrain.buffer);
+      }
+      return { message, transfer };
+    });
+  } catch { return null; }
+}
 export function mountMap(canvas, g, events) {
   disposeMap();
   const ctx = canvas.getContext("2d", { alpha: true }),
@@ -188,6 +216,9 @@ export function mountMap(canvas, g, events) {
   ];
   const travel = createTravel(g, camera, draw);
   let background = null,
+    building = false,
+    zoomTimer = 0,
+    revision = 0,
     yieldLayer = null,
     routes = null,
     queued = 0,
@@ -195,6 +226,7 @@ export function mountMap(canvas, g, events) {
     lastTerrain = g.seen;
   function detachCamera() {
     travel.release();
+    fading?.surface.close?.();
     fading = null;
   }
   const known = new Uint8Array(g.seen.length);
@@ -354,7 +386,8 @@ export function mountMap(canvas, g, events) {
     if (el && el.textContent !== text) el.textContent = text;
   };
   function scheduleDraw() {
-    if (!queued) queued = requestAnimationFrame(draw);
+    // The travel loop already draws the next frame, including worker replies.
+    if (!queued && !travel.moving) queued = requestAnimationFrame(draw);
   }
   function zoom(f, x = w / 2, y = h / 2) {
     readout.hidden = true;
@@ -364,6 +397,12 @@ export function mountMap(canvas, g, events) {
     camera.z = clamp(camera.z * f, Math.max(2, Math.min(w, h) / (SIZE+10)), 152);
     camera.x = clamp(at.x - (x - w / 2) / camera.z, 1, SIZE);
     camera.y = clamp(at.y - (y - h / 2) / camera.z, 1, SIZE);
+    // Reuse the full-resolution layer through a burst of wheel events.
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => {
+      zoomTimer = 0;
+      if (background?.z !== camera.z) scheduleDraw();
+    }, 90);
     scheduleDraw();
   }
   function fit() {
@@ -372,92 +411,104 @@ export function mountMap(canvas, g, events) {
     camera.z = Math.min(w, h) / (SIZE+4);
     draw();
   }
-  // The landscape is expensive to compose. Paint it once with overscan,
-  // then slide the cached surface at subpixel precision as the camera follows.
+  function resetLand(fade = false) {
+    revision++;
+    if (fade && !background) return;
+    fading?.surface.close?.();
+    fading = fade ? background : null;
+    if (!fade) background?.surface.close?.();
+    background = null;
+  }
   function terrain(z, d) {
-    if (z < 12 || !groundReady()) {
-      background = fading = null;
-      ctx.drawImage(
-        base,
-        w / 2 + (0.5 - camera.x) * z,
-        h / 2 + (0.5 - camera.y) * z,
-        SIZE * z,
-        SIZE * z,
-      );
+    const overviewOnly = z < 12 || !groundReady();
+    const pad = Math.ceil(z * 1.45);
+    const distanceToView = layer => Math.max(
+      Math.abs(layer.x - camera.x), Math.abs(layer.y - camera.y),
+    ) * z;
+    const fits = layer => layer && layer.z === z && layer.d === d && distanceToView(layer) <= pad - 2;
+    const preview = zoomTimer && background && distanceToView(background) <= pad - 2 &&
+      Math.abs(z / background.z - 1) < 0.35;
+    if (!overviewOnly && !fits(background) && !building && !preview) {
+      // Anchor the raster on a cell during travel. Otherwise a job that
+      // starts halfway through a stride can leave the resting map blurred.
+      const anchor = value => travel.moving ? Math.round(value) : value;
+      const view = { x: anchor(camera.x), y: anchor(camera.y), z, d,
+        width: w + 2 * pad, height: h + 2 * pad };
+      if (threaded && landJobs.available) {
+        const stamp = revision;
+        building = true;
+        buildBackground(g, view).then(surface => {
+          building = false;
+          if (surface === null) threaded = false;
+          if (ev.signal.aborted || stamp !== revision) surface?.close();
+          else if (surface) {
+            background?.surface.close?.();
+            background = { ...view, surface };
+          }
+          // The camera may have moved while painting. Only request its
+          // latest position and never wait for a frame before accepting input.
+          if (!ev.signal.aborted) scheduleDraw();
+        });
+      } else {
+        background?.surface.close?.();
+        background = { ...view, surface: renderLand(g, view) };
+      }
+    }
+    // While zooming, project the last finished surface into the live camera.
+    // When it no longer overlaps the view, use the known terrain overview.
+    function paint(layer) {
+      const scale = z / layer.z;
+      ctx.drawImage(layer.surface,
+        w / 2 + (layer.x - camera.x) * z - layer.width * scale / 2,
+        h / 2 + (layer.y - camera.y) * z - layer.height * scale / 2,
+        layer.surface.width / layer.d * scale, layer.surface.height / layer.d * scale);
+    }
+    const layer = background || fading;
+    const covers = layer && Math.abs(layer.x - camera.x) * z + w / 2 <= layer.width * z / layer.z / 2 &&
+      Math.abs(layer.y - camera.y) * z + h / 2 <= layer.height * z / layer.z / 2;
+    if (overviewOnly || !covers) {
+      ctx.drawImage(base, w / 2 + (0.5 - camera.x) * z, h / 2 + (0.5 - camera.y) * z,
+        SIZE * z, SIZE * z);
+      if (overviewOnly || !layer || distanceToView(layer) > Math.min(w,h) / 2 || layer.z > z * 1.8) return;
+    }
+    if (!background) {
+      paint(layer);
       return;
     }
-    const pad = Math.ceil(z * 1.45);
-    const offset = (layer) => [
-      (layer.x - camera.x) * z - layer.pad,
-      (layer.y - camera.y) * z - layer.pad,
-    ];
-    if (
-      !background ||
-      background.z !== z ||
-      background.d !== d ||
-      Math.max(
-        Math.abs(background.x - camera.x),
-        Math.abs(background.y - camera.y),
-      ) *
-        z >
-        pad - 2
-    ) {
-      const surface = document.createElement("canvas"),
-        width = w + 2 * pad,
-        height = h + 2 * pad;
-      surface.width = Math.ceil(width * d);
-      surface.height = Math.ceil(height * d);
-      const back = surface.getContext("2d");
-      back.setTransform(d, 0, 0, d, 0, 0);
-      const spanX = width / 2 / z + 1.25,
-        spanY = height / 2 / z + 1.25;
-      paintLand(
-        back,
-        g,
-        z,
-        (x) => width / 2 + (x - camera.x) * z,
-        (y) => height / 2 + (y - camera.y) * z,
-        Math.max(1, Math.floor(camera.x - spanX)),
-        Math.max(1, Math.floor(camera.y - spanY)),
-        Math.min(SIZE, Math.ceil(camera.x + spanX)),
-        Math.min(SIZE, Math.ceil(camera.y + spanY)),
-      );
-      background = { surface, x: camera.x, y: camera.y, z, d, pad };
-    }
-    const paint = (layer) =>
-      ctx.drawImage(
-        layer.surface,
-        ...offset(layer),
-        layer.surface.width / d,
-        layer.surface.height / d,
-      );
     const phase = travel.sample(party(g)).phase ?? 1;
-    if (
-      fading &&
-      fading.z === z &&
-      phase < 0.87 &&
-      Math.max(Math.abs(fading.x - camera.x), Math.abs(fading.y - camera.y)) *
-        z <
-        pad - 2
-    ) {
-      const fraction = Math.min(1, phase / 0.87);
+    if (fits(fading) && phase < 0.87) {
+      const fraction = phase / 0.87;
       paint(fading);
       ctx.globalAlpha = fraction * fraction * (3 - 2 * fraction);
       paint(background);
       ctx.globalAlpha = 1;
     } else {
+      fading?.surface.close?.();
       fading = null;
       paint(background);
     }
   }
-  const forecasts = new Map();
-  function tint(v) {
-    const id = g.selected + ":" + v.level;
-    if (!forecasts.has(id)) forecasts.set(id, colors[risk(g, v)]);
-    return forecasts.get(id);
+  let forecasts;
+  function forecast(v) {
+    if (forecasts?.selected !== g.selected) {
+      forecasts?.stop();
+      forecasts = mapForecasts(g, () => {
+        fillWarnings();
+        scheduleDraw();
+      });
+    }
+    return forecasts.get(v.level);
+  }
+  function fillWarnings() {
+    for (const node of document.querySelectorAll(".map-side [data-threat]")) {
+      const enemy = g.enemies.find(e => e.id === Number(node.dataset.threat));
+      if (enemy && forecast(enemy)) node.outerHTML = warning(g, enemy);
+    }
   }
   function refresh(key) {
-    forecasts.clear();
+    forecasts?.stop();
+    forecasts = null;
+    fillWarnings();
     if (key && key !== "move") routes = null;
     over = null;
     readout.hidden = true;
@@ -468,9 +519,8 @@ export function mountMap(canvas, g, events) {
       revealOverview();
     }
     if (reset || (key === "move" && revealOverview(party(g)))) {
-      fading = !reset && !reduced.matches ? background : null;
+      resetLand(!reset && !reduced.matches);
       yieldLayer = null;
-      background = null;
       lastTerrain = g.seen;
     }
     if (key) travel.refresh(key);
@@ -785,7 +835,7 @@ export function mountMap(canvas, g, events) {
           .join("+");
         const tag = enemy ? "⚔" : ally ? "⚑" : "⛨";
         const ink = enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";
-        const bg = enemy ? tint(v) : ally ? "#123e5e" : "#164739";
+        const bg = enemy ? colors[forecast(v)?.n ?? 4] : ally ? "#123e5e" : "#164739";
         const font = z < 58 ? 12 : 14;
         const label = [cx, cy + z * 0.34, tag + " " + levels, ink, bg, font];
         labels.push(label);
@@ -998,7 +1048,7 @@ export function mountMap(canvas, g, events) {
     w = r.width;
     h = r.height;
     yieldLayer = null;
-    background = fading = null;
+    resetLand();
     canvas.width = Math.round(w * d);
     canvas.height = Math.round(h * d);
     draw();
@@ -1101,23 +1151,27 @@ export function mountMap(canvas, g, events) {
   live = {
     g,
     draw,
+    scheduleDraw,
     zoom,
     fit,
     refresh,
     settle: travel.finish,
     invalidate: () => {
-      background = fading = null;
+      if (!threaded || !landJobs.available) resetLand();
       yieldLayer = null;
       scheduleDraw();
     },
     dispose: () => {
+      forecasts?.stop();
       cancelAnimationFrame(queued);
+      clearTimeout(zoomTimer);
       clearTimeout(glintTimer);
       travel.dispose();
-      background = fading = null;
+      resetLand();
       ev.abort();
       obs.disconnect();
     },
   };
+  fillWarnings();
   resize();
 }

@@ -1,4 +1,5 @@
 import {readSlot} from "./saves.mjs";
+import { mapJobs } from "./jobs.mjs";
 import * as W from "./world.mjs";
 import * as B from "./combat.mjs";
 import * as H from "./hero.mjs";
@@ -70,9 +71,15 @@ export const riskName = (i) =>
     t("Победа маловероятна", "Victory unlikely"),
     t("Прогноз недоступен", "No forecast"),
   ][i];
+const forecastKey = (team, selected) => JSON.stringify([selected, team]) + ":";
+function remember(key, result) {
+  if (cache.size >= 300) cache.delete(cache.keys().next().value);
+  cache.set(key, result);
+  return result;
+}
 export function estimate(g, e) {
-  let team = ranks(g),
-    key = JSON.stringify([team, e.level]);
+  const team = ranks(g),
+    key = forecastKey(team, g.selected) + e.level;
   if (cache.has(key)) return cache.get(key);
   let wins = 0, pending = 0;
   const invalid = B.validateFormation(team, g.selected).error;
@@ -90,10 +97,48 @@ export function estimate(g, e) {
   const rank = n => n >= 8 ? 0 : n >= 5 ? 1 : n >= 2 ? 2 : 3;
   // Unfinished fights are neither wins nor losses. Show a category only if stable.
   const n = invalid || e.level > 2000 || rank(wins) !== rank(wins + pending) ? 4 : rank(wins);
-  const result = { n, wins, pending, invalid };
-  if (cache.size > 300) cache.clear();
-  cache.set(key, result);
-  return result;
+  return remember(key, { n, wins, pending, invalid });
+}
+// One forecast per distinct strength. A formation change creates a new
+// reader, so returning estimates never recolour a different company.
+export function mapForecasts(g, ready) {
+  const selected = g.selected, heroes = structuredClone(ranks(g));
+  const team = { selected, heroes, parties: [{ id: selected }] }, prefix = forecastKey(heroes, selected);
+  const found = new Map(), pending = new Set();
+  let busy = false, stopped = false;
+  async function process() {
+    if (stopped) return;
+    const levels = [...pending].slice(0, 6);
+    const results = await mapJobs.run("forecast", () => ({ message: { team, levels } }));
+    if (stopped || selected !== g.selected || results === undefined) return;
+    for (const [i, level] of levels.entries()) {
+      const result = results ? remember(prefix + level, results[i]) : estimate(team, { level });
+      found.set(level, result);
+      pending.delete(level);
+    }
+    ready();
+    busy = pending.size > 0;
+    if (busy) queueMicrotask(process);
+  }
+  return {
+    selected,
+    stop() { stopped = true; },
+    get(level) {
+      const known = found.get(level) || cache.get(prefix + level);
+      if (known) return known;
+      if (!mapJobs.available) return estimate(team, { level });
+      pending.add(level);
+      if (!busy) {
+        busy = true;
+        queueMicrotask(process);
+      }
+    },
+  };
+}
+export function mapWarning(g, e) {
+  if (!mapJobs.available || cache.has(forecastKey(ranks(g), g.selected) + e.level)) return warning(g,e);
+  return '<div class="danger-note" data-threat="' + e.id + '" style="--risk:' + colors[4] + '">' +
+    t("Рассчитываем прогноз боя…", "Calculating battle forecast…") + '</div>';
 }
 export const risk = (g,e) => estimate(g,e).n;
 export function estimateText(g,e) {

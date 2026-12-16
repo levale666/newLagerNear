@@ -2,6 +2,7 @@ import * as D from "./display.mjs";
 import {battleMarks} from "./battle-marks.mjs";
 import * as T from "./tactics.mjs";
 import * as J from "./journey.mjs";
+import { mapJobs } from "./jobs.mjs";
 import { openForge, forgeDialog, forgeCompanies, handleForge, updateForgeSelection } from "./forge.mjs";
 import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
@@ -46,6 +47,7 @@ import {
 import {
   mountMap,
   refreshMap,
+  redrawMap,
   disposeMap,
   setInspect,
   centerOn,
@@ -187,7 +189,9 @@ function timeDebt(p) {
     labelLine(t("Свободные часы появятся утром дня","Free hours on day"),g.day+ready) +
     '</div><p>'+t("Пока отряд отдыхает, управляйте остальными или завершайте день.", "Use your other companies or end the day while this one rests.")+'</p>';
 }
+let guidance = null;
 function persist() {
+  guidance = null;
   const p = g && W.party(g);
   if (p && !g.debtSeen && p.move < 0 && !g.battle && !W.captured(g)) {
     g.debtSeen = true;
@@ -296,6 +300,32 @@ function navigation(view, top = true) {
   render();
   if (top) window.scrollTo({ top: 0, behavior: "instant" });
 }
+// Inspection and layer toggles share the current route. Every committed game
+// action or full render invalidates both the result and its pending callback.
+function currentMap(overlay = "") {
+  if (!guidance && !J.progress(g).off) {
+    const request = guidance = { plan: null };
+    const heavy = g.enemies.some(e => g.seen[W.idx(e.x,e.y,g)]) ||
+      g.seen.reduce((n, bit) => n + bit, 0) > 1024;
+    if (!heavy || !mapJobs.available) request.plan = J.advice(g);
+    else {
+      const world = g, language = lang, selected = g.selected;
+      mapJobs.run("guide", () => ({
+        message: { language, world: J.guideSnapshot(world) },
+      })).then(plan => {
+        if (request !== guidance || g !== world || ui.view !== "map" ||
+            selected !== g.selected || language !== lang || plan === undefined) return;
+        request.plan = plan ?? J.advice(g);
+        const hud = screen.querySelector(".map-hud");
+        if (!hud) return;
+        hud.outerHTML = J.mission(g, ui, request.plan);
+        placeWindows();
+        redrawMap();
+      });
+    }
+  }
+  return mapView(g, ui, overlay, guidance?.plan);
+}
 // Keep the active canvas and its gesture/animation state alive between turns.
 function updateMap(key, resetHeroesScroll = false) {
   screen
@@ -306,7 +336,7 @@ function updateMap(key, resetHeroesScroll = false) {
     return;
   }
   const fragment = document.createElement("template");
-  fragment.innerHTML = shell(g, ui, mapView(g, ui));
+  fragment.innerHTML = shell(g, ui, currentMap());
   const side = screen.querySelector(".map-side");
   const scroll = side.scrollTop;
   side.replaceChildren(
@@ -325,6 +355,7 @@ function updateMap(key, resetHeroesScroll = false) {
 }
 let previousView = "";
 function render() {
+  guidance = null;
   if (animating) animating.abort();
   disposeMap();
   clearTimeout(combatTimer);
@@ -342,7 +373,7 @@ function render() {
     } else if (ui.view === "battle") ui.view = "map";
     const bodyHtml =
       ui.view === "map"
-        ? mapView(g, ui, ui.heroesOpen ? heroesView(g, ui) : "")
+        ? currentMap(ui.heroesOpen ? heroesView(g, ui) : "")
         : (
             {
               heroes: heroesView,
@@ -713,7 +744,7 @@ function drawDialog() {
   switch (m) {
     case "next":
       title = t("Путь экспедиции", "Expedition path");
-      body = J.roadmap(g);
+      body = J.roadmap(g, guidance?.plan);
       break;
     case "dawn":
       wide = true;
@@ -1127,7 +1158,7 @@ function drawDialog() {
 // Guidance only changes the view and keyboard focus. It never executes the suggested order.
 function pointToGoal() {
   flash.classList.remove("shown");
-  const a = J.advice(g);
+  const a = guidance?.plan ?? J.advice(g);
   let target = a.act;
   const p = W.party(g);
   if (!a.path.length && ui.cell && W.distance(ui.cell, p)) {
@@ -1456,7 +1487,9 @@ function action(value) {
       }
       setCell(W.party(g), true);
       persist();
+      const wasMap = ui.view === "map";
       navigation("map");
+      if (wasMap) updateMap();
       if (key === "follow") pointToGoal();
       return;
     }
@@ -1617,8 +1650,7 @@ function action(value) {
         stepTutorial(key);
         persist();
         if (ui.view === "map" && ui.heroesOpen) {
-          syncHeroes();
-          refreshMap();
+          updateMap();
         } else render();
         msg(H.talentText(r.talent, lang));
       }

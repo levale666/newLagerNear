@@ -1067,7 +1067,19 @@ export function report(g, full = false) {
     "dawn-line",
   );
 }
-export function mission(g, ui) {
+// Keep the worker snapshot independent of inventory size and history.
+// progress() has already initialized journey on the live world.
+export function guideSnapshot(g) {
+  return {
+    selected: g.selected, size: g.size, day: g.day, jumps: g.jumps,
+    stage: g.stage, closed: g.closed, finished: g.finished, journey: g.journey,
+    terrain: Uint8Array.from(g.terrain), seen: Uint8Array.from(g.seen), rich: Uint8Array.from(g.rich),
+    parties: g.parties, enemies: g.enemies, heroes: g.heroes,
+    sites: g.sites.map(({ledger, smithyStart, ...site}) => site),
+    forge: { pile: {length: g.forge.pile.length}, store: {length: g.forge.store.length} },
+  };
+}
+export function mission(g, ui, plan) {
   const j = progress(g);
   if (j.off) {
     ui.path = [];
@@ -1077,7 +1089,12 @@ export function mission(g, ui) {
       "</div>"
     );
   }
-  const a = advice(g);
+  if (plan === null) {
+    ui.path = [];
+    return '<div class="map-hud trail-head slim" aria-busy="true">' +
+      btn("next", t("Ищем путь…", "Finding a route…"), "compass", "quest-link") + "</div>";
+  }
+  const a = plan ?? advice(g);
   ui.path = j.fold ? [] : a.path;
   const short =
     chapters()[a.chapter - 1] ||
@@ -1149,10 +1166,10 @@ const check = (ok, title) =>
   icon(ok ? "check" : "focus", 15) +
   title +
   "</li>";
-export function roadmap(g) {
+export function roadmap(g, plan) {
   const j = progress(g),
     done = completed(g),
-    a = advice(g),
+    a = plan ?? advice(g),
     team = crew(g);
   const tasks = [
     [

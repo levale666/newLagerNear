@@ -1,7 +1,7 @@
 export let lang = "ru";
 export function setLang(value) {
   lang = value === "en" ? "en" : "ru";
-  document.documentElement.lang = lang;
+  if (typeof document !== "undefined") document.documentElement.lang = lang;
 }
 export const t = (ru, en) => (lang === "ru" ? ru : en);
 export const esc = (value) =>

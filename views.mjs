@@ -351,7 +351,7 @@ function field(g, ui) {
       t("В строю ", "Ready to fight ") +
       n +
       "/5</p>" +
-      (enemy.hold ? "" : T.warning(g, enemy)) +
+      (enemy.hold ? "" : T.mapWarning(g, enemy)) +
       alert +
       btn(
         "prepare",
@@ -491,7 +491,7 @@ function field(g, ui) {
     "</div>"
   );
 }
-export function mapView(g, ui, overlay = "") {
+export function mapView(g, ui, overlay = "", plan) {
   const p = W.party(g),
     team = W.crew(g),
     sel = ui.cell || p,
@@ -517,7 +517,7 @@ export function mapView(g, ui, overlay = "") {
       "World map. Arrow keys move, scroll to zoom.",
     ) +
     '"></canvas><div class="map-readout" hidden></div>' +
-    J.mission(g, ui) +
+    J.mission(g, ui, plan) +
     '<div class="map-compass"><span>N</span>' +
     compassRose() +
     '</div><canvas class="mini-map" width="200" height="200" aria-label="' +
@@ -620,7 +620,7 @@ export function mapView(g, ui, overlay = "") {
       : "") +
     (en && !W.captured(g) ? field(g, ui) : "") +
     (seen && s?.type === "city" ? cityOverview(g,s) : "") +
-    (!local && seen && e ? T.warning(g, e) : "") +
+    (!local && seen && e ? T.mapWarning(g, e) : "") +
     (other && !local
       ? '<p class="counsel">' +
         esc(W.partyName(other, lang)) +

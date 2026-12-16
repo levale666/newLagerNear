@@ -35,6 +35,22 @@ function noise(x, y) {
 const data = new Map(), span = 4, pixelBudget = 16 * 1024 * 1024;
 let sheet, wilds, beasts, grass, field, pixelsUsed = 0, groundPending = true;
 export const groundReady = () => !groundPending;
+// Only the two scenery sheets cross the worker boundary. Enemy markers,
+// portraits and moving units are always painted on the live map.
+export async function scenery() {
+  await Promise.all([sheet.decode(), wilds.decode()]);
+  return { sheet: await createImageBitmap(sheet), wilds: await createImageBitmap(wilds), grass };
+}
+export function installScenery(art) {
+  ({ sheet, wilds, grass } = art);
+}
+function surfaceOf(width, height) {
+  if (typeof document === "undefined") return new OffscreenCanvas(width, height);
+  const c = document.createElement("canvas");
+  c.width = width;
+  c.height = height;
+  return c;
+}
 export function loadArt(refresh) {
   if (sheet) return;
   sheet = new Image();
@@ -93,8 +109,7 @@ function patch(g, x0, y0, res) {
   }
   if (left >= right || top >= bottom) return entry?.surface;
   if (!entry) {
-    const surface = document.createElement("canvas");
-    surface.width = surface.height = side;
+    const surface = surfaceOf(side, side);
     entry = { surface, mask };
     data.set(key, entry);
     pixelsUsed += side * side;
@@ -188,7 +203,7 @@ export function miniature(ctx, id, x, y, size) {
     return true;
   }
   if (id >= 16) {
-    if (!wilds?.naturalWidth) return false;
+    if (!wilds?.width) return false;
     const slot = id - 16,
       col = slot % 3,
       n = wilds.width / 3;
@@ -217,7 +232,7 @@ export function miniature(ctx, id, x, y, size) {
     );
     return true;
   }
-  if (!sheet?.naturalWidth) return false;
+  if (!sheet?.width) return false;
   const n = sheet.width / 4;
   const cut = [0, 313, 606, 927, 1253];
   const row = id >> 2;
@@ -234,19 +249,52 @@ export function miniature(ctx, id, x, y, size) {
   );
   return true;
 }
+function bounds(g, view) {
+  const {width, height, z, x, y} = view;
+  const dx = width / 2 / z + 1.25, dy = height / 2 / z + 1.25;
+  return [
+    Math.max(1, Math.floor(x - dx)), Math.max(1, Math.floor(y - dy)),
+    Math.min(g.size, Math.ceil(x + dx)), Math.min(g.size, Math.ceil(y + dy)),
+  ];
+}
+export function renderLand(g, view) {
+  const {width, height, d, z} = view;
+  const surface = surfaceOf(Math.ceil(width * d), Math.ceil(height * d));
+  const ctx = surface.getContext("2d");
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  paintLand(ctx, g, z, x => width / 2 + (x - view.x) * z,
+    y => height / 2 + (y - view.y) * z, ...bounds(g, view));
+  return surface;
+}
+
+const resolution = z => z < 32 ? 14 : z < 65 ? 28 : 48;
+const align = n => 1 + span * Math.floor((n - 1) / span);
+
+// Warm one ring of already revealed terrain. Never evict visible patches
+// to speculate about a pan, and yield between patches for new view requests.
+export function* neighbours(g, view) {
+  const [left, top, right, bottom] = bounds(g, view);
+  const res = resolution(view.z);
+  for (let y = align(top) - span; y <= bottom + span; y += span)
+    for (let x = align(left) - span; x <= right + span; x += span) {
+      if (!valid(x, y, g) || (x >= align(left) && x <= right && y >= align(top) && y <= bottom)) continue;
+      if (pixelsUsed + (res * span) ** 2 > pixelBudget) return;
+      if (!data.has(res + ":" + x + ":" + y) && patch(g, x, y, res)) yield;
+    }
+}
 export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom) {
   if (g.terrain !== field) {
     field = g.terrain;
     data.clear();
     pixelsUsed = 0;
   }
-  for (let y = 1 + span * Math.floor((top - 1) / span); y <= bottom; y += span)
+  for (let y = align(top); y <= bottom; y += span)
     for (
-      let x = 1 + span * Math.floor((left - 1) / span);
+      let x = align(left);
       x <= right;
       x += span
     ) {
-      const c = patch(g, x, y, z < 32 ? 14 : z < 65 ? 28 : 48);
+      const c = patch(g, x, y, resolution(z));
       if (c) {
         const ax = Math.round(sx(x - 0.5)),
           ay = Math.round(sy(y - 0.5));
