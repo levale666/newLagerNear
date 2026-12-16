@@ -262,20 +262,138 @@ export function createMonsterPack(
   });
 }
 
+const ATB_THRESHOLD = 1000;
+const ROUND_CLOCK = 10;
+const QUEUE_LENGTH = 10;
+
 export function initiative(unit) {
   const weapon = unit.weapon.equipmentClass;
   return unit.level + unit[ATTACK[weapon]].mainStat + unit[ATTRIBUTE[weapon]]*2 +
     Gear.stats(unit.weapon,"weapon",unit).initiative + Gear.stats(unit.armour,"armour",unit).initiative;
 }
 
-function rollOrder(battle, rng) {
+// Smooth, strictly monotonic speed curve for continuous turn order.
+// Heavy plate (negative initiative) slows down to a soft floor (~35) instead of stalling;
+// high-tier monsters keep scaling progressively without exploding into extreme turn loops.
+export function turnSpeed(unit) {
+  const raw = initiative(unit);
+  if (raw >= 0) return Math.round(60 + (140 * raw) / (raw + 130));
+  return Math.round(35 + (25 * 50) / (50 - raw));
+}
+
+function compareReady(a, b) {
+  return (
+    b.speed - a.speed ||
+    b.raw - a.raw ||
+    (a.groupId === PLAYER ? 0 : 1) - (b.groupId === PLAYER ? 0 : 1) ||
+    a.id - b.id
+  );
+}
+
+function syncSpeeds(battle) {
   battle.initiative = {};
+  battle.speed = {};
+  for (const unit of battle.units) {
+    battle.initiative[unit.id] = initiative(unit);
+    battle.speed[unit.id] = turnSpeed(unit);
+  }
+}
+
+function nextTurnDt(entries) {
+  let best = null;
+  let minDt = Infinity;
+  for (const e of entries) {
+    const dt = e.gauge >= ATB_THRESHOLD ? 0 : (ATB_THRESHOLD - e.gauge) / e.speed;
+    if (
+      dt < minDt - 1e-9 ||
+      (Math.abs(dt - minDt) <= 1e-9 && (!best || compareReady(e, best) < 0))
+    ) {
+      minDt = dt;
+      best = e;
+    }
+  }
+  return { best, minDt };
+}
+
+function buildQueue(battle, activeId, count = QUEUE_LENGTH) {
   const living = battle.units.filter((unit) => unit.currentHp > 0);
-  for (const unit of living)
-    battle.initiative[unit.id] = initiative(unit) + roll(rng, 0, 10);
-  battle.order = living
-    .sort((a, b) => battle.initiative[b.id] - battle.initiative[a.id])
-    .map((unit) => unit.id);
+  if (!living.length) return [];
+  const entries = living.map((unit) => ({
+    id: unit.id,
+    groupId: unit.groupId,
+    raw: battle.initiative[unit.id] ?? initiative(unit),
+    speed: battle.speed[unit.id] ?? turnSpeed(unit),
+    gauge: unit.id === activeId ? 0 : (battle.gauge[unit.id] ?? 0),
+  }));
+  const queue = activeId != null && living.some((u) => u.id === activeId) ? [activeId] : [];
+  while (queue.length < count) {
+    const { best, minDt } = nextTurnDt(entries);
+    if (!best) break;
+    if (minDt > 0) {
+      for (const e of entries) e.gauge += e.speed * minDt;
+    }
+    best.gauge = Math.max(0, best.gauge - ATB_THRESHOLD);
+    queue.push(best.id);
+  }
+  return queue;
+}
+
+function ensureAtb(battle) {
+  if (battle.gauge && battle.speed && typeof battle.clock === "number") return;
+  syncSpeeds(battle);
+  battle.gauge = {};
+  battle.clock = (battle.completedRounds || 0) * ROUND_CLOCK;
+  const remaining = (battle.order || []).slice(battle.cursor || 0);
+  const living = battle.units.filter((u) => u.currentHp > 0);
+  for (const u of living) {
+    const idx = remaining.indexOf(u.id);
+    if (idx === 0) battle.gauge[u.id] = ATB_THRESHOLD;
+    else if (idx > 0) battle.gauge[u.id] = Math.max(0, ATB_THRESHOLD - idx * 75);
+    else battle.gauge[u.id] = 0;
+  }
+  const activeId = remaining.find((id) => living.some((u) => u.id === id)) ?? living[0]?.id;
+  if (activeId != null) {
+    battle.order = buildQueue(battle, activeId);
+    battle.cursor = 0;
+  }
+}
+
+function initAtb(battle, rng) {
+  syncSpeeds(battle);
+  battle.gauge = {};
+  battle.clock = 0;
+  const living = battle.units.filter((unit) => unit.currentHp > 0);
+  for (const unit of living) {
+    // Small opening stagger so equal-speed units don't always act in fixed ID order.
+    battle.gauge[unit.id] = roll(rng, 0, 120);
+  }
+  stepAtb(battle);
+}
+
+function stepAtb(battle) {
+  syncSpeeds(battle);
+  const living = battle.units.filter((unit) => unit.currentHp > 0);
+  if (!living.length) {
+    battle.order = [];
+    battle.cursor = 0;
+    return;
+  }
+  const entries = living.map((unit) => ({
+    id: unit.id,
+    groupId: unit.groupId,
+    raw: battle.initiative[unit.id],
+    speed: battle.speed[unit.id],
+    gauge: battle.gauge[unit.id] ?? 0,
+  }));
+  const { best, minDt } = nextTurnDt(entries);
+  if (minDt > 0) {
+    battle.clock += minDt;
+    for (const e of entries) battle.gauge[e.id] = e.gauge + e.speed * minDt;
+  }
+  battle.gauge[best.id] = ATB_THRESHOLD;
+  battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
+  battle.round = battle.completedRounds + 1;
+  battle.order = buildQueue(battle, best.id);
   battle.cursor = 0;
 }
 
@@ -354,7 +472,7 @@ export function createBattle(
       unit.currentHp - Math.max(0, unit.battleBase - unit.health.damage),
     );
   }
-  rollOrder(battle, rng);
+  initAtb(battle, rng);
   addEvent(battle, "start");
   return battle;
 }
@@ -515,14 +633,11 @@ function strike(battle, actor, target, rng) {
   }
 }
 
-function advance(battle, rng) {
-  do {
-    battle.cursor++;
-  } while (
-    battle.cursor < battle.order.length &&
-    getUnit(battle, battle.order[battle.cursor]).currentHp <= 0
-  );
-  if (battle.cursor === battle.order.length) battle.completedRounds++;
+function advance(battle, actorId) {
+  ensureAtb(battle);
+  if (actorId != null && battle.gauge[actorId] != null) {
+    battle.gauge[actorId] = Math.max(0, battle.gauge[actorId] - ATB_THRESHOLD);
+  }
   const living = battle.units.filter((unit) => unit.currentHp > 0);
   if (!living.some((unit) => unit.groupId === ENEMY)) {
     battle.status = "victory";
@@ -536,10 +651,11 @@ function advance(battle, rng) {
     battle.status = "defeat";
   }
   if (battle.status !== "active") {
+    battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
+    battle.round = battle.completedRounds + 1;
     addEvent(battle, battle.status);
-  } else if (battle.cursor === battle.order.length) {
-    battle.round++;
-    rollOrder(battle, rng);
+  } else {
+    stepAtb(battle);
   }
 }
 
@@ -600,7 +716,7 @@ export function takeAction(battle, action, targetId = null, rng = Math.random) {
   } else {
     return { ok: false, error: "invalidAction" };
   }
-  advance(battle, rng);
+  advance(battle, actor.id);
   return { ok: true, status: battle.status };
 }
 

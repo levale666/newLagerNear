@@ -843,8 +843,12 @@ export function unitDetails(g, id) {
       : "") +
     loadout(g,unit,true) +
     labelLine(
-      t("Инициатива в раунде", "Round initiative"),
-      battle.initiative[unit.id] ?? "—",
+      t("Скорость хода", "Turn speed"),
+      (battle.speed?.[unit.id] ?? B.turnSpeed(unit)) +
+        " (" +
+        t("иниц. ", "init. ") +
+        (battle.initiative?.[unit.id] ?? B.initiative(unit)) +
+        ")",
     ) +
     (unit.partyPosition === 5
       ? '<p class="reason">' +
@@ -895,7 +899,7 @@ export function battleView(g, ui) {
   const upcoming = b.order
     .slice(b.cursor)
     .map((id) => b.units.find((q) => q.id === id))
-    .filter((q) => q.currentHp > 0);
+    .filter((q) => q && q.currentHp > 0);
   const order = over
     ? ""
     : '<div class="initiative-order"><span>' +
@@ -903,15 +907,19 @@ export function battleView(g, ui) {
       "</span>" +
       upcoming
         .map(
-          (q) =>
+          (q, i) =>
             '<span class="initiative-unit ' +
             (q.groupId === 666 ? "enemy" : "") +
+            (i === 0 ? " is-now" : "") +
             '" title="' +
             nm(q) +
             " · " +
-            t("Инициатива ", "Initiative ") +
-            b.initiative[q.id] +
-            '">' +
+            t("Скорость ", "Speed ") +
+            (b.speed?.[q.id] ?? B.turnSpeed(q)) +
+            " (" +
+            t("иниц. ", "init. ") +
+            (b.initiative?.[q.id] ?? B.initiative(q)) +
+            ')">' +
             portrait(q) +
             "<small>" +
             q.partyPosition +
