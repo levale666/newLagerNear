@@ -113,7 +113,7 @@
 .ig-filters {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:12px 0 8px}
 .ig-view-modes {display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none}
 .ig-view-modes .ig-chip {padding:5px 9px;font-size:.88em}
-.ig-tier-pill {display:none}
+.ig-card > .ig-tier-pill {display:none}
 .ig-hint {padding:6px 0 12px}
 .ig-grid,.ig-slots,.ig-compare,.ig-work,.ig-choices {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .ig-grid {grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr))}

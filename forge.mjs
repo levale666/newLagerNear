@@ -130,9 +130,13 @@ function filtered(g, u, h) {
   const list = u.tab === "work"
     ? [...g.forge.pile, ...g.forge.store, ...(h ? I.slots.map(s => h[s]).filter(i => i.id) : [])]
     : g.forge[u.tab];
+  const fit = u.kind === "fit" && h && !(u.tab === "store" && u.recycle);
+  const cls = fit ? h.weapon.equipmentClass : 0;
   return list
     .filter(i => (u.tab !== "work" || I.craftable(i)) &&
-      (!u.kind || i.slot === u.kind || I.type(i) === Number(u.kind)))
+      (fit
+        ? i.equipmentClass === cls
+        : (!u.kind || u.kind === "fit" || i.slot === u.kind || I.type(i) === Number(u.kind))))
     .sort(I.order);
 }
 
@@ -140,7 +144,7 @@ function reforgeGroups(g, kindFilter = "") {
   const map = new Map();
   for (const q of [...g.forge.pile, ...g.forge.store]) {
     if (q.locked || q.tier < 1 || q.tier >= 5) continue;
-    if (kindFilter && q.slot !== kindFilter && I.type(q) !== Number(kindFilter)) continue;
+    if (kindFilter && kindFilter !== "fit" && q.slot !== kindFilter && I.type(q) !== Number(kindFilter)) continue;
     const key = `${q.slot}-${q.tier}`;
     if (!map.has(key)) map.set(key, { key, slot: q.slot, tier: q.tier, items: [] });
     map.get(key).items.push(q);
@@ -168,7 +172,7 @@ function reforgePicksFor(u, group) {
 
 export function openForge(g, ui, hero) {
   const h = W.crew(g).find(x => x.id === hero) || W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
-  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: "", selected: 0, picks: [] };
+  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: I.inTown(g) && h ? "fit" : "", selected: 0, picks: [] };
 }
 
 function reset(u, selected = 0) {
@@ -426,7 +430,7 @@ function reforgePanel(g, u) {
 // A selection never changes the order, contents or filters of a normal grid.
 // Keep the cards and company list mounted, including keyboard focus.
 export function updateForgeSelection(dialog, g, u, cmd) {
-  if (u.tab === "work" || u.recycle || !["item", "ask", "cancel", "hero"].includes(cmd)) return false;
+  if (u.tab === "work" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
   if (u.confirm === "bulk" || dialog.querySelector('[data-act="ig:bulk"]')) return false;
   const grid = dialog.querySelector(".ig-grid");
   const filters = dialog.querySelector(".ig-filters");
@@ -472,13 +476,19 @@ export function forgeDialog(g, ui) {
       ? t("Через Врата пройдут только надетые вещи и хранилище. Сверх 150 вещей слабейшие без замка уйдут в утиль.", "Only equipped and stored items cross the gate. Above 150 items the weakest unlocked ones are recycled.")
       : "";
   const viewMode = VIEW_MODES.includes(u.view) ? u.view : "full";
+  const fitActive = u.kind === "fit" && !!h && !batch && !(work && workMode === "reforge");
+  const fitClass = fitActive ? h.weapon.equipmentClass : 0;
+  const kindPressed = k =>
+    fitActive
+      ? k === String(fitClass) || k === String(fitClass + 3)
+      : (u.kind === "fit" ? k === "" : u.kind === k);
   const kinds = [t("Все", "All"), t("Оружие", "Weapons"), t("Броня", "Armour"), ...[1, 2, 3, 4, 5, 6].map(title)];
   const viewSwitch = `<div class="ig-view-modes" role="group" aria-label="${t("Режим отображения", "View mode")}">
     ${chip("view:full", t("Полный", "Full"), viewMode === "full")}
     ${chip("view:compact", t("Компакт", "Compact"), viewMode === "compact")}
     ${chip("view:icons", t("Иконки", "Icons"), viewMode === "icons")}
   </div>`;
-  const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], u.kind === k)).join("")}</div>${viewSwitch}</div>`;
+  const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], kindPressed(k))).join("")}</div>${viewSwitch}</div>`;
 
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
   if (work && workMode === "reforge") return `<div class="ig">${toolbar}${workBar}${filters}${reforgePanel(g, u)}</div>`;
@@ -560,6 +570,7 @@ export function handleForge(g, ui, cmd, arg) {
     case "recycle":
       if (u.tab !== "store" || !f.store.length) return;
       u.recycle = u.recycle ? null : { tier: 0, keep: new Set() };
+      if (u.recycle && u.kind === "fit") u.kind = "";
       reset(u); break;
     case "storeTier":
       if (!u.recycle || !Number.isInteger(n) || n < 0 || n > 5) return;
@@ -586,6 +597,8 @@ export function handleForge(g, ui, cmd, arg) {
     case "hero":
       if (!h || !W.crew(g).some(q => q.id === n)) return;
       u.hero = n;
+      if (!(u.tab === "store" && u.recycle) && !(u.tab === "work" && u.workMode === "reforge"))
+        u.kind = "fit";
       if (i && I.owner(g, i)) reset(u);
       break;
     case "party": {
@@ -594,6 +607,8 @@ export function handleForge(g, ui, cmd, arg) {
       g.selected = p.id;
       const next = W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
       u.hero = next ? next.id : 0;
+      if (!(u.tab === "store" && u.recycle) && !(u.tab === "work" && u.workMode === "reforge"))
+        u.kind = I.inTown(g) && next ? "fit" : "";
       if (i && I.owner(g, i)) reset(u);
       else u.confirm = "";
       changed = true;
