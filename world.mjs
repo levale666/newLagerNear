@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10ce";
+export const VERSION = "0.10cf";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -1511,4 +1511,51 @@ export function surrender(g) {
     partyName(p,"ru")+" · Сдача · Сила врага "+e.level+". Отряд в плену.",
     partyName(p,"en")+" · Surrender · Enemy strength "+e.level+". Company captured.", "battle")};
 
+}
+export function portalResetAvailable(g) {
+  if (!g) return false;
+  return (
+    g.closed > 0 ||
+    g.stage > 0 ||
+    !!g.finished ||
+    g.sites.some(
+      (s) =>
+        s.type === "seal" ||
+        s.type === "rift" ||
+        (s.type === "city" && s.altar > 0),
+    ) ||
+    g.parties.some((p) => p.blood > 0) ||
+    g.enemies.some((e) => e.blood > 0) ||
+    !!(
+      g.journey &&
+      (g.journey.seal ||
+        g.journey.offer ||
+        g.journey.seeking ||
+        g.journey.hint)
+    )
+  );
+}
+export function resetPortals(g) {
+  if (!g) return refusal("stage");
+  if (g.battle) return refusal("active");
+  g.closed = 0;
+  g.stage = 0;
+  g.finished = false;
+  delete g.victoryDay;
+  g.sites = g.sites.filter((s) => s.type !== "seal" && s.type !== "rift");
+  for (const c of cities(g)) c.altar = 0;
+  for (const p of g.parties) p.blood = 0;
+  g.enemies = g.enemies.filter((e) => !e.blood);
+  if (g.journey) {
+    delete g.journey.seal;
+    delete g.journey.offer;
+    delete g.journey.seeking;
+    delete g.journey.hint;
+  }
+  return done(
+    g,
+    "Прогресс порталов откачен до 0/5. Печати, порталы, стражи и кровь на алтарях очищены.",
+    "Portal progress rolled back to 0/5. Seals, rifts, guardians, and altar blood were cleared.",
+    { kind: "veil" },
+  );
 }

@@ -152,6 +152,36 @@ function saveControls() {
     '<input id="save-file" type="file" accept=".json,application/json" hidden></div>' +
     (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
 }
+function portalPhaseLabel(game) {
+  if (game.finished) return t("Вторжение остановлено", "Invasion ended");
+  if (game.stage === 2) return t("Поиск портала", "Seeking rift");
+  if (game.stage === 1) return t("Сбор крови для алтаря", "Gathering blood for altar");
+  return t("Поиск печати", "Seeking seal");
+}
+function progressControls() {
+  if (!g) {
+    return "<p>" + t("Нет активного похода. Начните игру или загрузите сохранение.", "No active expedition. Start a game or load a save.") + "</p>";
+  }
+  const guardians = g.enemies.filter((e) => e.blood > 0).length;
+  const altarBlood = W.cities(g).reduce((a, c) => a + (c.altar || 0), 0);
+  const partyBlood = g.parties.reduce((a, p) => a + (p.blood || 0), 0);
+  const canReset = !g.battle && W.portalResetAvailable(g);
+  return labelLine(t("Текущий мир", "Current world"), (g.jumps + 1) + t(" · день ", " · day ") + g.day) +
+    labelLine(t("Порталы", "Rifts"), g.closed + " / 5" + (g.finished ? t(" · победа", " · cleared") : "")) +
+    labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g)) +
+    (guardians ? labelLine(t("Стражи печати", "Seal guardians"), guardians) : "") +
+    (altarBlood || partyBlood ? labelLine(t("Кровь (алтари / отряды)", "Blood (altars / companies)"), altarBlood + " / " + partyBlood) : "") +
+    "<p>" + t(
+      "Откатывает прогресс порталов текущего мира до 0/5: убирает открытые печати, порталы, стражей печати и кровь на алтарях и у отрядов. Поселения, герои, день, карта и снаряжение сохраняются.",
+      "Rolls back portal progress in the current world to 0/5: clears seals, rifts, seal guardians, and blood on altars and companies. Settlements, heroes, day, map, and gear remain untouched.",
+    ) + "</p>" +
+    (g.battle
+      ? '<p class="reason">' + t("Откат недоступен во время боя. Сначала завершите битву.", "Rollback is unavailable during combat. Finish the battle first.") + "</p>"
+      : !canReset
+        ? '<p class="reason">' + t("Прогресс порталов в этом мире уже на нуле (0/5).", "Portal progress in this world is already at 0/5.") + "</p>"
+        : "") +
+    btn("resetPortals", t("Откатить прогресс порталов", "Reset portal progress"), "undo", "danger full", canReset ? "" : "disabled");
+}
 async function readFile(file) {
   if (!file) return;
   try {
@@ -777,26 +807,56 @@ function drawDialog() {
         '<div class="dialog-actions confirm-actions">'+btn("clearReserve",t("Обнулить опыт","Reset XP"),"undo","danger")+
         btn("skipReview",t("Оставить опыт","Keep XP"),"","soft")+"</div>";
       break;
-    case "settings":
+    case "settings": {
+      const tab = ui.settingsTab || "main";
       title = t("Настройки", "Settings");
-      body = '<div class="tabs">'+btn("settingsTab:main",t("Общие","General"),"","tab "+(!ui.typeTab?"selected":""))+
-        btn("settingsTab:type",t("Размер текста","Text sizes"),"","tab "+(ui.typeTab?"selected":""))+'</div>'+
-        (ui.typeTab ? D.displayControls(true) :
-        D.displayControls()+
-        '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
-        (pauseHidden ? "checked" : "") +
-        ">" +
-        t("Пауза при сворачивании окна", "Pause when minimized") +
-        "</label><p>" +
-        t(
-          "Также действует при переключении вкладок. Меню игры всегда приостанавливает бой.",
-          "Also applies when switching tabs. Opening the game menu always pauses combat.",
-        ) +
-        "</p>" +
-        saveControls() +
-        (oldReserves().length ? btn("reviewReserve",t("Проверить опыт резерва","Review reserve XP")+" · "+oldReserves().length,"people","soft full") : "")) +
+      body = '<div class="tabs">' +
+        btn("settingsTab:main", t("Общие", "General"), "", "tab " + (tab === "main" ? "selected" : "")) +
+        btn("settingsTab:type", t("Размер текста", "Text sizes"), "", "tab " + (tab === "type" ? "selected" : "")) +
+        btn("settingsTab:progress", t("Управление прогрессом", "Progress control"), "", "tab " + (tab === "progress" ? "selected" : "")) +
+        '</div>' +
+        (tab === "type"
+          ? D.displayControls(true)
+          : tab === "progress"
+            ? progressControls()
+            : D.displayControls() +
+              '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
+              (pauseHidden ? "checked" : "") +
+              ">" +
+              t("Пауза при сворачивании окна", "Pause when minimized") +
+              "</label><p>" +
+              t(
+                "Также действует при переключении вкладок. Меню игры всегда приостанавливает бой.",
+                "Also applies when switching tabs. Opening the game menu always pauses combat.",
+              ) +
+              "</p>" +
+              saveControls() +
+              (oldReserves().length ? btn("reviewReserve", t("Проверить опыт резерва", "Review reserve XP") + " · " + oldReserves().length, "people", "soft full") : "")) +
         btn("settingsDone", t("Готово", "Done"), "check", "primary");
       break;
+    }
+    case "confirmResetPortals": {
+      const guardians = g ? g.enemies.filter((e) => e.blood > 0).length : 0;
+      const altarBlood = g ? W.cities(g).reduce((a, c) => a + (c.altar || 0), 0) : 0;
+      const partyBlood = g ? g.parties.reduce((a, p) => a + (p.blood || 0), 0) : 0;
+      title = t("Откатить прогресс порталов?", "Reset portal progress?");
+      body = (g
+        ? labelLine(t("Текущий мир", "Current world"), (g.jumps + 1) + t(" · день ", " · day ") + g.day) +
+          labelLine(t("Порталы", "Rifts"), g.closed + " / 5 → 0 / 5") +
+          labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g) + " → " + t("Поиск печати", "Seeking seal")) +
+          (guardians ? labelLine(t("Будет убрано стражей", "Guardians removed"), guardians) : "") +
+          (altarBlood || partyBlood ? labelLine(t("Будет очищено крови", "Blood cleared"), altarBlood + partyBlood) : "")
+        : "") +
+        "<p>" + t(
+          "Все закрытые порталы текущего мира, активные печати и разломы, стражи печати и кровь на алтарях и у отрядов будут сброшены. Поселения, герои, день, карта и снаряжение останутся без изменений.",
+          "All closed rifts in this world, active seals and rifts, seal guardians, and blood on altars and companies will be reset. Settlements, heroes, day, map, and gear remain untouched.",
+        ) + "</p>" +
+        '<div class="dialog-actions confirm-actions">' +
+        btn("doResetPortals", t("Подтвердить откат", "Confirm reset"), "undo", "danger") +
+        btn("cancelResetPortals", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "confirmImport": {
       const save = pendingSave.current;
       title = t("Загрузить поход?", "Load expedition?");
@@ -1257,9 +1317,36 @@ function action(value) {
     return;
   }
   if (key === "settingsTab") {
-    ui.typeTab = arg==="type";
+    ui.settingsTab = arg === "type" || arg === "progress" ? arg : "main";
     drawDialog();
     dialog.querySelector(".dialog-body").scrollTop=0;
+    return;
+  }
+  if (key === "resetPortals") {
+    if (!g || g.battle || !W.portalResetAvailable(g)) return;
+    modal("confirmResetPortals");
+    return;
+  }
+  if (key === "cancelResetPortals") {
+    ui.settingsTab = "progress";
+    modal("settings");
+    return;
+  }
+  if (key === "doResetPortals" && ui.modal === "confirmResetPortals") {
+    if (!g || g.battle || !W.portalResetAvailable(g)) {
+      ui.settingsTab = "progress";
+      modal("settings");
+      return;
+    }
+    const next = structuredClone(g);
+    const res = W.resetPortals(next);
+    if (!res.ok) return msg(t(res.ru, res.en));
+    if (!S.writeSlot(next)) return msg(t("Не удалось сохранить изменения.", "Could not save changes."));
+    g = next;
+    ui.settingsTab = "progress";
+    ui.modal = "settings";
+    render();
+    msg(t(res.ru, res.en));
     return;
   }
   if (key === "resetType") {
@@ -1283,7 +1370,7 @@ function action(value) {
     return;
   }
   if (key === "settings") {
-    ui.typeTab = false;
+    ui.settingsTab = "main";
     pendingSave = null;
     importNote = "";
     modal("settings");
