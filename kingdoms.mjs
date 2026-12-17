@@ -797,8 +797,26 @@ export function kingdomsTurn(g, api) {
   }
 
   // 3. Road milestones + Expansion within each kingdom's road reach
+  const siteMap = new Map();
+  const citiesByFac = new Map();
+  for (const s of g.sites) {
+    siteMap.set(idx(s.x, s.y, g), s);
+    if (s.type === "city") {
+      const fid = s.factionId || 0;
+      let arr = citiesByFac.get(fid);
+      if (!arr) {
+        arr = [];
+        citiesByFac.set(fid, arr);
+      }
+      arr.push(s);
+    }
+  }
+  const partySet = new Set(surfaceParties.map((q) => idx(q.x, q.y, g)));
+  const mobSet = new Set(surfaceMobs.map((e) => idx(e.x, e.y, g)));
+  const armySet = new Set(activeArmies.map((a) => idx(a.x, a.y, g)));
+
   for (const k of g.kingdoms) {
-    const myCities = factionCities(g, k.id);
+    const myCities = citiesByFac.get(k.id) || [];
     if (!myCities.length) continue;
     const age = g.day - (k.bornDay || 0);
     while (
@@ -821,7 +839,8 @@ export function kingdomsTurn(g, api) {
     // Early core (first 3 towns): 25 pop/town so Forest & Hills are claimed right at road level 1 (day 5+).
     // Afterwards: 80 pop/town to scale organically without flooding the map.
     const popNeed = myCities.length < 3 ? myCities.length * 25 : myCities.length * 80;
-    if (factionPop(g, k.id) < popNeed) continue;
+    const kPop = myCities.reduce((acc, c) => acc + (c.humans || 0), 0);
+    if (kPop < popNeed) continue;
     const hubs = myCities.filter((c) => (c.resourseLevel.stones || 0) >= 1);
     if (!hubs.length) continue;
 
@@ -846,11 +865,10 @@ export function kingdomsTurn(g, api) {
       const ci = idx(nx, ny, g);
       if (tested.has(ci)) return;
       tested.add(ci);
-      const pt = { x: nx, y: ny };
-      const s = siteAt(g, pt);
+      const s = siteMap.get(ci);
       if (s && s.type !== "tower") return;
-      if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) return;
-      if (enemyAt(g, pt) || armyAt(g, pt)) return;
+      if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
+      const pt = { x: nx, y: ny };
       if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = Infinity;
       for (const c of myCities) {
@@ -915,21 +933,51 @@ export function kingdomsTurn(g, api) {
     }
     const targetSpot = best[0] || best[1] || best[2] || best[3];
     if (targetSpot) {
-      foundAICity(targetSpot, k.id);
+      const nc = foundAICity(targetSpot, k.id);
+      if (nc) {
+        siteMap.set(idx(nc.x, nc.y, g), nc);
+        myCities.push(nc);
+      }
       k.lastExpandDay = g.day;
     }
   }
 
   // 4. Diplomacy: border check (<= 5 tiles), Soft Protectorate (2x pop between AI), War & Peace
+  // Precompute per-faction city lists & bounding boxes for fast O(1) far-pair rejection
   const factionIds = [0, ...g.kingdoms.map((k) => k.id)];
+  const dipCities = new Map();
+  const dipBbox = new Map();
+  const addToDip = (fid, c) => {
+    let arr = dipCities.get(fid);
+    if (!arr) {
+      arr = [];
+      dipCities.set(fid, arr);
+      dipBbox.set(fid, { minX: c.x, maxX: c.x, minY: c.y, maxY: c.y });
+    } else {
+      const b = dipBbox.get(fid);
+      if (c.x < b.minX) b.minX = c.x;
+      if (c.x > b.maxX) b.maxX = c.x;
+      if (c.y < b.minY) b.minY = c.y;
+      if (c.y > b.maxY) b.maxY = c.y;
+    }
+    arr.push(c);
+  };
+  for (const s of g.sites) {
+    if (s.type === "city") addToDip(s.factionId || 0, s);
+  }
   const minFactionDist = (aId, bId) => {
-    const ca = factionCities(g, aId),
-      cb = factionCities(g, bId);
-    if (!ca.length || !cb.length) return Infinity;
+    const ca = dipCities.get(aId),
+      cb = dipCities.get(bId);
+    if (!ca?.length || !cb?.length) return Infinity;
+    const ba = dipBbox.get(aId),
+      bb = dipBbox.get(bId);
+    const dx = ba.maxX < bb.minX ? bb.minX - ba.maxX : bb.maxX < ba.minX ? ba.minX - bb.maxX : 0;
+    const dy = ba.maxY < bb.minY ? bb.minY - ba.maxY : bb.maxY < ba.minY ? ba.minY - bb.maxY : 0;
+    if (dx + dy > 5) return dx + dy;
     let best = Infinity;
     for (const a of ca) {
       for (const b of cb) {
-        const d = distance(a, b);
+        const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
         if (d < best) best = d;
         if (best <= 5) return best;
       }
@@ -948,8 +996,8 @@ export function kingdomsTurn(g, api) {
       if (d <= 5) {
         // AI vs AI: check 2x Soft Protectorate first!
         if (aId > 0 && bId > 0) {
-          const popA = factionPop(g, aId),
-            popB = factionPop(g, bId);
+          const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
+            popB = (dipCities.get(bId) || []).reduce((s, c) => s + (c.humans || 0), 0);
           const big = popA >= popB ? aId : bId;
           const small = popA >= popB ? bId : aId;
           const bigPop = Math.max(popA, popB),
@@ -957,7 +1005,12 @@ export function kingdomsTurn(g, api) {
           if (bigPop >= Math.max(50, smallPop * 2)) {
             const kBig = kingdomById(g, big),
               kSmall = kingdomById(g, small);
-            for (const c of factionCities(g, small)) c.factionId = big;
+            for (const c of dipCities.get(small) || []) {
+              c.factionId = big;
+              addToDip(big, c);
+            }
+            dipCities.delete(small);
+            dipBbox.delete(small);
             for (const a of factionArmies(g, small)) a.factionId = big;
             setWar(g, big, small, false);
             annexed.add(small);

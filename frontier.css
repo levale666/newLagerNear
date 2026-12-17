@@ -775,12 +775,20 @@
   gap: 1px;
 }
 #overlay[data-view="prepare"] {
-  width: min(950px, 96vw);
+  width: min(980px, calc(100vw - 24px));
   max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+}
+#overlay[data-view="prepare"] .dialog-head {
+  padding: 12px 22px;
+}
+#overlay[data-view="prepare"] .dialog-body {
+  padding: 14px 22px 18px;
 }
 #overlay[data-view="prepare"] .dialog-actions {
   position: sticky;
-  bottom: -20px;
+  bottom: -18px;
   background: #111f33;
   padding: 8px 0;
   margin: 0;

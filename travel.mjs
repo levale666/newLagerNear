@@ -44,9 +44,10 @@ export function createTravel(g, camera, draw) {
   const tracks = new Map();
   function snapshot() {
     const key = u => idx(u.x, u.y, g);
-    const sites = new Set(g.sites.map(key)), enemies = new Set(g.enemies.map(key));
+    const sites = new Set(g.sites.map(key)),
+      enemies = new Set([...g.enemies, ...(g.armies || [])].map(key));
     const poses = new Map();
-    for (const u of [...g.parties, ...g.enemies])
+    for (const u of [...g.parties, ...g.enemies, ...(g.armies || [])])
       poses.set(u, pose(g, u, sites, enemies));
     return poses;
   }

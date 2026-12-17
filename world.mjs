@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12g";
+export const VERSION = "0.12ga";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -337,18 +337,58 @@ export function computeHumanVisible(g) {
   return vis;
 }
 export function revealHumanSeen(g) {
-  for (const src of humanVisionSources(g)) reveal(g, src, src.r);
+  const seen = g.seen,
+    n = g.size;
+  const hiddenRifts = (g.sites || []).filter(
+    (s) => (s.type === "rift" || s.type === "tear") && !s.discovered,
+  );
+  for (const src of humanVisionSources(g)) {
+    const r = src.r,
+      r2 = r * r,
+      cx = src.x,
+      cy = src.y;
+    const y0 = Math.max(1, cy - r),
+      y1 = Math.min(n, cy + r),
+      x0 = Math.max(1, cx - r),
+      x1 = Math.min(n, cx + r);
+    for (let y = y0; y <= y1; y++) {
+      const dy2 = (y - cy) * (y - cy);
+      const row = (y - 1) * n - 1;
+      for (let x = x0; x <= x1; x++) {
+        if ((x - cx) * (x - cx) + dy2 <= r2) seen[row + x] = 1;
+      }
+    }
+    for (const s of hiddenRifts) {
+      if (!s.discovered) {
+        const dx = s.x - cx,
+          dy = s.y - cy;
+        if (dx * dx + dy * dy <= r2) s.discovered = true;
+      }
+    }
+  }
 }
 export function reveal(g, p, r = vision) {
   if (p?.plane === 1) return;
-  const r2 = r * r;
-  for (let y = Math.max(1, p.y - r); y <= Math.min(g.size, p.y + r); y++)
-    for (let x = Math.max(1, p.x - r); x <= Math.min(g.size, p.x + r); x++)
-      if ((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) <= r2)
-        g.seen[idx(x, y, g)] = 1;
+  const r2 = r * r,
+    n = g.size,
+    seen = g.seen,
+    cx = p.x,
+    cy = p.y;
+  const y0 = Math.max(1, cy - r),
+    y1 = Math.min(n, cy + r),
+    x0 = Math.max(1, cx - r),
+    x1 = Math.min(n, cx + r);
+  for (let y = y0; y <= y1; y++) {
+    const dy2 = (y - cy) * (y - cy);
+    const row = (y - 1) * n - 1;
+    for (let x = x0; x <= x1; x++) {
+      if ((x - cx) * (x - cx) + dy2 <= r2) seen[row + x] = 1;
+    }
+  }
   for (const s of g.sites || []) {
     if ((s.type === "rift" || s.type === "tear") && !s.discovered) {
-      const dx = s.x - p.x, dy = s.y - p.y;
+      const dx = s.x - cx,
+        dy = s.y - cy;
       if (dx * dx + dy * dy <= r2) s.discovered = true;
     }
   }
@@ -360,8 +400,36 @@ export function siteVisible(g, s) {
   return !!g.seen[idx(s.x, s.y, g)];
 }
 export function revealAll(g) {
-  for (const src of visionSources(g, 0)) reveal(g, src, src.r);
-  revealHumanSeen(g);
+  const seen = g.seen,
+    n = g.size;
+  const hiddenRifts = (g.sites || []).filter(
+    (s) => (s.type === "rift" || s.type === "tear") && !s.discovered,
+  );
+  const sources = [...visionSources(g, 0), ...humanVisionSources(g)];
+  for (const src of sources) {
+    const r = src.r,
+      r2 = r * r,
+      cx = src.x,
+      cy = src.y;
+    const y0 = Math.max(1, cy - r),
+      y1 = Math.min(n, cy + r),
+      x0 = Math.max(1, cx - r),
+      x1 = Math.min(n, cx + r);
+    for (let y = y0; y <= y1; y++) {
+      const dy2 = (y - cy) * (y - cy);
+      const row = (y - 1) * n - 1;
+      for (let x = x0; x <= x1; x++) {
+        if ((x - cx) * (x - cx) + dy2 <= r2) seen[row + x] = 1;
+      }
+    }
+    for (const s of hiddenRifts) {
+      if (!s.discovered) {
+        const dx = s.x - cx,
+          dy = s.y - cy;
+        if (dx * dx + dy * dy <= r2) s.discovered = true;
+      }
+    }
+  }
 }
 export const hasRoad = (g, p) =>
   Array.isArray(g.roads) && g.roads.includes(idx(p.x, p.y, g));
@@ -2419,24 +2487,35 @@ export function tradeValue(g, p = party(g), s = siteAt(g, p)) {
   return earned;
 }
 export const roadNeed = (a, b) => Math.max(2, distance(a, b));
-export function roadLinks(g, s) {
-  const fid = s.factionId || 0;
-  return factionCities(g, fid).filter(
-    (c) =>
-      c !== s &&
-      Math.max(s.resourseLevel.stones, c.resourseLevel.stones) >= roadNeed(s, c),
-  );
+export function roadLinks(g, s, pool = null) {
+  const list = pool || factionCities(g, s.factionId || 0);
+  const out = [];
+  const stones = s.resourseLevel.stones;
+  for (const c of list) {
+    if (c === s) continue;
+    const d = Math.abs(s.x - c.x) + Math.abs(s.y - c.y);
+    const need = d > 2 ? d : 2;
+    if ((stones >= c.resourseLevel.stones ? stones : c.resourseLevel.stones) >= need)
+      out.push(c);
+  }
+  return out;
 }
-function updateCity(g, s, report) {
+function updateCity(g, s, report, ctx = null) {
   const fid = s.factionId || 0;
   const isPlayer = fid === 0;
-  if (
-    g.enemies.some((e) => !e.plane && distance(e, s) <= 1) ||
-    (g.armies || []).some(
-      (a) => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, s) <= 1,
+  const mobs = ctx ? ctx.surfaceEnemies : g.enemies;
+  for (const e of mobs) {
+    if (!e.plane && Math.abs(e.x - s.x) + Math.abs(e.y - s.y) <= 1) return;
+  }
+  const armies = ctx ? ctx.activeArmies : g.armies || [];
+  for (const a of armies) {
+    if (
+      a.level > 0 &&
+      Math.abs(a.x - s.x) + Math.abs(a.y - s.y) <= 1 &&
+      isAtWar(g, a.factionId, fid)
     )
-  )
-    return;
+      return;
+  }
   const stock = s.resourseCurrent,
     lv = s.resourseLevel,
     t = tile(g, s);
@@ -2446,9 +2525,12 @@ function updateCity(g, s, report) {
   if (isPlayer) recordSupply(g, s, RES[t], yieldToday, "harvest");
   stock[RES[t]] += yieldToday;
   if (isPlayer) report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
-  const canUpgrade = isPlayer
-    ? !s.hub && (!cities(g).some((c) => c.capital) || s.capital)
-    : true;
+  const playerCapital = isPlayer
+    ? ctx
+      ? ctx.playerCapital
+      : cities(g).find((c) => c.capital) || null
+    : null;
+  const canUpgrade = isPlayer ? !s.hub && (!playerCapital || s.capital) : true;
   if (canUpgrade) {
     s.policy ??= cityPolicy(s);
     const order = ["food", "wood", "stones", "herbs", "ore", "gems"];
@@ -2505,10 +2587,11 @@ function updateCity(g, s, report) {
     if (!s.humans) s.growth = 0;
   }
   const road = lv.stones,
-    capital = isPlayer ? cities(g).find((c) => c.capital) : null;
+    capital = playerCapital;
   if (capital && capital !== s) return;
   // Without a capital the stronger end shares stock. Break equal-level ties once.
-  const links = roadLinks(g, s).filter(
+  const pool = ctx ? ctx.citiesByFaction.get(fid) || [] : null;
+  const links = roadLinks(g, s, pool).filter(
     (c) => capital || road > c.resourseLevel.stones ||
       (road === c.resourseLevel.stones && s.id < c.id),
   );
@@ -2992,7 +3075,26 @@ function endDay(g) {
     restore(g, p, h + Math.max(0, p.move - 32));
     p.move = Math.min(p.move, 32);
   }
-  for (const c of allCities(g)) updateCity(g, c, report);
+  const citiesByFaction = new Map();
+  const cityList = allCities(g);
+  let playerCapital = null;
+  for (const c of cityList) {
+    const fid = c.factionId || 0;
+    let arr = citiesByFaction.get(fid);
+    if (!arr) {
+      arr = [];
+      citiesByFaction.set(fid, arr);
+    }
+    arr.push(c);
+    if (fid === 0 && c.capital) playerCapital = c;
+  }
+  const cityCtx = {
+    citiesByFaction,
+    playerCapital,
+    surfaceEnemies: g.enemies.filter((e) => !e.plane),
+    activeArmies: (g.armies || []).filter((a) => a.level > 0),
+  };
+  for (const c of cityList) updateCity(g, c, report, cityCtx);
   revealAll(g);
   forgeMorning(g, report);
   recallMilitia(g);

@@ -1953,7 +1953,9 @@ export function kingdomsView(g, ui) {
   const allAiCities = (g.sites || []).filter(
     (s) => s.type === "city" && s.factionId > 0,
   );
-  const totalArmies = (g.armies || []).reduce((a, m) => a + (m.level || 0), 0);
+  const activeArmies = (g.armies || []).filter((m) => (m.level || 0) > 0);
+  const totalArmyCount = activeArmies.length;
+  const totalArmyPower = activeArmies.reduce((a, m) => a + (m.level || 0), 0);
   const playerWars = list.filter((k) => W.isAtWar(g, k.id, 0)).length;
 
   if (!g.finished && !list.length) {
@@ -2112,7 +2114,18 @@ export function kingdomsView(g, ui) {
     '</h2><div class="kingdoms-summary">' +
     "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
     "<span>" + t("Городов: ", "Towns: ") + "<b>" + allAiCities.length + "</b></span>" +
-    "<span>" + t("Армий в поле: ", "Armies: ") + "<b>" + totalArmies + "</b></span>" +
+    "<span>" +
+      t("Армий в поле: ", "Armies: ") +
+      "<b>" +
+      totalArmyCount +
+      "</b>" +
+      (totalArmyCount
+        ? " <small>(" +
+          t("сила ", "str ") +
+          totalArmyPower.toLocaleString(lang) +
+          ")</small>"
+        : "") +
+      "</span>" +
     '<span class="' + (playerWars ? "war-count" : "") + '">' + t("Войн с нами: ", "Wars with us: ") + "<b>" + playerWars + "</b></span>" +
     '</div><div class="kingdoms-tabs">' +
     btn(
