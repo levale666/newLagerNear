@@ -953,8 +953,10 @@
   accent-color: #ecc17a;
 }
 #overlay[data-view="result"] {
-  width: min(600px, 96vw);
+  width: min(740px, 96vw);
   max-width: 96vw;
+  max-height: min(94dvh, 960px);
+  margin-top: max(14px, 3dvh);
 }
 .result-totals,
 .result-name,
