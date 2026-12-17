@@ -6,6 +6,10 @@ import * as H from "./hero.mjs";
 import { t, lang, esc, meter, btn, ib } from "./ui.mjs";
 const severe = (h) => h.health.damage >= h.health.mainStat * 100;
 export const level = (g, p) => W.crew(g, p.id).reduce((a, h) => a + h.level, 0);
+export const lineLevel = (g, p) =>
+  W.crew(g, p.id)
+    .filter((h) => h.groupId === 1 && !severe(h))
+    .reduce((a, h) => a + h.level, 0);
 const ranks = (g, p = W.party(g)) =>
   W.crew(g, p.id)
     .filter((h) => h.groupId === 1)
@@ -77,27 +81,36 @@ function remember(key, result) {
   cache.set(key, result);
   return result;
 }
-export function estimate(g, e) {
-  const team = ranks(g),
-    key = forecastKey(team, g.selected) + e.level;
+export function estimateParty(g, partyId, enemyLevel) {
+  const p = g.parties.find((q) => q.id === partyId);
+  if (!p) return { n: 4, wins: 0, pending: 0, invalid: "empty" };
+  const team = ranks(g, p),
+    key = forecastKey(team, partyId) + enemyLevel;
   if (cache.has(key)) return cache.get(key);
-  let wins = 0, pending = 0;
-  const invalid = B.validateFormation(team, g.selected).error;
-  if (!invalid && e.level <= 2000) {
+  let wins = 0,
+    pending = 0;
+  const invalid = B.validateFormation(team, partyId).error;
+  if (!invalid && enemyLevel > 0 && enemyLevel <= 2000) {
     for (let i = 0; i < 10; i++) {
       let state = { seed: 17533 + 1107 * i },
         rng = () => W.random(state),
-        b = B.createBattle(team, e.level, { partyId: g.selected, rng });
+        b = B.createBattle(team, enemyLevel, { partyId, rng });
       for (let j = 0; j < 180 && b.status === "active"; j++)
         B.takeAction(b, "auto", null, rng);
       if (b.status === "victory") wins++;
       if (b.status === "active") pending++;
     }
   }
-  const rank = n => n >= 8 ? 0 : n >= 5 ? 1 : n >= 2 ? 2 : 3;
+  const rank = (n) => (n >= 8 ? 0 : n >= 5 ? 1 : n >= 2 ? 2 : 3);
   // Unfinished fights are neither wins nor losses. Show a category only if stable.
-  const n = invalid || e.level > 2000 || rank(wins) !== rank(wins + pending) ? 4 : rank(wins);
+  const n =
+    invalid || enemyLevel <= 0 || enemyLevel > 2000 || rank(wins) !== rank(wins + pending)
+      ? 4
+      : rank(wins);
   return remember(key, { n, wins, pending, invalid });
+}
+export function estimate(g, e) {
+  return estimateParty(g, g.selected, e.level);
 }
 // One forecast per distinct strength. A formation change creates a new
 // reader, so returning estimates never recolour a different company.

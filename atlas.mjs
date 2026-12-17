@@ -1,4 +1,4 @@
-import { mapForecasts, warning, colors, level } from "./tactics.mjs";
+import { mapForecasts, warning, colors, lineLevel } from "./tactics.mjs";
 import {
   cities,
   roadLinks,
@@ -937,7 +937,7 @@ export function mountMap(canvas, g, events) {
       if (events.rich?.()) continue;
       if ((enemy || ally || patrol) && z >= 32) {
         const levels = units
-          .map((q) => (ally ? level(g, q) : q.level))
+          .map((q) => (ally ? lineLevel(g, q) : q.level))
           .join("+");
         const tag = enemy ? "⚔" : ally ? "⚑" : "⛨";
         const ink = enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";

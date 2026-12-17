@@ -39,6 +39,8 @@ import {
   rebirthDialog,
   rebirthWorkshopDialog,
   dummyDialog,
+  groupBattleDialog,
+  groupForecastBadge,
   prepareDialog,
   battleView,
   battleReport,
@@ -130,6 +132,7 @@ try {
 } catch {}
 let combatTimer = 0,
   toastTimer = 0,
+  gbForecastTimer = 0,
   scrollTarget = "";
 function msg(text) {
   if (!text) return;
@@ -233,6 +236,12 @@ function persist() {
       else modal("debt");
     });
   }
+  if (g && !g.exitSeen && !g.battle && ui.view === "map" && W.nearbyVisibleExit(g)) {
+    g.exitSeen = true;
+    queueMicrotask(() => {
+      if (!ui.modal && g && !g.battle && ui.view === "map") modal("exitFound");
+    });
+  }
   if (g && !S.writeSlot(g))
     msg(
       t(
@@ -242,11 +251,30 @@ function persist() {
     );
 }
 function close() {
-  if (["result","debt"].includes(ui.modal)) ui.debt = null;
-  if (ui.modal === "confirmImport") pendingSave = null;
+  const prev = ui.modal;
+  if (["result", "debt"].includes(prev)) ui.debt = null;
+  if (prev === "confirmImport") pendingSave = null;
+  if (prev === "prepare" && g?.groupBattle) {
+    g.groupBattle.activePartyId = null;
+    g.groupBattle.activeSlice = 0;
+  }
   ui.rebirthConfirm = false;
   ui.modal = null;
   if (dialog.open) dialog.close();
+  if (prev === "result" && ui.reopenGroup) {
+    ui.reopenGroup = false;
+    if (g?.groupBattle) {
+      modal("groupBattle");
+      return;
+    }
+  }
+  if (prev === "groupBattle" && g?.groupBattle?.finishedDefeat) {
+    W.clearGroupBattle(g);
+    persist();
+    render();
+    if (W.captured(g)) modal("loss");
+    return;
+  }
 }
 function modal(name) {
   ui.modal = name;
@@ -723,12 +751,16 @@ function finishBattle() {
   p.fatigue += r.fatigue;
   p.blood += r.blood;
   g.gold += r.gold;
-  if (e) {
+  const gr = b.groupSlice
+    ? W.resolveGroupBattleStep(g, b, p, e, r)
+    : { handled: false };
+  if (gr.handled) {
+    ui.reopenGroup = !!gr.reopen;
+  } else if (e) {
     if (r.enemyRemaining === null) {
-      W.guardianFell(g,e);
-      g.enemies = g.enemies.filter(q => q !== e);
-    }
-    else {
+      W.guardianFell(g, e);
+      g.enemies = g.enemies.filter((q) => q !== e);
+    } else {
       e.level = r.enemyRemaining;
       e.hold = true;
     }
@@ -967,21 +999,26 @@ function drawDialog() {
         "</div>";
       break;
     }
-    case "surrender":
-      title = t("Сдать отряд?", "Surrender this company?");
+    case "exitFound":
+      title = t("Обнаружены Врата исхода", "Waygate discovered");
       body =
         "<p>" +
         t(
-          "Все участники получат тяжёлые ранения, а противник останется на клетке.",
-          "Every member will be severely wounded. The enemy will hold the tile.",
+          "Вы нашли древние Врата исхода — переход в другой мир.",
+          "You have discovered an ancient Waygate — a passage into another world.",
         ) +
-                  "</p>" +
-          (g.parties.every(q => q === p || (W.enemyAt(g,q) && W.crew(g,q.id).every(J.severe)))
-          ? '<p class="reason">' + t("Это последний свободный отряд. Сдача завершит поход поражением.", "Last free company. Surrender ends the expedition in defeat.") + "</p>" : "") +
-                  '<div class="dialog-actions confirm-actions">' +
-          btn("doSurrender", t("Сдаться", "Surrender"), "flag", "danger") +
-        btn("close", t("Отмена", "Cancel"), "", "soft") +
-        "</div>";
+        "</p><p>" +
+        t(
+          "Если завести отряд на клетку Врат и активировать их, все ваши отряды, герои (включая пленных) и предметы в Хранилище перенесутся в новый мир с другим рельефом и ресурсами. Поселения, дороги, открытая карта и прогресс порталов останутся в текущем мире.",
+          "Stepping onto the Waygate and activating it carries all your companies, heroes (including captives), and Vault items into a new world with different terrain and resources. Settlements, roads, explored map, and rift progress stay behind.",
+        ) +
+        "</p><p>" +
+        t(
+          "Используйте Врата, если мир оказался бедным на нужные биомы или вы хотите начать новую главу с уже закалёнными героями. Позже найти их можно также на экране «Пелена».",
+          "Use the Waygate if this world lacks needed biomes or you want to begin a new chapter with veteran heroes. You can also locate it anytime from the Veil screen.",
+        ) +
+        "</p>" +
+        btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
     case "leaveWorld":
       title = t("Перейти в другой мир?", "Cross into a new world?");
@@ -1159,6 +1196,11 @@ function drawDialog() {
     case "dummy":
       title = t("Тренировочный манекен", "Training dummy");
       body = dummyDialog(g, ui);
+      break;
+    case "groupBattle":
+      title = t("Групповая битва", "Group assault");
+      body = groupBattleDialog(g);
+      wide = true;
       break;
     case "prepare":
       title = t("Подготовка к бою", "Battle preparations");
@@ -1450,11 +1492,41 @@ function action(value) {
     case "pause":
     case "log":
     case "cargo":
-    case "prepare":
-    case "surrender":
     case "rewind":
     case "rename":
       modal(key);
+      return;
+    case "prepare": {
+      const e = W.enemyAt(g);
+      const gb = e ? W.syncGroupBattle(g, e) : null;
+      if (gb) {
+        persist();
+        modal("groupBattle");
+      } else {
+        modal("prepare");
+      }
+      return;
+    }
+    case "groupFight": {
+      const e = W.enemyAt(g);
+      const gb = e ? W.syncGroupBattle(g, e) : null;
+      const next = gb ? W.nextGroupFighter(g, gb) : null;
+      if (!gb || !next || next.partyId !== Number(arg)) return;
+      g.selected = next.partyId;
+      gb.activePartyId = next.partyId;
+      gb.activeSlice = next.slice;
+      persist();
+      modal("prepare");
+      return;
+    }
+    case "groupBack":
+      if (g.groupBattle) {
+        g.groupBattle.activePartyId = null;
+        g.groupBattle.activeSlice = 0;
+        modal("groupBattle");
+      } else {
+        close();
+      }
       return;
     case "home":
       persist();
@@ -1632,14 +1704,11 @@ function action(value) {
       updateMap();
       return;
     }
-    case "doSurrender":
-      close();
-      showResult(W.surrender(g));
-      persist();
-      render();
-      if (W.captured(g)) modal("loss");
-      return;
     case "split":
+      if (W.enemyAt(g)) {
+        msg(W.refusal("occupied")[lang]);
+        return;
+      }
       ui.transferId = 0;
       ui.checked = autoMembers();
       modal("split");
@@ -1887,8 +1956,17 @@ function action(value) {
     case "quickBattle": {
       const e = W.enemyAt(g);
       if (!e || g.battle) return;
+      const gb =
+        g.groupBattle &&
+        g.groupBattle.enemyId === e.id &&
+        g.groupBattle.activePartyId === g.selected &&
+        g.groupBattle.activeSlice > 0
+          ? g.groupBattle
+          : null;
+      if (gb) W.refreshGroupSnapshot(g, g.selected);
+      const levelToFight = gb ? gb.activeSlice : e.level;
       const rng = () => W.random(g);
-      const b = B.createBattle(g.heroes, e.level, {
+      const b = B.createBattle(g.heroes, levelToFight, {
         partyId: g.selected,
         enemyPartyId: e.id,
         rng,
@@ -1897,6 +1975,7 @@ function action(value) {
         msg(B.combatRuleText(b.error, lang));
         return;
       }
+      if (gb) b.groupSlice = levelToFight;
       nextTurnAt = 0;
       battleMarks(b);
       g.battle = b;
@@ -1986,11 +2065,33 @@ dialog.addEventListener("cancel", (e) => {
   close();
   scheduleCombat();
 });
-document.addEventListener("input",e=>{
-  const input=e.target;
+document.addEventListener("input", (e) => {
+  const input = e.target;
+  if (input.dataset.gbSlider && g?.groupBattle) {
+    const pid = Number(input.dataset.gbSlider);
+    if (W.adjustGroupSlider(g, pid, input.value)) {
+      for (const m of g.groupBattle.members) {
+        if (m.status !== "pending") continue;
+        const sEl = dialog.querySelector('[data-gb-slider="' + m.partyId + '"]');
+        const oEl = dialog.querySelector('[data-gb-val="' + m.partyId + '"]');
+        if (sEl && sEl !== input) sEl.value = String(m.slice);
+        if (oEl) oEl.textContent = String(m.slice);
+      }
+      clearTimeout(gbForecastTimer);
+      gbForecastTimer = setTimeout(() => {
+        if (ui.modal !== "groupBattle" || !g?.groupBattle) return;
+        for (const m of g.groupBattle.members) {
+          if (m.status !== "pending" || m.slice <= 0) continue;
+          const cell = dialog.querySelector('[data-gb-forecast="' + m.partyId + '"]');
+          if (cell) cell.innerHTML = groupForecastBadge(g, m.partyId, m.slice);
+        }
+      }, 140);
+    }
+    return;
+  }
   if (!input.dataset.scale) return;
-  D.setDisplay(input.dataset.scale,input.value);
-  input.previousElementSibling.textContent=input.value+"%";
+  D.setDisplay(input.dataset.scale, input.value);
+  input.previousElementSibling.textContent = input.value + "%";
   refreshMap();
 });
 document.addEventListener("change", (e) => {

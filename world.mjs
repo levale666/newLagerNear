@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10cf";
+export const VERSION = "0.10d";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -281,6 +281,21 @@ export function addHero(g, p, extra = {}) {
   g.heroes.push(h);
   return h;
 }
+export function ensureExit(g) {
+  if (!g || !Array.isArray(g.sites)) return null;
+  let s = g.sites.find((o) => o.type === "exit");
+  if (!s) {
+    s = { id: g.nextSite++, type: "exit", ...freeLand(g) };
+    g.sites.push(s);
+  }
+  return s;
+}
+export function nearbyVisibleExit(g) {
+  if (!g || g.exitSeen) return null;
+  const s = g.sites.find((o) => o.type === "exit");
+  if (!s || !isVisible(g, s)) return null;
+  return g.parties.some((p) => distance(p, s) <= 6) ? s : null;
+}
 export function newGame(
   seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
 ) {
@@ -319,6 +334,7 @@ export function newGame(
   const p = newParty(g, freeLand(g, true));
   for (let i = 0; i < 10; i++)
     addHero(g, p, { groupId: i < 5 ? 1 : 0, partyPosition: i < 5 ? i + 1 : 0 });
+  ensureExit(g);
   reveal(g, p);
   note(
     g,
@@ -482,7 +498,7 @@ export function can(g, action, target) {
   if (action === "end" && captured(g)) return "defeated";
   if ((action === "hub" && s?.capital) || (action === "capital" && s?.hub)) return "incompatible";
   if (action === "end") return blockedParty(g) ? "lockDay" : null;
-  if (enemy && !["fight", "surrender", "capital", "hub"].includes(action))
+  if (enemy && !["fight", "capital", "hub"].includes(action))
     return "occupied";
   if (
     [
@@ -702,6 +718,13 @@ export function spawnEnemy(g, origin, range = 0, guardian = false) {
   return e;
 }
 export function blockedParty(g) {
+  if (g.groupBattle && !g.groupBattle.finishedDefeat) {
+    const pending = g.groupBattle.members.find((m) => m.status === "pending");
+    if (pending) {
+      const p = g.parties.find((q) => q.id === pending.partyId);
+      if (p) return p;
+    }
+  }
   return g.parties.find(
     (p) =>
       enemyAt(g, p) &&
@@ -796,6 +819,7 @@ function magic(g, p, action) {
     g.sites = [];
     g.roads = [];
     g.enemies = [];
+    clearGroupBattle(g);
     g.closed = 0;
     g.stage = 0;
     g.finished = false;
@@ -812,6 +836,7 @@ function magic(g, p, action) {
       q.blood = 0;
       reveal(g, q);
     }
+    ensureExit(g);
     return done(
       g,
       "Отряды перешли в новый мир. Поселения остались по ту сторону.",
@@ -1419,6 +1444,7 @@ export function transfer(g, ids, targetId) {
   const src = party(g),
     own = crew(g),
     chosen = own.filter((h) => ids.includes(h.id));
+  if (enemyAt(g, src)) return refusal("occupied");
   if (!chosen.length || (!targetId && chosen.length === own.length))
     return refusal("members");
   let target = targetId ? g.parties.find((p) => p.id === targetId) : null;
@@ -1558,4 +1584,326 @@ export function resetPortals(g) {
     "Portal progress rolled back to 0/5. Seals, rifts, guardians, and altar blood were cleared.",
     { kind: "veil" },
   );
+}
+const heroAlive = (h) => h.health.damage < h.health.mainStat * 100;
+export function partyLineLevel(g, p) {
+  if (!p) return 0;
+  return crew(g, p.id)
+    .filter((h) => h.groupId === 1 && heroAlive(h))
+    .reduce((a, h) => a + h.level, 0);
+}
+function partyHealthyLevel(g, p) {
+  if (!p) return 0;
+  return crew(g, p.id)
+    .filter(heroAlive)
+    .reduce((a, h) => a + h.level, 0);
+}
+export function healthyOnTile(g, x, y) {
+  return g.parties
+    .filter((p) => p.x === x && p.y === y && crew(g, p.id).some(heroAlive))
+    .sort(
+      (a, b) =>
+        partyLineLevel(g, b) - partyLineLevel(g, a) ||
+        partyHealthyLevel(g, b) - partyHealthyLevel(g, a) ||
+        a.id - b.id,
+    );
+}
+function takePartySnapshot(g, partyId) {
+  const p = g.parties.find((q) => q.id === partyId);
+  if (!p) return null;
+  return {
+    move: p.move,
+    fatigue: p.fatigue,
+    blood: p.blood,
+    acted: !!p.acted,
+    heroes: structuredClone(crew(g, partyId)),
+  };
+}
+function restorePartySnapshot(g, partyId, snap) {
+  const p = g.parties.find((q) => q.id === partyId);
+  if (!p || !snap) return;
+  p.move = snap.move;
+  p.fatigue = snap.fatigue;
+  p.blood = snap.blood;
+  p.acted = snap.acted;
+  const restored = new Map(
+    structuredClone(snap.heroes).map((h) => [h.id, h]),
+  );
+  g.heroes = g.heroes.map((h) =>
+    h.partyId === partyId && restored.has(h.id) ? restored.get(h.id) : h,
+  );
+  syncHealth(crew(g, partyId));
+}
+export function clearGroupBattle(g) {
+  if (!g) return;
+  delete g.groupBattle;
+  for (const p of g.parties || []) delete p.groupBattle;
+}
+function sortGroupMembers(g, gb) {
+  const byId = new Map(g.parties.map((p) => [p.id, p]));
+  gb.members.sort((a, b) => {
+    const pa = byId.get(a.partyId),
+      pb = byId.get(b.partyId);
+    const la = pa ? partyLineLevel(g, pa) : a.lineLevel ?? 0;
+    const lb = pb ? partyLineLevel(g, pb) : b.lineLevel ?? 0;
+    if (lb !== la) return lb - la;
+    const ha = pa ? partyHealthyLevel(g, pa) : 0;
+    const hb = pb ? partyHealthyLevel(g, pb) : 0;
+    return hb - ha || a.partyId - b.partyId;
+  });
+}
+function allocateByWeights(total, items, weightFn) {
+  const n = items.length;
+  if (!n || total <= 0) {
+    for (const item of items) item.slice = 0;
+    return;
+  }
+  if (total < n) {
+    for (let i = 0; i < n; i++) itemSlice(items[i], i >= n - total ? 1 : 0);
+    return;
+  }
+  const extra = total - n;
+  const weights = items.map((item) => Math.max(1, weightFn(item)));
+  const sumW = weights.reduce((a, b) => a + b, 0);
+  const raw = weights.map((w) => (extra * w) / sumW);
+  const floors = raw.map((v) => Math.floor(v));
+  let rem = extra - floors.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((v, i) => ({ i, frac: v - floors[i] }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; k < rem; k++) floors[order[k].i]++;
+  for (let i = 0; i < n; i++) items[i].slice = 1 + floors[i];
+}
+function itemSlice(m, v) {
+  m.slice = v;
+}
+export function distributeGroupSlices(g, gb = g.groupBattle) {
+  if (!gb) return;
+  sortGroupMembers(g, gb);
+  const pending = gb.members.filter((m) => m.status === "pending");
+  const byId = new Map(g.parties.map((p) => [p.id, p]));
+  allocateByWeights(gb.remaining, pending, (m) =>
+    Math.max(1, partyLineLevel(g, byId.get(m.partyId))),
+  );
+}
+export function nextGroupFighter(g, gb = g.groupBattle) {
+  if (!gb || gb.finishedDefeat) return null;
+  sortGroupMembers(g, gb);
+  const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
+  return active.length ? active[active.length - 1] : null;
+}
+export function adjustGroupSlider(g, partyId, rawValue) {
+  const gb = g?.groupBattle;
+  if (!gb || gb.finishedDefeat) return false;
+  const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
+  if (active.length < 2) return false;
+  const target = active.find((m) => m.partyId === partyId);
+  if (!target) return false;
+  const others = active.filter((m) => m !== target);
+  const maxVal = gb.remaining - others.length;
+  const nextVal = Math.max(1, Math.min(maxVal, Math.round(Number(rawValue) || 1)));
+  if (nextVal === target.slice) return false;
+  target.slice = nextVal;
+  const otherPool = gb.remaining - nextVal;
+  if (others.length === 1) {
+    others[0].slice = otherPool;
+  } else {
+    const prev = others.map((m) => Math.max(1, m.slice));
+    allocateByWeights(otherPool, others, (m) => prev[others.indexOf(m)]);
+  }
+  return true;
+}
+export function syncGroupBattle(g, enemy) {
+  if (!g || !enemy) return null;
+  if (g.groupBattle && g.groupBattle.enemyId !== enemy.id) {
+    const oldEnemy = g.enemies.find((q) => q.id === g.groupBattle.enemyId);
+    if (!oldEnemy) clearGroupBattle(g);
+    else return null;
+  }
+  const healthy = healthyOnTile(g, enemy.x, enemy.y);
+  const existing = g.groupBattle?.enemyId === enemy.id ? g.groupBattle : null;
+  if (!existing) {
+    if (healthy.length < 2 || enemy.level < 2) return null;
+    const gb = {
+      enemyId: enemy.id,
+      x: enemy.x,
+      y: enemy.y,
+      checkpointEnemy: enemy.level,
+      remaining: enemy.level,
+      wonGold: 0,
+      activePartyId: null,
+      activeSlice: 0,
+      finishedDefeat: false,
+      rollbackNote: null,
+      members: healthy.map((p) => ({
+        partyId: p.id,
+        status: "pending",
+        slice: 1,
+        defeatedSlice: 0,
+        lineLevel: partyLineLevel(g, p),
+        snapshot: takePartySnapshot(g, p.id),
+      })),
+    };
+    for (const p of healthy) p.groupBattle = 1;
+    g.groupBattle = gb;
+    distributeGroupSlices(g, gb);
+    return gb;
+  }
+  existing.members = existing.members.filter((m) =>
+    g.parties.some((p) => p.id === m.partyId && p.x === enemy.x && p.y === enemy.y),
+  );
+  let joined = false;
+  for (const p of healthy) {
+    if (!existing.members.some((m) => m.partyId === p.id)) {
+      existing.members.push({
+        partyId: p.id,
+        status: "pending",
+        slice: 1,
+        defeatedSlice: 0,
+        lineLevel: partyLineLevel(g, p),
+        snapshot: takePartySnapshot(g, p.id),
+      });
+      p.groupBattle = 1;
+      joined = true;
+    }
+  }
+  if (joined && existing.finishedDefeat) existing.finishedDefeat = false;
+  for (const m of existing.members) {
+    const p = g.parties.find((q) => q.id === m.partyId);
+    if (p && m.status === "pending") m.lineLevel = partyLineLevel(g, p);
+  }
+  const pending = existing.members.filter((m) => m.status === "pending");
+  const sumSlices = pending.reduce((a, m) => a + m.slice, 0);
+  if (joined || (pending.length && sumSlices !== existing.remaining)) {
+    distributeGroupSlices(g, existing);
+  } else {
+    sortGroupMembers(g, existing);
+  }
+  return existing;
+}
+export function refreshGroupSnapshot(g, partyId) {
+  const gb = g?.groupBattle;
+  if (!gb) return;
+  const m = gb.members.find((q) => q.partyId === partyId && q.status === "pending");
+  if (m) m.snapshot = takePartySnapshot(g, partyId);
+}
+export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
+  const gb = g?.groupBattle;
+  if (!gb || !battle?.groupSlice || gb.enemyId !== battle.enemyPartyId)
+    return { handled: false };
+  const member = gb.members.find((m) => m.partyId === partyObj.id);
+  if (!member) return { handled: false };
+  gb.activePartyId = null;
+  gb.activeSlice = 0;
+  gb.rollbackNote = null;
+  const won = result.status === "victory";
+  if (won) {
+    member.status = "won";
+    member.defeatedSlice = battle.monsterLevel;
+    member.slice = 0;
+    partyObj.groupBattle = 2;
+    gb.wonGold += result.gold;
+    gb.remaining = Math.max(0, gb.remaining - battle.monsterLevel);
+    if (gb.remaining <= 0) {
+      if (enemy) {
+        guardianFell(g, enemy);
+        g.enemies = g.enemies.filter((q) => q !== enemy);
+      }
+      clearGroupBattle(g);
+      return { handled: true, reopen: false, finished: "victory" };
+    }
+    if (enemy) enemy.level = gb.remaining;
+    const pending = gb.members.filter((m) => m.status === "pending");
+    const sumSlices = pending.reduce((a, m) => a + m.slice, 0);
+    if (pending.length && sumSlices !== gb.remaining) {
+      distributeGroupSlices(g, gb);
+    } else {
+      sortGroupMembers(g, gb);
+    }
+    return { handled: true, reopen: true, finished: null };
+  }
+  // Defeat: subtract monsters killed in this fight from checkpoint total
+  const killed = Math.max(
+    0,
+    battle.monsterLevel - (result.enemyRemaining ?? battle.monsterLevel),
+  );
+  member.status = "lost";
+  member.slice = 0;
+  partyObj.groupBattle = -1;
+  const winners = gb.members.filter((m) => m.status === "won");
+  if (winners.length > 0) {
+    const namesRu = [],
+      namesEn = [];
+    for (const w of winners) {
+      const wp = g.parties.find((q) => q.id === w.partyId);
+      if (wp) {
+        namesRu.push(partyName(wp, "ru"));
+        namesEn.push(partyName(wp, "en"));
+        wp.groupBattle = 1;
+      }
+      restorePartySnapshot(g, w.partyId, w.snapshot);
+      w.status = "pending";
+      w.defeatedSlice = 0;
+    }
+    g.gold = Math.max(0, g.gold - gb.wonGold);
+    gb.wonGold = 0;
+    gb.remaining = Math.max(1, gb.checkpointEnemy - killed);
+    gb.checkpointEnemy = gb.remaining;
+    if (enemy) {
+      enemy.level = gb.remaining;
+      enemy.hold = true;
+    }
+    for (const m of gb.members) {
+      if (m.status === "pending") {
+        m.snapshot = takePartySnapshot(g, m.partyId);
+        const mp = g.parties.find((q) => q.id === m.partyId);
+        if (mp) m.lineLevel = partyLineLevel(g, mp);
+      }
+    }
+    distributeGroupSlices(g, gb);
+    gb.rollbackNote = {
+      ru:
+        "Поражение «" +
+        partyName(partyObj, "ru") +
+        "» отменило предварительные победы (" +
+        namesRu.join(", ") +
+        ") — их состояние восстановлено. Потери врага: " +
+        killed +
+        ", осталось силы: " +
+        gb.remaining +
+        ".",
+      en:
+        'Defeat of "' +
+        partyName(partyObj, "en") +
+        '" rolled back provisional victories (' +
+        namesEn.join(", ") +
+        ") and restored those companies. Enemy losses: " +
+        killed +
+        ", remaining strength: " +
+        gb.remaining +
+        ".",
+    };
+  } else {
+    gb.remaining = Math.max(1, gb.remaining - killed);
+    gb.checkpointEnemy = gb.remaining;
+    gb.wonGold = 0;
+    if (enemy) {
+      enemy.level = gb.remaining;
+      enemy.hold = true;
+    }
+    for (const m of gb.members) {
+      if (m.status === "pending") {
+        m.snapshot = takePartySnapshot(g, m.partyId);
+        const mp = g.parties.find((q) => q.id === m.partyId);
+        if (mp) m.lineLevel = partyLineLevel(g, mp);
+      }
+    }
+    distributeGroupSlices(g, gb);
+  }
+  const hasPending = gb.members.some((m) => m.status === "pending");
+  if (!hasPending) {
+    gb.finishedDefeat = true;
+    return { handled: true, reopen: true, finished: "defeat" };
+  }
+  return { handled: true, reopen: true, finished: null };
 }

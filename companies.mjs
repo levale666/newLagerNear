@@ -774,12 +774,233 @@ export function dummyDialog(g, ui) {
     "</details>"
   );
 }
+export function groupForecastBadge(g, partyId, slice) {
+  if (!slice || slice <= 0)
+    return '<span class="gb-chance gb-risk-4">—</span>';
+  const est = T.estimateParty(g, partyId, slice);
+  if (est.invalid)
+    return (
+      '<span class="gb-chance gb-risk-4" title="' +
+      esc(B.combatRuleText(est.invalid, lang)) +
+      '">' +
+      t("Нет строя", "No line") +
+      "</span>"
+    );
+  const pct = est.wins * 10;
+  const label =
+    est.n === 4
+      ? t("Нет прогноза", "No forecast")
+      : pct + "% · " + [t("Победа", "Win"), t("Равно", "Even"), t("Риск", "Risky"), t("Тяжело", "Hard")][est.n];
+  return (
+    '<span class="gb-chance gb-risk-' +
+    est.n +
+    '" style="--risk:' +
+    T.colors[est.n] +
+    '">' +
+    label +
+    "</span>"
+  );
+}
+export function groupBattleDialog(g) {
+  const gb = g.groupBattle;
+  if (!gb) return "";
+  const enemy = g.enemies.find((q) => q.id === gb.enemyId);
+  const next = W.nextGroupFighter(g, gb);
+  const activePending = gb.members.filter(
+    (m) => m.status === "pending" && m.slice > 0,
+  );
+  const canSlide = !gb.finishedDefeat && activePending.length >= 2;
+  const maxFor = () => Math.max(1, gb.remaining - (activePending.length - 1));
+  const rows = gb.members
+    .map((m) => {
+      const p = g.parties.find((q) => q.id === m.partyId);
+      if (!p) return "";
+      const team = W.crew(g, p.id);
+      const liveLine = team.filter(
+        (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
+      ).length;
+      const power =
+        m.status === "pending" ? W.partyLineLevel(g, p) : (m.lineLevel ?? 0);
+      const isNext = !!(next && next.partyId === m.partyId);
+      let chanceHtml = '<span class="gb-chance gb-risk-4">—</span>';
+      let sliderHtml = '<span class="gb-muted">—</span>';
+      let actHtml = "";
+      if (m.status === "won") {
+        chanceHtml =
+          '<span class="gb-chance gb-won">' +
+          t("Победа", "Victory") +
+          "</span>";
+        sliderHtml =
+          '<span class="gb-defeated-slice">−' + m.defeatedSlice + "</span>";
+        actHtml =
+          '<span class="gb-status gb-status-won">' +
+          t("Бой закончен · Победа", "Fight done · Victory") +
+          "</span>";
+      } else if (m.status === "lost") {
+        chanceHtml =
+          '<span class="gb-chance gb-lost">' +
+          t("Поражение", "Defeat") +
+          "</span>";
+        sliderHtml = '<span class="gb-muted">—</span>';
+        actHtml =
+          '<span class="gb-status gb-status-lost">' +
+          t("Поражение", "Defeat") +
+          "</span>";
+      } else if (m.slice > 0) {
+        chanceHtml = groupForecastBadge(g, p.id, m.slice);
+        sliderHtml = canSlide
+          ? '<div class="gb-slider-wrap"><input type="range" class="gb-slider" min="1" max="' +
+            maxFor() +
+            '" step="1" value="' +
+            m.slice +
+            '" data-gb-slider="' +
+            p.id +
+            '"><output data-gb-val="' +
+            p.id +
+            '">' +
+            m.slice +
+            "</output></div>"
+          : '<div class="gb-slider-fixed"><output data-gb-val="' +
+            p.id +
+            '">' +
+            m.slice +
+            "</output></div>";
+        actHtml = isNext
+          ? btn(
+              "groupFight:" + p.id,
+              t("В бой", "Battle"),
+              "swords",
+              "primary",
+            )
+          : '<span class="gb-status gb-status-wait">' +
+            t("Ждёт очереди", "Waiting turn") +
+            "</span>";
+      } else {
+        actHtml =
+          '<span class="gb-status gb-status-wait">' +
+          t("В резерве", "Standby") +
+          "</span>";
+      }
+      return (
+        '<div class="gb-row' +
+        (isNext ? " is-next" : "") +
+        (m.status !== "pending" ? " is-" + m.status : "") +
+        '" data-gb-row="' +
+        p.id +
+        '">' +
+        '<div class="gb-col-name"><b>' +
+        esc(W.partyName(p, lang)) +
+        "</b><small>" +
+        t("Строй ", "Line ") +
+        liveLine +
+        "/5" +
+        "</small></div>" +
+        '<div class="gb-col-power">' +
+        t("ур. ", "Lv. ") +
+        power +
+        "</div>" +
+        '<div class="gb-col-chance" data-gb-forecast="' +
+        p.id +
+        '">' +
+        chanceHtml +
+        "</div>" +
+        '<div class="gb-col-slider">' +
+        sliderHtml +
+        "</div>" +
+        '<div class="gb-col-act">' +
+        actHtml +
+        "</div></div>"
+      );
+    })
+    .join("");
+  return (
+    '<div class="gb-summary">' +
+    '<div class="gb-stat"><span>' +
+    t("Осталось врагов", "Remaining enemy strength") +
+    "</span><b>" +
+    (enemy?.blood ? t("Страж · ", "Guardian · ") : "") +
+    gb.remaining +
+    "</b></div>" +
+    '<div class="gb-stat"><span>' +
+    t("Участвует отрядов", "Companies in battle") +
+    "</span><b>" +
+    gb.members.length +
+    "</b></div>" +
+    '<div class="gb-stat"><span>' +
+    t("Порядок боя", "Fight order") +
+    "</span><b>" +
+    t("Снизу вверх (от слабого)", "Bottom-up (weakest first)") +
+    "</b></div></div>" +
+    (gb.rollbackNote
+      ? '<div class="gb-notice">' + esc(gb.rollbackNote[lang]) + "</div>"
+      : "") +
+    (gb.finishedDefeat
+      ? '<div class="gb-notice gb-notice-loss">' +
+        t(
+          "Все участвующие отряды потерпели поражение. Остаток врага: ",
+          "All participating companies were defeated. Remaining enemy strength: ",
+        ) +
+        gb.remaining +
+        ".</div>"
+      : "") +
+    '<div class="gb-table">' +
+    '<div class="gb-head">' +
+    "<span>" +
+    t("Отряд", "Company") +
+    "</span><span>" +
+    t("Сила", "Strength") +
+    "</span><span>" +
+    t("Прогноз", "Forecast") +
+    "</span><span>" +
+    t("Доля врагов", "Enemy share") +
+    "</span><span>" +
+    t("Схватка", "Action") +
+    "</span></div>" +
+    rows +
+    "</div>" +
+    '<p class="gb-foot">' +
+    (gb.finishedDefeat
+      ? t(
+          "Закройте окно, чтобы вернуться на карту.",
+          "Close this window to return to the map.",
+        )
+      : t(
+          "Отряды выстроены от сильного к слабому; в бой всегда вступает нижний активный отряд. Можно закрыть окно и подвести на клетку подмогу на любом этапе.",
+          "Companies are ordered strongest to weakest; the lowest active company always fights next. You can close this window and bring reinforcements onto the tile at any stage.",
+        )) +
+    "</p>" +
+    (gb.finishedDefeat
+      ? '<div class="dialog-actions">' +
+        btn("close", t("Закрыть", "Close"), "check", "primary") +
+        "</div>"
+      : "")
+  );
+}
 export function prepareDialog(g, ui) {
-  const e = W.enemyAt(g),
+  const rawEnemy = W.enemyAt(g),
+    gb =
+      g.groupBattle &&
+      rawEnemy &&
+      g.groupBattle.enemyId === rawEnemy.id &&
+      g.groupBattle.activePartyId === g.selected &&
+      g.groupBattle.activeSlice > 0
+        ? g.groupBattle
+        : null,
+    e = gb ? { ...rawEnemy, level: gb.activeSlice } : rawEnemy,
     v = B.validateFormation(g.heroes, g.selected),
     est = e ? T.estimate(g, e) : null,
     safe = !!(v.ok && e && est && !est.invalid && !est.pending && est.wins === 10 && e.level <= 2000);
   return (
+    (gb
+      ? '<div class="gb-prep-banner">' +
+        t("Групповая битва · цель отряда: сила ", "Group assault · company target: strength ") +
+        "<b>" +
+        e.level +
+        "</b> " +
+        t("из ", "of ") +
+        gb.remaining +
+        "</div>"
+      : "") +
     "<p>" +
     t(
       "Места 1–4 атакуют, пятое командует. Можно сражаться неполным строем. Если остался один лидер, он выйдет вперёд.",
@@ -807,6 +1028,14 @@ export function prepareDialog(g, ui) {
       v.ok && e ? "" : "disabled",
     ) +
     btn("nav:heroes", t("Изменить строй", "Edit formation"), "people", "soft") +
+    (gb
+      ? btn(
+          "groupBack",
+          t("К групповой битве", "Back to group assault"),
+          "undo",
+          "soft",
+        )
+      : "") +
     "</div>"
   );
 }

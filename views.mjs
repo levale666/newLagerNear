@@ -346,34 +346,48 @@ function field(g, ui) {
         ) +
         "</div>"
       );
+    const isGroup =
+      (W.healthyOnTile(g, p.x, p.y).length > 1 && enemy.level >= 2) ||
+      g.groupBattle?.enemyId === enemy.id;
+    const healthyCount = W.healthyOnTile(g, p.x, p.y).length;
     return (
       '<div class="encounter' +
       (enemy.hold ? " captured" : "") +
       '"><b>' +
       icon(enemy.hold ? "lock" : "swords") +
-      (enemy.hold
+      (enemy.hold && !isGroup
         ? t("Отряд в плену", "Company captured")
-        : t("Столкновение", "Encounter")) +
+        : isGroup
+          ? t("Групповое столкновение", "Group encounter")
+          : t("Столкновение", "Encounter")) +
       "</b><p>" +
-      t("В строю ", "Ready to fight ") +
-      n +
-      "/5</p>" +
-      (enemy.hold ? "" : T.mapWarning(g, enemy)) +
+      (isGroup
+        ? t("Отрядов готово: ", "Ready companies: ") +
+          healthyCount +
+          " · " +
+          t("В строю ", "Line ") +
+          n +
+          "/5"
+        : t("В строю ", "Ready to fight ") + n + "/5") +
+      "</p>" +
+      (enemy.hold && !isGroup ? "" : T.mapWarning(g, enemy)) +
       alert +
       btn(
         "prepare",
-        t("Подготовиться к бою", "Prepare for battle"),
+        isGroup
+          ? t("Групповая битва", "Group assault")
+          : t("Подготовиться к бою", "Prepare for battle"),
         "swords",
         "primary",
       ) +
-      (enemy.hold
+      (enemy.hold && !isGroup
         ? btn(
             "guide:capture",
             t("Как освободить отряд", "How to free a company"),
             "book",
             "text-btn",
           )
-        : btn("surrender", t("Сдаться", "Surrender"), "", "text-btn")) +
+        : "") +
       "</div>"
     );
   }
@@ -403,7 +417,17 @@ function field(g, ui) {
             hr(4),
             "priority",
           )
-        : "";
+        : s?.type === "exit"
+          ? action(
+              g,
+              "exit",
+              t("Войти во Врата исхода", "Enter Waygate"),
+              "portal",
+              t("Переход всех отрядов в новый мир", "Move all companies to a new world"),
+              hr(4),
+              "priority",
+            )
+          : "";
   const delivery = c
     ? action(
         g,
@@ -795,7 +819,22 @@ export function mapView(g, ui, overlay = "", plan) {
       "soft",
     ) +
     (g.parties.length > 1 || W.cities(g).length > 1
-      ? btn("split", t("Отряды", "Companies"), "split", "soft")
+      ? btn(
+          "split",
+          t("Отряды", "Companies"),
+          "split",
+          "soft",
+          W.enemyAt(g)
+            ? 'disabled title="' +
+                esc(
+                  t(
+                    "Нельзя делить или объединять отряды во время столкновения",
+                    "Cannot split or merge companies during an encounter",
+                  ),
+                ) +
+                '"'
+            : "",
+        )
       : "") +
     "</div>" +
     (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
