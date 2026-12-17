@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12fd";
+export const VERSION = "0.12fe";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1276,7 +1276,9 @@ export function blockedParty(g) {
   return g.parties.find(
     (p) =>
       blockingEnemy(g, p) &&
-      crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100),
+      crew(g, p.id).some(
+        (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
+      ),
   );
 }
 export function captured(g) {
@@ -3254,7 +3256,7 @@ export function healthyOnTile(g, x, y, plane = 0) {
         p.x === x &&
         p.y === y &&
         (p.plane ? 1 : 0) === pl &&
-        crew(g, p.id).some(heroAlive),
+        crew(g, p.id).some((h) => h.groupId === 1 && heroAlive(h)),
     )
     .sort(
       (a, b) =>
