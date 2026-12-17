@@ -340,7 +340,7 @@ function mergePanel(g, u, i) {
                 u.picks.length >= i.tier - 1 && !u.picks.some(x => picks[x].key === b.key));
             }).join("") + "</div>").join("")}</div>
           <div class="ig-line">${button(u.confirm === "merge" ? "merge" : "ask:merge",
-            (u.confirm === "merge" ? t("Подтвердить слияние", "Confirm merge") : t("Объединить", "Merge")) + " · " + gold(price), "hammer", u.picks.length === i.tier - 1 && g.gold >= price, "primary")}
+            u.confirm === "merge" ? t("Подтвердить слияние", "Confirm merge") : t("Объединить · Бесплатно", "Merge · Free"), "hammer", u.picks.length === i.tier - 1, "primary")}
             ${u.confirm === "merge" ? button("cancel", t("Отмена", "Cancel")) : ""}</div>` : ""}`}
     </div></div>`;
 }
@@ -467,7 +467,7 @@ export function forgeDialog(g, ui) {
   const workBar = work
     ? `<div class="ig-store-bar"><div class="ig-line">
         ${chip("workMode:reforge", t("Повысить тир (3 → 1) · Бесплатно", "Promote tier (3 → 1) · Free") + (reforgeCount ? " · " + reforgeCount : ""), workMode === "reforge")}
-        ${chip("workMode:merge", t("Слияние статов (2 → 1) · Золото", "Stat merge (2 → 1) · Gold"), workMode === "merge")}
+        ${chip("workMode:merge", t("Слияние статов (2 → 1) · Бесплатно", "Stat merge (2 → 1) · Free"), workMode === "merge")}
       </div></div>`
     : "";
   const hint = work && workMode === "merge"

@@ -6,7 +6,7 @@ export const tierBonus = [0, 0, 1, 3, 6, 10];
 export const percents = [0, 0, 5, 10, 20, 50];
 export const tierRelief = [0, 0, 10, 20, 30, 40];
 export const salvageGold = [0, 0, 10, 30, 80, 200];
-export const mergeGold = [0, 0, 50, 150, 400, 1000];
+export const mergeGold = [0, 0, 0, 0, 0, 0];
 export const alertTiers = [0, 3, 4, 5];
 
 export const pools = {
