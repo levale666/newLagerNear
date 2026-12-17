@@ -1062,7 +1062,10 @@ function drawDialog() {
             "</small></div>" +
             (w.current
               ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
-              : btn("doJump:" + w.index, t("Перейти", "Travel"), "portal", "soft")) +
+              : '<div class="wg-actions">' +
+                btn("doJump:" + w.index + ":gate", t("В портал", "At Waygate"), "portal", "primary") +
+                btn("doJump:" + w.index + ":random", t("Случайно", "Random"), "compass", "soft") +
+                "</div>") +
             "</div>"
           );
         })
@@ -1070,8 +1073,8 @@ function drawDialog() {
       body =
         "<p>" +
         t(
-          "Текущий мир со всеми городами, картой, Пеленой и таймером встанет на паузу. Все отряды (включая пленных) перенесутся в выбранный мир в случайные точки.",
-          "The current world pauses with all towns, map, Veil, and day timer intact. All companies (including captives) arrive at random locations in the chosen world.",
+          "Текущий мир со всеми городами, картой, Пеленой и таймером встанет на паузу. В новый мир отряды всегда высаживаются случайно; в уже посещённый можно выйти вместе на клетке Врат или случайно.",
+          "The current world pauses with all towns, map, Veil, and day timer intact. Companies always land randomly in a new world; in a previously visited world you can arrive together at the Waygate or randomly.",
         ) +
         (g.forge.pile.length
           ? " " +
@@ -1639,7 +1642,8 @@ function action(value) {
     case "doJump": {
       close();
       const target = arg === "new" ? "new" : arg !== undefined && arg !== "" ? Number(arg) : "auto";
-      const r = W.jumpWorld(g, target);
+      const landing = extra === "gate" ? "gate" : "random";
+      const r = W.jumpWorld(g, target, false, landing);
       if (!showResult(r)) return;
       disposeMap();
       setCell(W.party(g), true);

@@ -2739,3 +2739,9 @@
   font-weight: 700;
   color: #efc76c;
 }
+.wg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10eh";
+export const VERSION = "0.10ei";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1203,7 +1203,7 @@ function magic(g, p, action) {
   }
   return jumpWorld(g, "auto", true);
 }
-export function jumpWorld(g, target = "auto", alreadySpent = false) {
+export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "random") {
   const err = alreadySpent ? null : can(g, "exit");
   if (err) return refusal(err);
   const p = party(g);
@@ -1249,8 +1249,14 @@ export function jumpWorld(g, target = "auto", alreadySpent = false) {
   if (mode === "loop") {
     const snap = g.worldSnapshots[targetIdx];
     restoreWorldSnapshot(g, snap);
+    const gate = landing === "gate" ? ensureExit(g) : null;
     for (const q of g.parties) {
-      Object.assign(q, freeLand(g));
+      if (gate) {
+        q.x = gate.x;
+        q.y = gate.y;
+      } else {
+        Object.assign(q, freeLand(g));
+      }
       q.blood = 0;
       reveal(g, q);
     }
@@ -1260,13 +1266,15 @@ export function jumpWorld(g, target = "auto", alreadySpent = false) {
         (targetIdx + 1) +
         " (день " +
         g.day +
+        (gate ? " · у Врат исхода" : " · случайная высадка") +
         "). Предыдущий мир поставлен на паузу.",
       "Companies returned to World " +
         (targetIdx + 1) +
         " (day " +
         g.day +
+        (gate ? " · at the Waygate" : " · random landing") +
         "). The previous world is paused until you return.",
-      { jump: true, looped: true },
+      { jump: true, looped: true, landing: gate ? "gate" : "random" },
     );
   }
   const used = new Set(savedWorldIndices(g));
