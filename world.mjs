@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10eb";
+export const VERSION = "0.10ec";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1180,7 +1180,9 @@ function magic(g, p, action) {
   // Waygate ("exit")
   let s = ensureExit(g);
   if (distance(s, p) !== 0) {
-    return direction(g, p, s);
+    const res = direction(g, p, s);
+    g.exitPing = { day: g.day, ru: res.ru, en: res.en };
+    return res;
   }
   return jumpWorld(g, "auto", true);
 }
@@ -1225,6 +1227,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false) {
   g.forge.pile = [];
   g.forge.work = 0;
   delete g.dawn;
+  delete g.exitPing;
   clearGroupBattle(g);
   if (mode === "loop") {
     const snap = g.worldSnapshots[targetIdx];
@@ -1943,6 +1946,7 @@ function endDay(g) {
   };
   g.day++;
   delete g.scry;
+  delete g.exitPing;
   for (const p of g.parties) {
     p.acted = false;
     p.move += 24;

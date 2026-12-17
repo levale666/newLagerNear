@@ -307,6 +307,16 @@ function scryResult(g) {
     t("Сила стаи при основании сегодня — ","Pack strength if founded today · ")+W.spawnPower(g,p)+
     '</b> · '+p.x+', '+p.y+'</div>';
 }
+function exitPingResult(g) {
+  if (!g.exitPing || g.exitPing.day !== g.day) return "";
+  return (
+    '<div class="counsel">' +
+    icon("compass", 16) +
+    " <b>" +
+    esc(g.exitPing[lang]) +
+    "</b></div>"
+  );
+}
 function field(g, ui) {
   const p = W.party(g),
     crew = W.crew(g),
@@ -578,10 +588,11 @@ function field(g, ui) {
     );
   };
   if (ui.buildMenu && !c) {
-    return buildPanel();
+    return exitPingResult(g) + buildPanel();
   }
   const canConstruct = !c && (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
   return (
+    exitPingResult(g) +
     magic +
     delivery +
     urban +
@@ -1304,13 +1315,13 @@ export function magicView(g) {
       t("Битва против Пелены · Подготовка", "Battle against the Veil · Preparation") +
       "</h3></div><p>" +
       t(
-        "Нажмите «Найти печать», чтобы начать 3-волновую битву с Пеленой: Волна 1 (1 портал + Страж), Волна 2 (2 портала + Страж), Волна 3 (3 портала + Страж ×2).",
-        "Cast «Begin Veil battle» to start the 3-wave assault: Wave 1 (1 portal + Guardian), Wave 2 (2 portals + Guardian), Wave 3 (3 portals + Guardian ×2).",
+        "Нажатие «Найти печать» безопасно и ещё не запускает осаду: сначала откроется Этап 1 — нужно победить любую армию за кровь монстров и самому выбрать город-очаг. Три волны (1, 2 и 3 портала со Стражем) начнутся только после окропления выбранного города.",
+        "Clicking «Begin Veil battle» is safe and does not start any siege yet: it opens Stage 1 where you win any battle for monster blood and choose your anchor city. The three waves (1, 2, and 3 portals with Guardians) begin only after you anoint that city.",
       ) +
       '</p><div class="veil-warn">' +
       t(
-        "Страж врат опасен для городов: получает только 50% урона от обороны (стены + гарнизон), наносит ×2 урона жителям и не задерживается побеждёнными отрядами.",
-        "The Rift Guardian is lethal to towns: takes only 50% damage from city defences (walls + garrison), inflicts ×2 population loss, and cannot be pinned by defeated companies.",
+        "На будущее — Страж врат опасен для городов: получает только 50% урона от обороны (стены + гарнизон), наносит ×2 урона жителям и не задерживается побеждёнными отрядами.",
+        "For reference — the Rift Guardian is lethal to towns: takes only 50% damage from city defences (walls + garrison), inflicts ×2 population loss, and cannot be pinned by defeated companies.",
       ) +
       "</div>";
   } else if (phase === 1) {
@@ -1523,8 +1534,8 @@ export function magicView(g) {
           t("Найти печать", "Begin Veil battle"),
           "compass",
           t(
-            "Начать битву против Пелены (Этап 1: добыть кровь монстров и выбрать город-очаг).",
-            "Start the battle against the Veil (Stage 1: obtain monster blood and choose an anchor city).",
+            "Безопасный старт · открывает Этап 1 (добыть кровь монстров и выбрать город-очаг).",
+            "Safe start · opens Stage 1 (win monster blood and choose an anchor city).",
           ),
           hr(4),
         )
@@ -1539,6 +1550,7 @@ export function magicView(g) {
       exitDesc,
       hr(4),
     ) +
+    exitPingResult(g) +
     '</section></div><section class="panel veil-stage-panel">' +
     stageBlock +
     "</section></main>"
