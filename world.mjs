@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12f";
+export const VERSION = "0.12fa";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1531,7 +1531,7 @@ function tearTurn(g) {
       );
       tear = null;
     } else {
-      // Active Tear spits out monsters onto the surface using the 3x3 Veil spawner algorithm
+      // Active Tear pulls the nearest non-zero Veil cluster (3x3 first, then expanding rings until found)
       let bestIdx = -1,
         bestVal = 0;
       for (let dy = -1; dy <= 1; dy++) {
@@ -1544,6 +1544,28 @@ function tearTurn(g) {
             bestVal = g.veil[k];
             bestIdx = k;
           }
+        }
+      }
+      for (let r = 2; bestIdx < 0 && r < g.size; r++) {
+        const y0 = tear.y - r,
+          y1 = tear.y + r,
+          x0 = tear.x - r,
+          x1 = tear.x + r;
+        const check = (x, y) => {
+          if (!valid(x, y, g)) return;
+          const k = idx(x, y, g);
+          if (g.veil[k] > bestVal) {
+            bestVal = g.veil[k];
+            bestIdx = k;
+          }
+        };
+        for (let x = x0; x <= x1; x++) {
+          check(x, y0);
+          check(x, y1);
+        }
+        for (let y = y0 + 1; y <= y1 - 1; y++) {
+          check(x0, y);
+          check(x1, y);
         }
       }
       if (bestIdx >= 0 && bestVal > 0) {
