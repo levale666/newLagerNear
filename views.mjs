@@ -1621,24 +1621,29 @@ export function magicView(g) {
           )
           .join(", ")
       : t("нет", "none");
-    const nextTearDay = Math.ceil((g.day + 1) / 10) * 10;
+    const fmt = (n) => (typeof n === "number" ? n.toLocaleString(lang) : n);
     const tearSpot = !!(tear && (W.isShadow(p) || W.siteVisible(g, tear)));
-    const tearStatus = tear
+    const tearStatus = tearSpot
       ? W.tearUnstable(tear)
         ? '<span class="veil-pill danger">' +
-          t("Разрыв нестабилен — скоро закроется!", "Tear unstable — closing soon!") +
+          t("Разрыв обнаружен · нестабилен!", "Tear spotted · unstable!") +
           "</span>"
-        : '<span class="veil-pill shadow">' +
-          (W.isShadow(p)
-            ? t("Разрыв открыт · виден в Изнанке", "Tear open · visible in Shadow World")
-            : tearSpot
-              ? t("Разрыв открыт · обнаружен на карте", "Tear open · spotted on map")
-              : t("Разрыв открыт · скрыт в тумане", "Tear open · hidden in fog")) +
+        : '<span class="veil-pill ready">' +
+          t("Разрыв обнаружен · ", "Tear spotted · ") +
+          tear.x +
+          ", " +
+          tear.y +
           "</span>"
-      : '<span class="veil-pill">' +
-        t("Ожидание Разрыва · день ", "Next Tear · day ") +
-        nextTearDay +
+      : '<span class="veil-pill muted">' +
+        t("Разрывов в зоне видимости нет", "No Tears in sight") +
         "</span>";
+    const tearSource = tearSpot
+      ? W.isShadow(p)
+        ? t("Виден из Изнанки · выход обратно в мир", "Visible in Shadow World · exit to surface")
+        : W.isVisible(g, tear, 0)
+          ? t("В зоне вашего обзора", "In your direct vision")
+          : t("Замечен дозором городов людей", "Spotted by human city watch")
+      : "";
     const tearRow = tearSpot
       ? '<div class="veil-anchor-row">' +
         "<div><b>" +
@@ -1649,17 +1654,21 @@ export function magicView(g) {
         tear.y +
         "</b><small>" +
         (W.tearUnstable(tear)
-          ? t("⚠ Нестабилен — скоро закроется!", "⚠ Unstable — closing soon!")
-          : W.isShadow(p)
-            ? t("Виден из Изнанки · выход обратно в мир", "Visible in Shadow World · exit to surface")
-            : W.isVisible(g, tear, 0)
-              ? t("В зоне вашего обзора", "In your direct vision")
-              : t("Замечен дозором городов людей", "Spotted by human city watch")) +
+          ? t("⚠ Нестабилен — скоро закроется! · ", "⚠ Unstable — closing soon! · ")
+          : "") +
+        tearSource +
         "</small></div>" +
         btn("showSite:" + tear.id, t("Показать на карте", "Show on map"), "pin", "primary") +
         "</div>"
       : "";
     const bossesInShadow = W.shadowBosses(g);
+    const metricCard = (label, val, sub = "") =>
+      '<div class="vm-card"><small>' +
+      label +
+      "</small><b>" +
+      val +
+      (sub ? '<span class="vm-sub">' + sub + "</span>" : "") +
+      "</b></div>";
     stageBlock =
       '<div class="veil-stage-head"><h3>' +
       t("Стадия зачистки · Изнанка и Разрывы Пелены", "Cleansing stage · Shadow World & Veil Tears") +
@@ -1667,19 +1676,25 @@ export function magicView(g) {
       tearStatus +
       "</div>" +
       tearRow +
-      "<p>" +
+      '<p class="veil-desc">' +
       t(
-        "Все 3 волны закрыты: рост Пелены в этом мире остановлен. В дни, кратные 10, в мире открывается временный Разрыв Пелены (8–12 ходов). Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) воплощает в Изнанке Сверхбосса из самого крупного сгустка.",
-        "All 3 waves are sealed: Veil growth in this world has stopped. On days divisible by 10, a temporary Veil Tear opens (8–12 turns). It releases monsters, yet companies can step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil manifests a Shadow Superboss from the densest cell.",
+        "Все 3 волны закрыты — рост Пелены в этом мире остановлен. В дни, кратные 10, где-то в мире на 8–12 ходов открывается Разрыв: он выпускает монстров и позволяет шагнуть внутрь Пелены, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) порождает в Изнанке Сверхбосса.",
+        "All 3 waves are sealed — Veil growth in this world has stopped. On days divisible by 10, a Tear opens somewhere in the world for 8–12 turns: it releases monsters and lets companies step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil spawns a Shadow Superboss.",
       ) +
       '</p><div class="veil-metrics">' +
-      labelLine(t("Сила Пелены (остаток)", "Remaining Veil strength"), remVeil) +
-      labelLine(t("Очищено в Изнанке", "Cleansed in Shadow World"), g.shadow?.cleansed || 0) +
-      labelLine(t("Рубеж следующего Сверхбосса (50%)", "Next Superboss threshold (50%)"), nextBoss) +
-      labelLine(t("Сверхбоссов в Изнанке", "Superbosses in Shadow World"), bossesInShadow.length + " (" + t("всего ", "total ") + (g.shadow?.bossesSpawned || 0) + ")") +
-      labelLine(t("Монстры (мир / Изнанка)", "Monsters (surface / Shadow)"), W.monsterTotal(g) + " / " + W.shadowMonsterTotal(g)) +
-      labelLine(t("Отряды в Изнанке", "Companies in Shadow World"), inVeilText) +
-      labelLine(t("Открыто миров", "Discovered worlds"), savedCount + " / " + W.MAX_WORLDS) +
+      metricCard(t("Остаток Пелены", "Remaining Veil"), fmt(remVeil)) +
+      metricCard(t("Очищено в Изнанке", "Cleansed in Shadow"), fmt(g.shadow?.cleansed || 0)) +
+      metricCard(t("Рубеж Сверхбосса (50%)", "Next Superboss (50%)"), fmt(nextBoss)) +
+      metricCard(
+        t("Сверхбоссы в Изнанке", "Shadow Superbosses"),
+        fmt(bossesInShadow.length),
+        t("всего ", "total ") + fmt(g.shadow?.bossesSpawned || 0),
+      ) +
+      metricCard(
+        t("Монстры (мир / Изнанка)", "Monsters (surface / Shadow)"),
+        fmt(W.monsterTotal(g)) + " / " + fmt(W.shadowMonsterTotal(g)),
+      ) +
+      metricCard(t("Отряды в Изнанке", "Companies in Shadow"), inVeilText) +
       "</div>";
   } else if (phase === 0) {
     stageBlock =
@@ -1883,8 +1898,8 @@ export function magicView(g) {
       p.blood ? t("Получена", "Obtained") : t("Нет", "None"),
     ) +
     (sealed
-      ? labelLine(t("Сила Пелены", "Veil strength"), W.veilTotal(g)) +
-        labelLine(t("Сила монстров в мире", "World monster strength"), W.monsterTotal(g))
+      ? labelLine(t("Сила Пелены", "Veil strength"), W.veilTotal(g).toLocaleString(lang)) +
+        labelLine(t("Сила монстров в мире", "World monster strength"), W.monsterTotal(g).toLocaleString(lang))
       : "") +
     '</section><section class="panel"><div class="section-title">' +
     icon("spark") +

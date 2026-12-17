@@ -2639,6 +2639,11 @@
   background: #17694e;
   color: #d6ffec;
 }
+.veil-pill.muted {
+  background: #1a2e47;
+  color: #9bb4cf;
+  border: 1px solid #2d4768;
+}
 .veil-steps {
   margin: 8px 0 12px;
   padding-left: 20px;
@@ -2705,11 +2710,52 @@
   color: #9bb3cd;
   font-weight: 600;
 }
+.veil-desc {
+  margin: 8px 0 0;
+  color: #b7cae0;
+  line-height: 1.5;
+}
 .veil-metrics {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   display: grid;
-  gap: 6px 18px;
-  margin-top: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.vm-card {
+  background: #102238;
+  border: 1px solid #27405e;
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vm-card small {
+  color: #8ea9c7;
+  font-size: 0.84em;
+  line-height: 1.25;
+}
+.vm-card b {
+  color: #f4e6c5;
+  font-size: 1.14em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vm-sub {
+  color: #8ea9c7;
+  font-size: 0.78em;
+  font-weight: 500;
+  margin-left: 6px;
+}
+@media (max-width: 860px) {
+  .veil-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .veil-metrics {
+    grid-template-columns: 1fr;
+  }
 }
 .wg-list {
   display: flex;
