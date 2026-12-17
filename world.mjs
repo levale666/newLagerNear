@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10ed";
+export const VERSION = "0.10ee";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;

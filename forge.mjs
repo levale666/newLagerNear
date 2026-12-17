@@ -74,7 +74,7 @@ function itemTip(i) {
   const k = i.equipmentClass + (i.slot === "armour" ? 3 : 0);
   const label = i.equipmentClass ? title(k) : t("Без доспеха", "Unarmoured");
   const head = label + (i.tier ? " · " + t("Тир ", "Tier ") + i.tier + " (" + tier(i.tier) + ")" : "");
-  const mods = (i.bonuses || []).map(bonusLabel);
+  const mods = I.sortedBonuses(i).map(({ b }) => bonusLabel(b));
   return esc([head, ...mods].join("\n"));
 }
 function card(i, h = null, slot = i.slot, detail = false) {
@@ -101,7 +101,7 @@ function card(i, h = null, slot = i.slot, detail = false) {
     ${v && (i.tier || i.level)
       ? `<small class="ig-hero-val">${slot === "weapon" ? t("На герое: база ", "On hero: base ") : t("На герое: HP ", "On hero: HP ")}<b>${v.base}</b> · ${t("Иниц. ", "Init. ")}<b>${plus(v.initiative)}</b>${detail ? " (" + t("вес ", "wt ") + v.weight + (v.initGain ? ", +" + v.initGain : "") + ")" : ""}</small>`
       : ""}
-    ${(i.bonuses || []).map(b => '<span class="ig-mod">' + bonusLabel(b) + "</span>").join("")}
+    ${I.sortedBonuses(i, slot).map(({ b }) => '<span class="ig-mod">' + bonusLabel(b) + "</span>").join("")}
     ${i.tier === 5 ? '<small class="ig-t5-note">' + t("Особый навык · пока пусто", "Unique skill · empty") + "</small>" : ""}
   </span>`;
 }
@@ -334,7 +334,7 @@ function mergePanel(g, u, i) {
         <div class="ig-donors">${candidates.map(q => itemButton(g, q, d === q, true, "donor")).join("")}</div>
         ${d ? `<h4>${t("Оставить свойства", "Keep bonuses")} · ${u.picks.length}/${i.tier - 1}</h4>
           <div class="ig-choices">${[i, d].map((q, n) => "<div><small>" + (n ? t("Донор", "Donor") : t("Основа", "Base item")) + "</small>" +
-            q.bonuses.map((b, j) => {
+            I.sortedBonuses(q).map(({ b, idx: j }) => {
               const k = n * i.bonuses.length + j;
               return chip("pick:" + k, bonusLabel(b), u.picks.includes(k),
                 u.picks.length >= i.tier - 1 && !u.picks.some(x => picks[x].key === b.key));

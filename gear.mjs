@@ -14,6 +14,35 @@ export const pools = {
   armour: ["health", "ward", "evasion", "lightness", "fervor"],
 };
 
+// Display & comparison priority order (top = highest priority, bottom = lowest).
+export const statPriority = {
+  weapon: ["accuracy", "crit", "damage", "init", "evasion"],
+  armour: {
+    1: ["ward", "health", "lightness", "fervor", "evasion"], // Plate
+    2: ["ward", "fervor", "health", "lightness", "evasion"], // Leather
+    3: ["ward", "health", "fervor", "evasion", "lightness"], // Robe
+  },
+};
+
+export function bonusPriority(itemOrSlot, equipmentClass) {
+  const slot = typeof itemOrSlot === "string" ? itemOrSlot : itemOrSlot?.slot;
+  const cls = equipmentClass ?? itemOrSlot?.equipmentClass;
+  if (slot === "armour") return statPriority.armour[cls] || statPriority.armour[1];
+  return statPriority.weapon;
+}
+
+export function sortedBonuses(i, slot = i?.slot) {
+  const list = Array.isArray(i?.bonuses) ? i.bonuses : [];
+  const order = bonusPriority(slot, i?.equipmentClass);
+  const rank = (k) => {
+    const idx = order.indexOf(k);
+    return idx === -1 ? 99 : idx;
+  };
+  return list
+    .map((b, idx) => ({ b, idx }))
+    .sort((a, b) => rank(a.b.key) - rank(b.b.key) || a.idx - b.idx);
+}
+
 export const ranges = {
   weapon: {
     damage: [null, null, [4, 8], [8, 14], [13, 20], [18, 28]],
@@ -155,6 +184,7 @@ function makeRolled(g, kind, tier, floor, rng) {
     const key = pool.splice(draw(pool.length), 1)[0];
     result.bonuses.push({ key, value: rollBonusValue(result.slot, key, tier, floor, rng) });
   }
+  result.bonuses = sortedBonuses(result).map(({ b }) => b);
   return result;
 }
 
@@ -307,7 +337,7 @@ export function merge(g, i, d, indices) {
   const chosen = indices.map(n => pool[n]);
   if (chosen.some(b => !b) || new Set(chosen.map(b => b.key)).size !== chosen.length) return false;
   g.gold -= mergePrice(i);
-  i.bonuses = chosen.map(b => ({ key: b.key, value: b.value }));
+  i.bonuses = sortedBonuses({ ...i, bonuses: chosen.map(b => ({ key: b.key, value: b.value })) }).map(({ b }) => b);
   remove(listOf(g, d), d);
   return true;
 }
