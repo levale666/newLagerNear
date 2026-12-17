@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12fe";
+export const VERSION = "0.12g";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1911,12 +1911,15 @@ function magic(g, p, action) {
   }
   return jumpWorld(g, "auto", true);
 }
-export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "random") {
+export function jumpWorld(g, target = "auto", alreadySpent = false) {
   const err = alreadySpent ? null : can(g, "exit");
   if (err) return refusal(err);
   const p = party(g);
   const s = siteAt(g, p);
   if (s?.type !== "exit") return refusal("stage");
+  const allAtGate = g.parties.every(
+    (q) => !q.plane && q.x === s.x && q.y === s.y && !blockingEnemy(g, q),
+  );
   const info = worldChoices(g);
   const curIdx = g.worldIndex ?? 0;
   let mode = "new",
@@ -1955,9 +1958,11 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
   delete g.exitPing;
   clearGroupBattle(g);
   if (mode === "loop") {
+    const firstReturn = !g.gateRuleSeen;
+    g.gateRuleSeen = true;
     const snap = g.worldSnapshots[targetIdx];
     restoreWorldSnapshot(g, snap);
-    const gate = landing === "gate" ? ensureExit(g) : null;
+    const gate = allAtGate ? ensureExit(g) : null;
     for (const q of g.parties) {
       q.plane = 0;
       if (gate) {
@@ -1975,15 +1980,15 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
         (targetIdx + 1) +
         " (день " +
         g.day +
-        (gate ? " · у Врат исхода" : " · случайная высадка") +
+        (gate ? " · вместе у Врат исхода" : " · разбросаны случайно") +
         "). Предыдущий мир поставлен на паузу.",
       "Companies returned to World " +
         (targetIdx + 1) +
         " (day " +
         g.day +
-        (gate ? " · at the Waygate" : " · random landing") +
+        (gate ? " · together at the Waygate" : " · scattered randomly") +
         "). The previous world is paused until you return.",
-      { jump: true, looped: true, landing: gate ? "gate" : "random" },
+      { jump: true, looped: true, landing: gate ? "gate" : "random", firstReturn },
     );
   }
   const used = new Set(savedWorldIndices(g));

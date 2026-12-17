@@ -1032,6 +1032,14 @@ function drawDialog() {
         worldType + " · " + Math.round(counts[leading]*100/g.terrain.length) + '%</b></div>' +
         labelLine(t("Размер карты","Map size"), category+" · "+g.size+" × "+g.size) +
         labelLine(t("День мира","World day"), g.day) +
+        (ui.lastJump?.looped
+          ? labelLine(
+              t("Высадка", "Arrival"),
+              ui.lastJump.landing === "gate"
+                ? t("Вместе у Врат исхода", "Together at the Waygate")
+                : t("Случайно по карте", "Scattered randomly"),
+            )
+          : "") +
         (g.biomeRegion == null
           ? labelLine(t("Основа мира","Base terrain"),terrainName(g.biome ?? 0))
           : labelLine(t("Особая область","Special region"), terrainName(g.biome) + " · " +
@@ -1040,7 +1048,16 @@ function drawDialog() {
         "<p>"+(g.day > 0
           ? t("Мир снят с паузы в том же состоянии, в котором вы его оставили. Прошлый мир заморожен до возвращения.", "This world resumed from pause exactly as you left it. Your previous world is frozen until you return.")
           : t("День 0. Предыдущий мир поставлен на паузу. Все отряды свободны и прибыли в разные места.", "Day 0. Your previous world is paused. All companies are free and landed separately."))+
-        "</p>"+btn("close",t("К карте","View map"),"map","primary");
+        "</p>" +
+        (ui.lastJump?.firstReturn
+          ? '<div class="veil-ok">' +
+            t(
+              "Подсказка: если перед возвращением в уже открытый мир собрать все отряды на клетке Врат, они выйдут вместе прямо у Врат. Если хоть один отряд далеко или в плену — всех разбросает по карте случайно.",
+              "Tip: if you gather every company onto the Waygate before returning to a visited world, everyone arrives together at the Gate. If any company is away or captured, everyone scatters randomly.",
+            ) +
+            "</div>"
+          : "") +
+        btn("close",t("К карте","View map"),"map","primary");
       break;
     }
     case "pause": {
@@ -1139,7 +1156,7 @@ function drawDialog() {
       const rows = info.worlds
         .map((w) => {
           const status = w.finished
-            ? t("Зачистка (3/3) · Пелена ", "Cleansing (3/3) · Veil ") + w.veil
+            ? t("Зачистка (3/3) · Пелена ", "Cleansing (3/3) · Veil ") + w.veil.toLocaleString(lang)
             : t("Пелена активна · ", "Veil active · ") + w.closed + "/3";
           return (
             '<div class="wg-row' +
@@ -1162,8 +1179,7 @@ function drawDialog() {
             (w.current
               ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
               : '<div class="wg-actions">' +
-                btn("doJump:" + w.index + ":gate", t("В портал", "At Waygate"), "portal", "primary") +
-                btn("doJump:" + w.index + ":random", t("Случайно", "Random"), "compass", "soft") +
+                btn("doJump:" + w.index, t("Перейти", "Travel"), "portal", "primary") +
                 "</div>") +
             "</div>"
           );
@@ -1172,8 +1188,8 @@ function drawDialog() {
       body =
         "<p>" +
         t(
-          "Текущий мир со всеми городами, картой, Пеленой и таймером встанет на паузу. В новый мир отряды всегда высаживаются случайно; в уже посещённый можно выйти вместе на клетке Врат или случайно.",
-          "The current world pauses with all towns, map, Veil, and day timer intact. Companies always land randomly in a new world; in a previously visited world you can arrive together at the Waygate or randomly.",
+          "Текущий мир со всеми городами, картой и таймером встанет на паузу.",
+          "The current world pauses with all towns, map, and day timer intact.",
         ) +
         (g.forge.pile.length
           ? " " +
@@ -1836,9 +1852,13 @@ function action(value) {
     case "doJump": {
       close();
       const target = arg === "new" ? "new" : arg !== undefined && arg !== "" ? Number(arg) : "auto";
-      const landing = extra === "gate" ? "gate" : "random";
-      const r = W.jumpWorld(g, target, false, landing);
+      const r = W.jumpWorld(g, target, false);
       if (!showResult(r)) return;
+      ui.lastJump = {
+        looped: !!r.looped,
+        landing: r.landing || "random",
+        firstReturn: !!r.firstReturn,
+      };
       disposeMap();
       setCell(W.party(g), true);
       ui.cityId = null;
