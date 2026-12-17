@@ -788,57 +788,102 @@ export function kingdomsTurn(g, api) {
       k.bonusRoads = (k.bonusRoads || 0) + 1;
     }
 
-    // Expand inside road radius once population supports another town (>= 80 pop per existing town)
-    // Prioritize covering all 6 biomes first, then rich >= 5 (>= 1.0), keeping >= 2 tiles between own towns.
-    if (factionPop(g, k.id) < myCities.length * 80) continue;
-    const hubs = myCities.filter((c) => (c.resourseLevel.stones || 0) >= 2);
+    // Expand inside road reach once population supports another town.
+    // Early core (first 3 towns): 25 pop/town so Forest & Hills are claimed right at road level 1 (day 5+).
+    // Afterwards: 80 pop/town to scale organically without flooding the map.
+    const popNeed = myCities.length < 3 ? myCities.length * 25 : myCities.length * 80;
+    if (factionPop(g, k.id) < popNeed) continue;
+    const hubs = myCities.filter((c) => (c.resourseLevel.stones || 0) >= 1);
     if (!hubs.length) continue;
-    const ownedBiomes = new Set(myCities.map((c) => tile(g, c)));
-    const needBiomes = ownedBiomes.size < 6;
-    let bestBiomeSpot = null,
-      bestBiomeScore = -1;
-    let bestRichSpot = null,
-      bestRichScore = -1;
 
-    // Sample candidate tiles around road-capable hubs (fast O(hubs * 36) sampling)
+    const ownedBiomes = new Set();
+    const bestRichByBiome = [0, 0, 0, 0, 0, 0];
+    let plainsCount = 0;
+    for (const c of myCities) {
+      const ci = idx(c.x, c.y, g);
+      const tr = g.terrain[ci];
+      const rich = g.rich[ci];
+      ownedBiomes.add(tr);
+      if (rich > bestRichByBiome[tr]) bestRichByBiome[tr] = rich;
+      if (tr === 0) plainsCount++;
+    }
+
+    // Full deterministic scan: 3x3 ring around each hub (stones >= 1), plus Manhattan radius r (stones >= 2)
     const tested = new Set();
+    const best = [null, null, null, null];
+    const bestScore = [-Infinity, -Infinity, -Infinity, -Infinity];
+    const consider = (nx, ny) => {
+      if (!valid(nx, ny, g)) return;
+      const ci = idx(nx, ny, g);
+      if (tested.has(ci)) return;
+      tested.add(ci);
+      const pt = { x: nx, y: ny };
+      const s = siteAt(g, pt);
+      if (s && s.type !== "tower") return;
+      if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) return;
+      if (enemyAt(g, pt) || armyAt(g, pt)) return;
+      let minD = Infinity;
+      for (const c of myCities) {
+        const d = distance(c, pt);
+        if (d < minD) minD = d;
+      }
+      const tr = g.terrain[ci];
+      const rich = g.rich[ci];
+      // Strict 4-tier priority:
+      // 0: Core growth base — Forest (2) or Hills (1) if missing, even low yield
+      // 1: Strong food — Plains (0) >= 1.4 (rich >= 7) while < 2 Plains owned
+      // 2: Any biome not yet owned by this kingdom (at least 1 of each)
+      // 3: Upgrade better than existing biome OR peak 2.0 (rich >= 10) OR extra food >= 1.4
+      if ((!ownedBiomes.has(2) && tr === 2) || (!ownedBiomes.has(1) && tr === 1)) {
+        const sc = rich * 100 - minD * 5;
+        if (sc > bestScore[0]) {
+          bestScore[0] = sc;
+          best[0] = pt;
+        }
+      } else if (tr === 0 && rich >= 7 && plainsCount < 2) {
+        const sc = rich * 100 - minD * 5;
+        if (sc > bestScore[1]) {
+          bestScore[1] = sc;
+          best[1] = pt;
+        }
+      } else if (!ownedBiomes.has(tr)) {
+        const sc = rich * 100 - minD * 5;
+        if (sc > bestScore[2]) {
+          bestScore[2] = sc;
+          best[2] = pt;
+        }
+      } else if (rich > bestRichByBiome[tr] || rich >= 10 || (tr === 0 && rich >= 7)) {
+        const sc =
+          (rich >= 10 ? 2000 : 0) +
+          (rich > bestRichByBiome[tr] ? 500 : 0) +
+          rich * 100 -
+          minD * 5;
+        if (sc > bestScore[3]) {
+          bestScore[3] = sc;
+          best[3] = pt;
+        }
+      }
+    };
+
     for (const hub of hubs) {
       const r = Math.min(12, hub.resourseLevel.stones || 0);
-      for (let t = 0; t < 24; t++) {
-        const dx = roll(g, -r, r);
-        const maxDy = r - Math.abs(dx);
-        const dy = roll(g, -maxDy, maxDy);
-        if (!dx && !dy) continue;
-        const nx = hub.x + dx,
-          ny = hub.y + dy;
-        if (!valid(nx, ny, g)) continue;
-        const ci = idx(nx, ny, g);
-        if (tested.has(ci)) continue;
-        tested.add(ci);
-        const pt = { x: nx, y: ny };
-        const s = siteAt(g, pt);
-        if (s && s.type !== "tower") continue;
-        if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) continue;
-        if (enemyAt(g, pt) || armyAt(g, pt)) continue;
-        if (myCities.some((c) => distance(c, pt) < 2)) continue;
-        const tr = g.terrain[ci];
-        const rich = g.rich[ci];
-        if (needBiomes && !ownedBiomes.has(tr)) {
-          // Prioritize Hills (1) first if missing so the kingdom unlocks true stone roads!
-          const score = (tr === 1 ? 100 : 20) + rich;
-          if (score > bestBiomeScore) {
-            bestBiomeScore = score;
-            bestBiomeSpot = pt;
-          }
-        } else if (rich >= 5) {
-          if (rich > bestRichScore) {
-            bestRichScore = rich;
-            bestRichSpot = pt;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (!dx && !dy) continue;
+          consider(hub.x + dx, hub.y + dy);
+        }
+      }
+      if (r >= 2) {
+        for (let dx = -r; dx <= r; dx++) {
+          const maxDy = r - Math.abs(dx);
+          for (let dy = -maxDy; dy <= maxDy; dy++) {
+            if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
+            consider(hub.x + dx, hub.y + dy);
           }
         }
       }
     }
-    const targetSpot = bestBiomeSpot || bestRichSpot;
+    const targetSpot = best[0] || best[1] || best[2] || best[3];
     if (targetSpot) {
       foundAICity(targetSpot, k.id);
       k.lastExpandDay = g.day;

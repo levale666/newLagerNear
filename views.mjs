@@ -664,6 +664,20 @@ function field(g, ui) {
       r2 = W.TOWER_VISION_2[tr],
       paveStones = W.roadCost(g, p),
       paved = W.hasRoad(g, p);
+    const tPlan = isTower && tLv < 2 ? W.towerDepositPlan(p, s) : null;
+    const tProgress =
+      isTower && tLv < 2
+        ? Object.entries(W.TOWER_COST[1])
+            .map(([k, need]) => resName(k) + " " + (s.paid?.[k] || 0) + "/" + need)
+            .join(" · ")
+        : "";
+    const tGiveText =
+      tPlan && tPlan.totalGive > 0
+        ? Object.entries(tPlan.give)
+            .filter(([, v]) => v > 0)
+            .map(([k, v]) => "+" + v + " " + resName(k).toLowerCase())
+            .join(", ")
+        : "";
     const towerBtn = !s
       ? action(
           g,
@@ -677,10 +691,20 @@ function field(g, ui) {
         ? action(
             g,
             "upgradeTower",
-            t("Улучшить башню до II", "Upgrade tower to II"),
+            tPlan.willFinish
+              ? t("Улучшить башню до II", "Upgrade tower to II")
+              : t("Внести в башню II", "Deliver to Watchtower II"),
             "eye",
-            t("Обзор ", "Vision ") + r1 + " → " + r2 + " · " + formatCost(W.TOWER_COST[1]),
-            hr(W.TOWER_HOURS[1]),
+            t("Обзор ", "Vision ") +
+              r1 +
+              " → " +
+              r2 +
+              " · " +
+              tProgress +
+              (tGiveText
+                ? t(" · внесёте: ", " · deposit: ") + tGiveText
+                : t(" · можно заносить частями", " · partial deposits allowed")),
+            hr(tPlan.hours),
           )
         : isTower
           ? staticCard(
@@ -959,16 +983,7 @@ export function mapView(g, ui, overlay = "", plan) {
               resName(W.RES[tr]) +
               " ×" +
               (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang) +
-              ")" +
-              t(" · жители ", " · pop ") +
-              s.humans +
-              t(" · дороги ", " · roads ") +
-              (s.resourseLevel?.stones || 0) +
-              t(" · оборона ", " · def ") +
-              (s.resourseLevel?.gems || 0) +
-              ((s.resourseLevel?.herbs || 0) > 0
-                ? t(" · лечение ×", " · heal ×") + (1 + s.resourseLevel.herbs)
-                : "")
+              ")"
             : s?.type === "city"
             ? t("Ежедневно · ", "Daily · ") +
               resName(W.RES[tr]) +
@@ -1103,6 +1118,43 @@ export function mapView(g, ui, overlay = "", plan) {
             )
           : "") +
         "</div>") +
+    (seen && s?.type === "city" && s.factionId > 0
+      ? '<section class="foreign-city-card">' +
+        '<div class="fc-grid">' +
+        "<div><small>" +
+        t("Уровень", "Level") +
+        "</small><b>" +
+        W.townLevel(s) +
+        "</b></div>" +
+        "<div><small>" +
+        t("Жители", "Population") +
+        "</small><b>" +
+        s.humans +
+        "</b></div>" +
+        "<div><small>" +
+        t("Дороги", "Roads") +
+        "</small><b>" +
+        (s.resourseLevel?.stones || 0) +
+        "</b></div>" +
+        "<div><small>" +
+        t("Оборона", "Defence") +
+        "</small><b>" +
+        (s.resourseLevel?.gems || 0) +
+        "</b></div>" +
+        "<div><small>" +
+        t("Кузня", "Smithy") +
+        "</small><b>" +
+        (s.resourseLevel?.ore || 0) +
+        "</b></div>" +
+        ((s.resourseLevel?.herbs || 0) > 0
+          ? "<div><small>" +
+            t("Лечение", "Healing") +
+            "</small><b>×" +
+            (1 + s.resourseLevel.herbs) +
+            "</b></div>"
+          : "") +
+        "</div></section>"
+      : "") +
     (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
     "</aside></main>"
   );

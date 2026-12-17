@@ -3202,3 +3202,31 @@
 .kd-muted {
   color: #88a2bf;
 }
+
+/* Foreign city compact stats card at the bottom of the map sidebar */
+.foreign-city-card {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #102136c9;
+  border: 1px solid #243c59;
+}
+.fc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.fc-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fc-grid small {
+  color: #8ea9c7;
+  font-size: 0.78em;
+}
+.fc-grid b {
+  color: #f3e4c0;
+  font-size: 0.98em;
+  font-variant-numeric: tabular-nums;
+}

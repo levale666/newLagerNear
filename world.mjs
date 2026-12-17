@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12c";
+export const VERSION = "0.12d";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -196,6 +196,35 @@ export const TOWER_COST = [
 ];
 export const TOWER_HOURS = [8, 10];
 export const PAVE_HOURS = 6;
+export function towerRemaining(s) {
+  const cost = TOWER_COST[1];
+  const paid = s?.paid || {};
+  const rem = {};
+  for (const [k, v] of Object.entries(cost)) {
+    rem[k] = Math.max(0, v - (paid[k] || 0));
+  }
+  return rem;
+}
+export function towerDepositPlan(p, s) {
+  const cost = TOWER_COST[1];
+  const paid = s?.paid || {};
+  const rem = towerRemaining(s);
+  const give = {};
+  let totalGive = 0,
+    totalRemAfter = 0,
+    alreadyPaid = 0;
+  for (const [k, v] of Object.entries(cost)) {
+    const pv = Math.max(0, paid[k] || 0);
+    alreadyPaid += pv;
+    const gAmt = Math.min(rem[k], Math.max(0, p?.res?.[k] || 0));
+    give[k] = gAmt;
+    totalGive += gAmt;
+    totalRemAfter += rem[k] - gAmt;
+  }
+  const willFinish = totalGive > 0 && totalRemAfter === 0;
+  const hours = alreadyPaid === 0 && (willFinish || totalGive === 0) ? TOWER_HOURS[1] : 3;
+  return { give, rem, totalGive, totalRemAfter, alreadyPaid, willFinish, hours };
+}
 export const cityVision = (c) =>
   Math.min(14, 5 + Math.floor((townLevel(c) * 9) / 100));
 export const towerVision = (g, s) =>
@@ -865,13 +894,15 @@ export function can(g, action, target) {
       hours = TOWER_HOURS[0];
       maxFatigue = 23;
       break;
-    case "upgradeTower":
+    case "upgradeTower": {
       if (s?.type !== "tower") return "site";
       if ((s.level || 1) >= 2) return "maxTower";
-      if (!canAfford(p, TOWER_COST[1])) return "resources";
-      hours = TOWER_HOURS[1];
+      const plan = towerDepositPlan(p, s);
+      if (plan.totalGive <= 0) return "resources";
+      hours = plan.hours;
       maxFatigue = 23;
       break;
+    }
     case "pave":
       if (atAnyCity) return "cityRoad";
       if (tile(g, p) === 5) return "waterRoad";
@@ -1976,15 +2007,38 @@ export function act(g, key) {
       );
     }
     case "upgradeTower": {
-      for (const [k, v] of Object.entries(TOWER_COST[1])) p.res[k] -= v;
-      spend(p, TOWER_HOURS[1]);
-      s.level = 2;
-      const r = towerVision(g, s);
-      reveal(g, s, r);
+      const plan = towerDepositPlan(p, s);
+      if (!s.paid) s.paid = { stones: 0, wood: 0, gems: 0 };
+      const items = [];
+      for (const [k, amt] of Object.entries(plan.give)) {
+        if (!amt) continue;
+        p.res[k] -= amt;
+        s.paid[k] = (s.paid[k] || 0) + amt;
+        items.push([RES.indexOf(k), amt]);
+      }
+      spend(p, plan.hours);
+      const manifest = (i) =>
+        items.map(([ix, n]) => NAMES.res[ix][i] + " × " + n).join(", ");
+      if (plan.willFinish) {
+        s.level = 2;
+        delete s.paid;
+        const r = towerVision(g, s);
+        reveal(g, s, r);
+        return done(
+          g,
+          "Дозорная башня улучшена до II уровня (обзор " + r + ").",
+          "Upgraded to Watchtower II (vision " + r + ").",
+        );
+      }
+      const remList = (i) =>
+        Object.entries(towerRemaining(s))
+          .filter(([, n]) => n > 0)
+          .map(([k, n]) => NAMES.res[RES.indexOf(k)][i] + " " + n)
+          .join(", ");
       return done(
         g,
-        "Дозорная башня улучшена до II уровня (обзор " + r + ").",
-        "Upgraded to Watchtower II (vision " + r + ").",
+        "Внесено в башню II: " + manifest(0) + ". Осталось: " + remList(0) + ".",
+        "Delivered to Watchtower II: " + manifest(1) + ". Remaining: " + remList(1) + ".",
       );
     }
     case "pave": {
