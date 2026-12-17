@@ -2600,3 +2600,109 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Veil Stage Block 3 */
+.veil-stage-panel {
+  margin-top: 16px;
+}
+.veil-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.veil-stage-head h3 {
+  margin: 0;
+  color: #f4e2b3;
+}
+.veil-pill {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.84em;
+  font-weight: 700;
+  background: #223b5e;
+  color: #dbeaff;
+}
+.veil-pill.danger {
+  background: #7a1149;
+  color: #ffd8f0;
+}
+.veil-pill.ready {
+  background: #17694e;
+  color: #d6ffec;
+}
+.veil-steps {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.veil-steps li.done {
+  color: #8ce3bc;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+.veil-steps li.now {
+  color: #f6e7c3;
+  font-weight: 600;
+}
+.veil-warn {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #3d1d2bd6;
+  border-left: 3px solid #f06595;
+  color: #ffd9e6;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+.veil-ok {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #13392fd6;
+  border-left: 3px solid #4ad69c;
+  color: #d3ffec;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+.veil-anchor-row,
+.veil-spawner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: #12243b99;
+}
+.veil-anchor-row small,
+.veil-spawner-row small {
+  display: block;
+  color: #93acc7;
+  font-size: 0.85em;
+  margin-top: 2px;
+}
+.veil-spawners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.veil-tag {
+  font-size: 0.84em;
+  color: #9bb3cd;
+  font-weight: 600;
+}
+.veil-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 18px;
+  margin-top: 10px;
+}

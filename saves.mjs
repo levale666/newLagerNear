@@ -122,6 +122,9 @@ export function decode(text, external = false) {
     g.forge.notifyTier ??= 3;
     g.forge.work ??= 0;
     if (!Array.isArray(g.roads)) g.roads = [];
+    if (!Array.isArray(g.worldSnapshots)) g.worldSnapshots = [];
+    g.worldIndex ??= g.jumps ?? 0;
+    g.veilSealed ??= !!g.finished;
     ensureExit(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
@@ -178,7 +181,7 @@ function validImport(g) {
     c.policy = cityPolicy(c);
     if (c.capital) c.hub = false;
   }
-  if (schema(g) >= 3 && (!Array.isArray(g.worlds) || g.worlds.length !== g.jumps ||
+  if (schema(g) >= 3 && (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&
         number(m.level) && cities(g).some(c=>c.id === m.cityId)))) return false;

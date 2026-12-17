@@ -174,7 +174,7 @@ export function shell(g, ui, body) {
         icon("portal", 16) +
         t("Порталы ", "Rifts ") +
         g.closed +
-        "/5</span>" +
+        "/3</span>" +
         (g.dawn
           ? btn("dawn", t("Итоги дня", "Day report"), "sun", "report-top")
           : "")
@@ -397,36 +397,50 @@ function field(g, ui) {
       ? action(
           g,
           "offer",
-          t("Кровь на алтарь", "Offer blood"),
+          t("Окропить кровью монстра", "Anoint with monster blood"),
           "heart",
-          c.altar + " + " + p.blood + " / " + (g.closed + 1) * 100,
+          t(
+            "Этот город станет целью осады Стража и порталов. Если город падёт — битва откатится к 0/3.",
+            "This city becomes the siege target of the Guardian and spawners. If it falls, progress resets to 0/3.",
+          ),
           hr(4),
           "priority",
         )
-      : s?.type === "seal" || (s?.type === "rift" && g.stage === 2)
+      : s?.type === "rift" && g.stage === 2
         ? action(
             g,
-            s.type,
-            s.type === "seal"
-              ? t("Открыть печать", "Open seal")
-              : t("Закрыть портал", "Seal rift"),
+            "rift",
+            t("Уничтожить портал", "Destroy portal"),
             "portal",
-            s.type === "seal"
-              ? t("Открытие призовёт стража.", "Opening summons a guardian.")
-              : W.siteName(s, lang),
+            W.activeBoss(g)
+              ? t("Сначала уничтожьте Стража врат этой волны.", "Defeat this wave's Rift Guardian first.")
+              : t("Портал-спаунер готов к уничтожению.", "Portal spawner is ready to be destroyed."),
             hr(4),
             "priority",
           )
         : s?.type === "exit"
-          ? action(
-              g,
-              "exit",
-              t("Войти во Врата исхода", "Enter Waygate"),
-              "portal",
-              t("Переход всех отрядов в новый мир", "Move all companies to a new world"),
-              hr(4),
-              "priority",
-            )
+          ? (() => {
+              const dest = W.waygateDestination(g);
+              const sub =
+                dest.mode === "loop"
+                  ? t("Вернуться в Мир ", "Return to World ") +
+                    dest.nextNumber +
+                    t(" (день ", " (day ") +
+                    dest.day +
+                    ")"
+                  : dest.mode === "none"
+                    ? t("Других открытых миров нет", "No other discovered worlds")
+                    : t("Новый мир · текущий встанет на паузу", "New world · current one pauses");
+              return action(
+                g,
+                "exit",
+                t("Войти во Врата исхода", "Enter Waygate"),
+                "portal",
+                sub,
+                hr(4),
+                "priority",
+              );
+            })()
           : "";
   const delivery = c
     ? action(
@@ -1174,10 +1188,10 @@ export function cityDetail(g, c) {
     (c.hub
       ? labelLine(t("Режим", "Mode"), t("Ресурсный склад", "Resource hub"))
       : "") +
-    (g.stage
+    (g.crisis?.cityId === c.id
       ? labelLine(
-          t("Кровь на алтаре", "Altar blood"),
-          c.altar + " / " + (g.closed + 1) * 100,
+          t("Статус Пелены", "Veil status"),
+          t("Очаг разрыва · цель осады", "Rift anchor · siege target"),
         )
       : "") +
     (J.townBlock(g, c) ? '<p class="risk">' + J.townBlock(g, c) + "</p>" : "") +
@@ -1221,14 +1235,241 @@ export function cityDetail(g, c) {
 }
 export function magicView(g) {
   const p = W.party(g),
-    phase = g.stage;
+    phase = g.stage,
+    sealed = !!(g.veilSealed || g.finished),
+    anchor = W.crisisCity(g),
+    boss = W.activeBoss(g),
+    spawners = W.activeSpawners(g),
+    atCity = W.siteAt(g, p)?.type === "city" ? W.siteAt(g, p) : null,
+    atRift = W.siteAt(g, p)?.type === "rift" ? W.siteAt(g, p) : null,
+    dest = W.waygateDestination(g),
+    savedCount = W.savedWorldIndices(g).length,
+    bloodCarriers = g.parties.filter((q) => q.blood > 0);
+
+  const objectiveLabel = sealed
+    ? t("Пелена остановлена", "Veil silenced")
+    : phase === 0
+      ? t("Начать битву с Пеленой", "Begin Veil battle")
+      : phase === 1
+        ? bloodCarriers.length
+          ? t("Окропить выбранный город", "Anoint a chosen city")
+          : t("Победить любую армию за кровь", "Defeat any army for blood")
+        : boss
+          ? t("Волна ", "Wave ") + (g.closed + 1) + "/3 · " + t("Убить Стража врат", "Slay the Guardian")
+          : t("Волна ", "Wave ") + (g.closed + 1) + "/3 · " + t("Уничтожить порталы", "Destroy portals");
+
+  const exitDesc =
+    dest.mode === "loop"
+      ? t(
+          "Врата перенесут все отряды в сохранённый Мир " +
+            dest.nextNumber +
+            " (день " +
+            dest.day +
+            "). Текущий мир встанет на паузу.",
+          "Carries all companies to saved World " +
+            dest.nextNumber +
+            " (day " +
+            dest.day +
+            "). The current world pauses.",
+        )
+      : dest.mode === "none"
+        ? t(
+            "Пелена закрыта, а других посещённых миров нет — сейчас Врата никуда не ведут.",
+            "The Veil is sealed and no other visited worlds exist — the Waygate currently leads nowhere.",
+          )
+        : t(
+            "К Вратам достаточно привести один отряд. Текущий мир встанет на паузу, а отряды откроют новый мир (макс. " +
+              W.MAX_WORLDS +
+              " миров).",
+            "Bring one company to the gate. This world pauses and all companies enter a new world (max " +
+              W.MAX_WORLDS +
+              " worlds).",
+          );
+
+  let stageBlock = "";
+  if (sealed) {
+    stageBlock =
+      '<div class="veil-stage-head"><h3>' +
+      t("Мир Пелены больше не создаёт монстров", "The Veil no longer creates monsters") +
+      "</h3></div><p>" +
+      t(
+        "Все 3 волны разрыва закрыты. Постоянный спаунер Пелены остановлен во всех мирах. Врата исхода теперь вращают отряды по кругу уже открытых миров с сохранением таймера каждого мира на паузе.",
+        "All 3 rift waves are sealed. The Veil's continuous spawner is halted across all worlds. The Waygate now cycles your companies through previously visited worlds, pausing each world's timer while you are away.",
+      ) +
+      "</p><div class=\"veil-metrics\">" +
+      labelLine(t("Сила Пелены (остаток в клетках)", "Remaining Veil strength"), W.veilTotal(g)) +
+      labelLine(t("Сила монстров в этом мире", "Monster strength in this world"), W.monsterTotal(g)) +
+      labelLine(t("Открытых миров в круге", "Worlds in the ring"), savedCount) +
+      "</div>";
+  } else if (phase === 0) {
+    stageBlock =
+      '<div class="veil-stage-head"><h3>' +
+      t("Битва против Пелены · Подготовка", "Battle against the Veil · Preparation") +
+      "</h3></div><p>" +
+      t(
+        "Нажмите «Найти печать», чтобы начать 3-волновую битву с Пеленой: Волна 1 (1 портал + Страж), Волна 2 (2 портала + Страж), Волна 3 (3 портала + Страж ×2).",
+        "Cast «Begin Veil battle» to start the 3-wave assault: Wave 1 (1 portal + Guardian), Wave 2 (2 portals + Guardian), Wave 3 (3 portals + Guardian ×2).",
+      ) +
+      '</p><div class="veil-warn">' +
+      t(
+        "Страж врат опасен для городов: получает только 50% урона от обороны (стены + гарнизон), наносит ×2 урона жителям и не задерживается побеждёнными отрядами.",
+        "The Rift Guardian is lethal to towns: takes only 50% damage from city defences (walls + garrison), inflicts ×2 population loss, and cannot be pinned by defeated companies.",
+      ) +
+      "</div>";
+  } else if (phase === 1) {
+    const carriersText = bloodCarriers.length
+      ? bloodCarriers.map((q) => esc(W.partyName(q, lang))).join(", ")
+      : t("пока ни у кого", "none yet");
+    stageBlock =
+      '<div class="veil-stage-head"><h3>' +
+      t("Этап 1 · Кровь монстров и выбор города-очага", "Stage 1 · Monster blood & anchor city") +
+      '</h3><span class="veil-pill">' +
+      (bloodCarriers.length
+        ? t("Кровь добыта", "Blood obtained")
+        : t("Ожидание победы", "Awaiting victory")) +
+      "</span></div>" +
+      '<ol class="veil-steps">' +
+      '<li class="' +
+      (bloodCarriers.length ? "done" : "now") +
+      '">' +
+      t(
+        "Победите любую армию монстров (уровень и сила не важны), чтобы отряд получил кровь монстров.",
+        "Defeat any monster pack (any strength) so the company obtains monster blood.",
+      ) +
+      "</li>" +
+      '<li class="' +
+      (bloodCarriers.length ? "now" : "") +
+      '">' +
+      t(
+        "Приведите отряд с кровью в выбранный город и окропите его. После этого кровь у остальных отрядов пропадёт, и начнётся Волна 1/3.",
+        "Bring a blood-bearing company into your chosen city and anoint it. All other companies lose their blood and Wave 1/3 begins.",
+      ) +
+      "</li></ol>" +
+      labelLine(t("Отряды с кровью монстров", "Companies with blood"), carriersText) +
+      '<div class="veil-warn">' +
+      t(
+        "Внимание: выбранный город станет источником разрыва. Страж врат и волны из порталов пойдут строго на него. Пока город стоит — битва продолжается; если он будет разрушен, весь прогресс порталов откатится к 0/3.",
+        "Warning: the chosen city becomes the rift anchor. The Guardian and portal waves march straight for it. While it stands, the battle continues; if it falls, all portal progress resets to 0/3.",
+      ) +
+      "</div>" +
+      (p.blood && atCity
+        ? action(
+            g,
+            "offer",
+            t("Окропить кровью монстра · ", "Anoint with monster blood · ") +
+              esc(W.siteName(atCity, lang)),
+            "heart",
+            t(
+              "Запустит Волну 1/3: 1 портал-спаунер и Страж врат пойдут на этот город.",
+              "Launches Wave 1/3: 1 portal spawner and the Rift Guardian will target this city.",
+            ),
+            hr(4),
+            "priority",
+          )
+        : "");
+  } else {
+    const waveNum = g.closed + 1;
+    const bossHint = boss ? W.compassHint(p, boss)[lang] : "";
+    const bossToCity = boss && anchor ? W.distance(boss, anchor) : null;
+    const spawnerRows = spawners
+      .map((sp, i) => {
+        const hint = W.compassHint(p, sp)[lang];
+        const here = !W.distance(p, sp);
+        return (
+          '<div class="veil-spawner-row">' +
+          "<div><b>" +
+          t("Портал-спаунер #", "Portal spawner #") +
+          (i + 1) +
+          "</b><small>" +
+          hint +
+          "</small></div>" +
+          (here && !boss
+            ? btn("world:rift", t("Уничтожить портал", "Destroy portal"), "portal", "primary")
+            : '<span class="veil-tag">' +
+              (boss
+                ? t("Защищён Стражем", "Shielded by Guardian")
+                : t("Подойдите к порталу", "Move to portal")) +
+              "</span>") +
+          "</div>"
+        );
+      })
+      .join("");
+    stageBlock =
+      '<div class="veil-stage-head"><h3>' +
+      t("Волна ", "Wave ") +
+      waveNum +
+      " / 3 · " +
+      (boss
+        ? t("Этап 2: Отразите Стража врат", "Stage 2: Defeat the Rift Guardian")
+        : t("Этап 3: Уничтожьте порталы-спаунеры", "Stage 3: Destroy the portal spawners")) +
+      '</h3><span class="veil-pill ' +
+      (boss ? "danger" : "ready") +
+      '">' +
+      (boss
+        ? t("Страж жив · сила ", "Guardian alive · str ") + boss.level
+        : t("Страж повержен", "Guardian slain")) +
+      "</span></div>" +
+      (anchor
+        ? '<div class="veil-anchor-row">' +
+          "<div><b>" +
+          t("Город-очаг: ", "Anchor city: ") +
+          esc(W.siteName(anchor, lang)) +
+          "</b><small>" +
+          t("Жители ", "Pop ") +
+          anchor.humans +
+          " · " +
+          t("Оборона ", "Defence ") +
+          W.defence(g, anchor) +
+          "</small></div>" +
+          btn("showCity:" + anchor.id, t("Показать на карте", "Show on map"), "pin", "soft") +
+          "</div>"
+        : "") +
+      (boss
+        ? '<div class="veil-warn">' +
+          "<b>" +
+          t("Босс-страж врат · сила ", "Rift Guardian Boss · strength ") +
+          boss.level +
+          "</b><br>" +
+          t("От вашего отряда: ", "From your company: ") +
+          bossHint +
+          (bossToCity != null
+            ? " · " + t("до города-очага: ", "to anchor city: ") + bossToCity + t(" кл.", " tiles")
+            : "") +
+          "<br>" +
+          t(
+            "Получает 50% урона от обороны городов, наносит ×2 урона жителям, не задерживается побеждёнными отрядами. Пока Страж жив — порталы нельзя уничтожить.",
+            "Takes 50% damage from city defences, deals ×2 population loss, cannot be pinned by defeated companies. Portals cannot be destroyed while the Guardian lives.",
+          ) +
+          "</div>"
+        : '<div class="veil-ok">' +
+          t(
+            "Страж врат повержен! Встаньте отрядом на каждый портал-спаунер и нажмите «Уничтожить портал».",
+            "The Rift Guardian has fallen! Move a company onto each portal spawner and press «Destroy portal».",
+          ) +
+          "</div>") +
+      '<div class="veil-spawners">' +
+      spawnerRows +
+      "</div>" +
+      (atRift && !boss
+        ? action(
+            g,
+            "rift",
+            t("Уничтожить портал на этой клетке", "Destroy portal on this tile"),
+            "portal",
+            t("Осталось порталов в волне: ", "Portals left in wave: ") + spawners.length,
+            hr(4),
+            "priority",
+          )
+        : "");
+  }
+
   return (
     '<main class="content-wrap">' +
     titleBlock(
       t("За Пеленой", "Beyond the Veil"),
       t(
-        "Найдите и закройте пять порталов вторжения.",
-        "Find and seal the five invasion rifts.",
+        "Остановите вторжение за 3 волны: защитите город-очаг, убейте Стража и уничтожьте порталы-спаунеры.",
+        "Halt the invasion across 3 waves: defend your anchor city, slay the Guardian, and destroy the portal spawners.",
       ),
     ) +
     '<div class="two-cols"><section class="panel rift-panel"><div class="rift-emblem">' +
@@ -1236,10 +1477,10 @@ export function magicView(g) {
     '</div><span class="eyebrow">' +
     t("Вторжение", "The invasion") +
     "</span><h2>" +
-    t("Печати мира", "Seals of the world") +
+    t("Волны Пелены", "Waves of the Veil") +
     '</h2><div class="rift-tracker">' +
     Array.from(
-      { length: 5 },
+      { length: 3 },
       (_, i) =>
         '<i class="' +
         (i < g.closed ? "sealed" : "") +
@@ -1248,26 +1489,18 @@ export function magicView(g) {
         "</i>",
     ).join("") +
     "</div><p>" +
-    t("Закрыто порталов: ", "Rifts sealed: ") +
+    t("Закрыто волн: ", "Waves sealed: ") +
     g.closed +
-    " / 5</p>" +
+    " / 3</p>" +
+    labelLine(t("Текущая задача", "Current objective"), objectiveLabel) +
+    labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + " · " + g.size + " × " + g.size) +
     labelLine(
-      t("Текущая задача", "Current objective"),
-      g.finished
-        ? t("Мир спасён", "World saved")
-        : [
-            t("Найти печать", "Find the seal"),
-            t("Наполнить алтарь", "Fill the altar"),
-            t("Закрыть портал", "Close the rift"),
-          ][phase],
+      t("Кровь монстров у отряда", "Company monster blood"),
+      p.blood ? t("Получена", "Obtained") : t("Нет", "None"),
     ) +
-    labelLine(t("Размер мира","World size"),g.size+" × "+g.size) +
-    labelLine(t("Кровь у отряда", "Company blood"), p.blood) +
-    (phase === 1
-      ? labelLine(
-          t("Нужно на одном алтаре", "Needed at one altar"),
-          (g.closed + 1) * 100,
-        )
+    (sealed
+      ? labelLine(t("Сила Пелены", "Veil strength"), W.veilTotal(g)) +
+        labelLine(t("Сила монстров в мире", "World monster strength"), W.monsterTotal(g))
       : "") +
     '</section><section class="panel"><div class="section-title">' +
     icon("spark") +
@@ -1286,41 +1519,15 @@ export function magicView(g) {
       hr(2),
     ) +
     scryResult(g) +
-    (!g.finished && phase === 0
+    (!sealed && phase === 0
       ? action(
           g,
           "seal",
-          t("Найти печать", "Seek the seal"),
+          t("Найти печать", "Begin Veil battle"),
           "compass",
           t(
-            "Узнать направление. При открытии в мире появится страж. После этого победы дадут кровь для закрытия портала.",
-            "Locate a seal. Opening it summons a guardian. Victories then yield blood to seal the rift.",
-          ),
-          hr(4),
-        )
-      : "") +
-    (phase === 1
-      ? action(
-          g,
-          "offer",
-          t("Кровь на алтарь", "Offer blood"),
-          "heart",
-          t(
-            "Подношение безопасно. Наполните один алтарь в любом поселении для закрытия портала.",
-            "Offer safely at one town altar to unlock rift closure.",
-          ),
-          hr(4),
-        )
-      : "") +
-    (phase === 2
-      ? action(
-          g,
-          "rift",
-          t("Найти портал вторжения", "Seek the invasion rift"),
-          "portal",
-          t(
-            "Вдали указывает путь и призывает врага. На месте закрывает портал.",
-            "Senses its direction and summons an enemy. Cast on the rift to seal it.",
+            "Начать битву против Пелены (Этап 1: добыть кровь монстров и выбрать город-очаг).",
+            "Start the battle against the Veil (Stage 1: obtain monster blood and choose an anchor city).",
           ),
           hr(4),
         )
@@ -1329,16 +1536,17 @@ export function magicView(g) {
       g,
       "exit",
       W.siteAt(g)?.type === "exit"
-        ? t("Пройти через Врата", "Cross the waygate")
-        : t("Искать врата исхода", "Seek the waygate"),
+        ? dest.mode === "loop"
+          ? t("Вернуться в Мир ", "Return to World ") + dest.nextNumber
+          : t("Пройти через Врата", "Cross the waygate")
+        : t("Искать Врата исхода", "Seek the waygate"),
       "portal",
-      t(
-        "К Вратам достаточно привести один отряд. Перейдут все с любого расстояния, появятся в разных местах.",
-        "Only one company needs to reach the gate. All cross from any distance and arrive separately.",
-      ),
+      exitDesc,
       hr(4),
     ) +
-    "</section></div></main>"
+    '</section></div><section class="panel veil-stage-panel">' +
+    stageBlock +
+    "</section></main>"
   );
 }
 export function guide(page = "basics") {

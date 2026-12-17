@@ -14,9 +14,11 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10d";
+export const VERSION = "0.10e";
 export const SCHEMA = 6;
 export const SIZE = 100;
+export const MAX_WAVES = 3;
+export const MAX_WORLDS = 10;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
   terrain: [
@@ -281,6 +283,102 @@ export function addHero(g, p, extra = {}) {
   g.heroes.push(h);
   return h;
 }
+export function packRle(arr) {
+  if (!Array.isArray(arr) || !arr.length) return "";
+  const out = [];
+  let val = arr[0],
+    run = 1;
+  for (let i = 1; i < arr.length; i++) {
+    if (arr[i] === val) run++;
+    else {
+      out.push(run > 1 ? val + "x" + run : String(val));
+      val = arr[i];
+      run = 1;
+    }
+  }
+  out.push(run > 1 ? val + "x" + run : String(val));
+  return out.join(",");
+}
+export function unpackRle(str, fallbackLen = 0) {
+  if (Array.isArray(str)) return str.slice();
+  if (typeof str !== "string" || !str) return Array(fallbackLen).fill(0);
+  const out = [];
+  for (const tok of str.split(",")) {
+    const x = tok.indexOf("x");
+    if (x === -1) out.push(Number(tok) || 0);
+    else {
+      const v = Number(tok.slice(0, x)) || 0,
+        n = Number(tok.slice(x + 1)) || 0;
+      for (let i = 0; i < n; i++) out.push(v);
+    }
+  }
+  return out;
+}
+export const worldNumber = (g) => ((g?.worldIndex ?? g?.jumps ?? 0) + 1);
+export const veilTotal = (g) =>
+  (g?.veil || []).reduce((a, b) => a + b, 0);
+export const monsterTotal = (g) =>
+  (g?.enemies || []).reduce((a, e) => a + Math.max(0, e.level || 0), 0);
+export const activeBoss = (g) =>
+  (g?.enemies || []).find((e) => e.boss) || null;
+export const activeSpawners = (g) =>
+  (g?.sites || []).filter((s) => s.type === "rift");
+export const crisisCity = (g) =>
+  g?.crisis?.cityId
+    ? cities(g).find((c) => c.id === g.crisis.cityId) || null
+    : null;
+export function compassHint(from, to) {
+  const dx = to.x - from.x,
+    dy = to.y - from.y;
+  if (!dx && !dy) return pair("На вашей клетке", "On your tile");
+  const ranges = [
+    ["совсем близко", "very close"],
+    ["неподалёку", "nearby"],
+    ["далеко", "far"],
+    ["очень далеко", "very far"],
+    ["на краю мира", "across the world"],
+  ];
+  const one = (n, ru, en) => {
+    const v = Math.abs(n),
+      r = ranges[v < 10 ? 0 : v < 20 ? 1 : v < 40 ? 2 : v < 60 ? 3 : 4];
+    return [ru + " — " + r[0], en + " — " + r[1]];
+  };
+  const hints = [];
+  if (dy)
+    hints.push(one(dy, dy < 0 ? "север" : "юг", dy < 0 ? "north" : "south"));
+  if (dx)
+    hints.push(one(dx, dx < 0 ? "запад" : "восток", dx < 0 ? "west" : "east"));
+  return pair(
+    hints.map((v) => v[0]).join(", ") + " (" + distance(from, to) + " кл.)",
+    hints.map((v) => v[1]).join(", ") + " (" + distance(from, to) + " tiles)",
+  );
+}
+export function savedWorldIndices(g) {
+  const cur = g?.worldIndex ?? g?.jumps ?? 0;
+  const set = new Set([cur]);
+  if (Array.isArray(g?.worldSnapshots)) {
+    g.worldSnapshots.forEach((snap, i) => {
+      if (snap) set.add(i);
+    });
+  }
+  return [...set].sort((a, b) => a - b);
+}
+export function waygateDestination(g) {
+  const cur = g?.worldIndex ?? g?.jumps ?? 0;
+  const saved = savedWorldIndices(g);
+  const looping = !!g?.veilSealed || saved.length >= MAX_WORLDS;
+  if (!looping) return { mode: "new", nextNumber: saved.length + 1 };
+  if (saved.length <= 1) return { mode: "none", nextNumber: null };
+  const pos = saved.indexOf(cur);
+  const nextIdx = saved[(pos + 1) % saved.length];
+  const snap = g.worldSnapshots?.[nextIdx];
+  return {
+    mode: "loop",
+    nextIndex: nextIdx,
+    nextNumber: nextIdx + 1,
+    day: snap?.day ?? 0,
+  };
+}
 export function ensureExit(g) {
   if (!g || !Array.isArray(g.sites)) return null;
   let s = g.sites.find((o) => o.type === "exit");
@@ -304,6 +402,10 @@ export function newGame(
     size: SIZE,
     schemaVersion: SCHEMA,
     worlds: [],
+    worldSnapshots: [],
+    worldIndex: 0,
+    veilSealed: false,
+    crisis: null,
     militia: [],
     nextMilitia: 1,
     seed,
@@ -471,6 +573,18 @@ const FAIL = {
     "В поселении уже действуют городские дороги.",
     "Settlements already speed up travel.",
   ),
+  bossAlive: pair(
+    "Сначала уничтожьте Стража врат этой волны.",
+    "Defeat this wave’s Rift Guardian first.",
+  ),
+  notAtRift: pair(
+    "Встаньте на клетку портала-спаунера, чтобы уничтожить его.",
+    "Move onto a portal spawner tile to destroy it.",
+  ),
+  noOtherWorlds: pair(
+    "Других открытых миров нет — Врата исхода сейчас никуда не ведут.",
+    "No other discovered worlds exist — the Waygate leads nowhere.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -584,16 +698,18 @@ export function can(g, action, target) {
       break;
     case "scry":
       if (s && s.type !== "tower") return "scrySite";
-      if (g.finished) return "stage";
+      if (g.finished || g.veilSealed) return "stage";
       hours = 2;
       maxFatigue = 23;
       break;
     case "exit":
+      if (s?.type === "exit" && waygateDestination(g).mode === "none")
+        return "noOtherWorlds";
       hours = 4;
       maxFatigue = 20;
       break;
     case "seal":
-      if (g.stage !== 0 || g.finished) return "stage";
+      if (g.stage !== 0 || g.finished || g.veilSealed) return "stage";
       hours = 4;
       break;
     case "offer":
@@ -603,6 +719,8 @@ export function can(g, action, target) {
       break;
     case "rift":
       if (g.stage !== 2) return "stage";
+      if (s?.type !== "rift") return "notAtRift";
+      if (activeBoss(g)) return "bossAlive";
       hours = 4;
       break;
   }
@@ -680,7 +798,7 @@ function build(g, p) {
 }
 export const spawnPower = (g, c) => Math.min(g.veil[idx(c.x, c.y, g)], Math.max(1, g.day));
 export function spawnEnemy(g, origin, range = 0, guardian = false) {
-  if (g.finished) return null;
+  if (g.finished || g.veilSealed) return null;
   const c = origin || { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
   let options = [];
   for (let r = range; r < g.size && !options.length; r++) {
@@ -770,103 +888,324 @@ function direction(g, p, s) {
     siteName(s, "en") + ". " + hints.map((v) => v[1]).join(", ") + ".",
   );
 }
+function ringLand(g, center, minDist, maxDist, avoid = []) {
+  const scale = Math.max(0.55, Math.min(1, g.size / 100));
+  const lo = Math.max(8, Math.round(minDist * scale));
+  const hi = Math.max(lo + 6, Math.round(maxDist * scale));
+  const isClear = (pt, minSep) =>
+    valid(pt.x, pt.y, g) &&
+    tile(g, pt) !== 5 &&
+    !siteAt(g, pt) &&
+    !g.parties.some((q) => distance(pt, q) === 0) &&
+    avoid.every((a) => distance(pt, a) >= minSep);
+  for (let i = 0; i < 6000; i++) {
+    const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+    const d = distance(pt, center);
+    if (d >= lo && d <= hi && isClear(pt, 6)) return pt;
+  }
+  for (let i = 0; i < 4000; i++) {
+    const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+    const d = distance(pt, center);
+    if (d >= Math.max(6, lo - 6) && d <= hi + 16 && isClear(pt, 3)) return pt;
+  }
+  return freeLand(g);
+}
+function spawnCrisisWave(g, wave) {
+  const c = crisisCity(g);
+  if (!c) return;
+  const spawnerCount = wave; // 1, 2, 3
+  const bossMult = wave >= 3 ? 2 : 1;
+  const bossStrength = Math.max(1, g.day) * bossMult;
+  const placed = [];
+  for (let i = 0; i < spawnerCount; i++) {
+    const pos = ringLand(g, c, 18, 35, placed);
+    placed.push(pos);
+    g.sites.push({ id: g.nextSite++, type: "rift", wave, ...pos });
+  }
+  const bossPos = ringLand(g, c, 18, 35, placed);
+  const old = enemyAt(g, bossPos);
+  if (old) {
+    old.level += bossStrength;
+    old.blood = 1;
+    old.boss = true;
+    old.target = 1;
+    old.targetCityId = c.id;
+    old.ai = roll(g, 1, 3);
+    old.hold = false;
+  } else {
+    g.enemies.push({
+      id: g.nextEnemy++,
+      ...bossPos,
+      level: bossStrength,
+      ai: roll(g, 1, 3),
+      target: 1,
+      targetCityId: c.id,
+      blood: 1,
+      boss: true,
+      hold: false,
+    });
+  }
+  g.crisis.wave = wave;
+  g.crisis.bossAlive = true;
+}
+function snapshotCurrentWorld(g) {
+  const curIdx = g.worldIndex ?? g.jumps ?? 0;
+  return {
+    index: curIdx,
+    day: g.day,
+    size: g.size,
+    biome: g.biome ?? null,
+    biomeRegion: g.biomeRegion ?? null,
+    closed: g.closed,
+    stage: g.stage,
+    finished: !!g.finished,
+    victoryDay: g.victoryDay ?? null,
+    crisis: g.crisis ? structuredClone(g.crisis) : null,
+    terrain: packRle(g.terrain),
+    rich: packRle(g.rich),
+    seen: packRle(g.seen),
+    veil: packRle(g.veil),
+    sites: structuredClone(g.sites),
+    roads: [...(g.roads || [])],
+    enemies: structuredClone(g.enemies),
+    militia: structuredClone(g.militia || []),
+    nextSite: g.nextSite,
+    nextEnemy: g.nextEnemy,
+    nextMilitia: g.nextMilitia,
+    scry: g.scry ? { ...g.scry } : null,
+  };
+}
+function restoreWorldSnapshot(g, snap) {
+  const n = snap.size * snap.size;
+  g.worldIndex = snap.index;
+  g.day = snap.day;
+  g.size = snap.size;
+  g.biome = snap.biome ?? null;
+  g.biomeRegion = snap.biomeRegion ?? null;
+  g.closed = snap.closed ?? 0;
+  g.stage = snap.stage ?? 0;
+  g.finished = !!snap.finished || !!g.veilSealed;
+  if (snap.victoryDay != null) g.victoryDay = snap.victoryDay;
+  else delete g.victoryDay;
+  g.crisis = snap.crisis ? structuredClone(snap.crisis) : null;
+  g.terrain = unpackRle(snap.terrain, n);
+  g.rich = unpackRle(snap.rich, n);
+  g.seen = unpackRle(snap.seen, n);
+  g.veil = unpackRle(snap.veil, n);
+  g.sites = structuredClone(snap.sites || []);
+  g.roads = [...(snap.roads || [])];
+  g.enemies = structuredClone(snap.enemies || []);
+  g.militia = structuredClone(snap.militia || []);
+  g.nextSite = Math.max(g.nextSite, snap.nextSite || 1);
+  g.nextEnemy = Math.max(g.nextEnemy, snap.nextEnemy || 1);
+  g.nextMilitia = Math.max(g.nextMilitia, snap.nextMilitia || 1);
+  if (snap.scry) g.scry = { ...snap.scry };
+  else delete g.scry;
+  ensureExit(g);
+}
+function failCrisis(g, lostCityName) {
+  g.sites = g.sites.filter((s) => s.type !== "rift" && s.type !== "seal");
+  g.enemies = g.enemies.filter((e) => !e.boss);
+  for (const e of g.enemies) {
+    delete e.targetCityId;
+    delete e.huntPartyId;
+  }
+  for (const p of g.parties) p.blood = 0;
+  g.closed = 0;
+  g.stage = 0;
+  g.finished = false;
+  delete g.victoryDay;
+  g.crisis = null;
+  note(
+    g,
+    "Город-очаг «" +
+      lostCityName.ru +
+      "» пал! Страж и порталы исчезли, битва с Пеленой откатилась к 0/3.",
+    'The rift anchor city "' +
+      lostCityName.en +
+      '" has fallen! The Guardian and portals vanished; Veil battle progress reset to 0/3.',
+    "siege",
+  );
+}
 function magic(g, p, action) {
   if (action === "scry") {
     spend(p, 2, 1);
-    const n = spawnPower(g,p);
-    g.scry = {day:g.day,x:p.x,y:p.y};
-    return done(g,
-      "Если основать поселение здесь сегодня, появится стая силой " + n + ". При слиянии с другой стаей их сила сложится.",
-      "Founding here today will attract a pack of strength " + n + ". If it joins another pack, their strengths add up.");
+    const n = spawnPower(g, p);
+    g.scry = { day: g.day, x: p.x, y: p.y };
+    return done(
+      g,
+      "Если основать поселение здесь сегодня, появится стая силой " +
+        n +
+        ". При слиянии с другой стаей их сила сложится.",
+      "Founding here today will attract a pack of strength " +
+        n +
+        ". If it joins another pack, their strengths add up.",
+    );
   }
   spend(p, 4);
+  if (action === "seal") {
+    g.stage = 1;
+    g.crisis = null;
+    for (const q of g.parties) q.blood = 0;
+    return done(
+      g,
+      "Битва против Пелены начата! Этап 1: победите любую армию монстров, чтобы добыть кровь, и принесите её в выбранный город.",
+      "The battle against the Veil has begun! Stage 1: defeat any monster pack to collect blood and bring it to a chosen city.",
+      { kind: "veil" },
+    );
+  }
   if (action === "offer") {
-    const s = siteAt(g, p),
-      blood = p.blood,
-      required = (g.closed + 1) * 100;
-    s.altar += blood;
-    p.blood = 0;
-    if (s.altar >= required) {
-      s.altar -= required;
-      g.stage = 2;
+    const c = siteAt(g, p);
+    for (const q of g.parties) q.blood = 0;
+    g.stage = 2;
+    g.crisis = { cityId: c.id, wave: 1, bossAlive: true };
+    spawnCrisisWave(g, 1);
+    return done(
+      g,
+      c.name.ru +
+        " окроплён кровью монстра! Волна 1/3: появился 1 портал-спаунер и Страж врат (сила " +
+        Math.max(1, g.day) +
+        "). Страж идёт разрушить этот город!",
+      c.name.en +
+        " was anointed with monster blood! Wave 1/3: 1 portal spawner and the Rift Guardian (strength " +
+        Math.max(1, g.day) +
+        ") appeared. The Guardian marches to destroy this city!",
+      { kind: "veil" },
+    );
+  }
+  if (action === "rift") {
+    const s = siteAt(g, p);
+    g.sites = g.sites.filter((o) => o !== s);
+    const left = activeSpawners(g).length;
+    if (left > 0) {
       return done(
         g,
-        "Алтарь пробудился. Теперь можно найти портал вторжения.",
-        "The altar is awake. Locate the invasion rift.",
+        "Портал уничтожен! Осталось порталов в этой волне: " + left + ".",
+        "Portal destroyed! Portals remaining in this wave: " + left + ".",
+        { kind: "veil" },
       );
+    }
+    g.closed++;
+    if (g.closed < MAX_WAVES) {
+      const nextWave = g.closed + 1;
+      spawnCrisisWave(g, nextWave);
+      const bossPow = Math.max(1, g.day) * (nextWave >= 3 ? 2 : 1);
+      return done(
+        g,
+        "Волна " +
+          g.closed +
+          "/3 закрыта! Началась волна " +
+          nextWave +
+          "/3: открыто порталов — " +
+          nextWave +
+          ", вышел новый Страж врат (сила " +
+          bossPow +
+          ")!",
+        "Wave " +
+          g.closed +
+          "/3 cleared! Wave " +
+          nextWave +
+          "/3 begins: " +
+          nextWave +
+          " portal spawners opened and a new Rift Guardian (strength " +
+          bossPow +
+          ") appeared!",
+        { kind: "veil" },
+      );
+    }
+    g.stage = 0;
+    g.finished = true;
+    g.veilSealed = true;
+    g.victoryDay = g.day;
+    g.crisis = null;
+    for (const e of g.enemies) {
+      delete e.targetCityId;
+      delete e.huntPartyId;
     }
     return done(
       g,
-      "На алтаре " + s.altar + " / " + required + " крови.",
-      "The altar holds " + s.altar + " / " + required + " blood.",
+      "Все 3 волны закрыты! Мир Пелены больше не создаёт монстров.",
+      "All 3 waves sealed! The Veil no longer creates new monsters.",
+      { kind: "veil" },
     );
   }
-  let s = g.sites.find((s) => s.type === action);
-  if (!s) {
-    s = { id: g.nextSite++, type: action, ...freeLand(g) };
-    g.sites.push(s);
-  }
+  // Waygate ("exit")
+  let s = ensureExit(g);
   if (distance(s, p) !== 0) {
-    if (action === "rift") spawnEnemy(g);
     return direction(g, p, s);
   }
-  if (action === "exit") {
-    g.worlds[g.jumps] = { day: g.day, size:g.size, victoryDay: g.victoryDay ?? null, saved: !!g.finished, biome: g.biome ?? null, biomeRegion: g.biomeRegion ?? null };
-    g.forge.pile = [];
-    g.forge.work = 0;
-    delete g.dawn;
-    g.militia = [];
-    g.sites = [];
-    g.roads = [];
-    g.enemies = [];
-    clearGroupBattle(g);
-    g.closed = 0;
-    g.stage = 0;
-    g.finished = false;
-    delete g.victoryDay;
-    delete g.scry;
-    g.day = 0;
-    g.size = roll(g, 50, 150);
-    // The jump count is incremented after generation. Preserve world 3's draw.
-    const unlocked = Math.min(5, g.jumps - 1);
-    landscape(g, g.jumps ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
-    g.jumps++;
+  const dest = waygateDestination(g);
+  if (dest.mode === "none") return refusal("noOtherWorlds");
+  const curIdx = g.worldIndex ?? g.jumps ?? 0;
+  g.worldSnapshots ??= [];
+  g.worldSnapshots[curIdx] = snapshotCurrentWorld(g);
+  g.worlds[curIdx] = {
+    day: g.day,
+    size: g.size,
+    victoryDay: g.victoryDay ?? null,
+    saved: !!g.finished,
+    biome: g.biome ?? null,
+    biomeRegion: g.biomeRegion ?? null,
+  };
+  g.forge.pile = [];
+  g.forge.work = 0;
+  delete g.dawn;
+  clearGroupBattle(g);
+  if (dest.mode === "loop") {
+    const snap = g.worldSnapshots[dest.nextIndex];
+    restoreWorldSnapshot(g, snap);
     for (const q of g.parties) {
       Object.assign(q, freeLand(g));
       q.blood = 0;
       reveal(g, q);
     }
-    ensureExit(g);
     return done(
       g,
-      "Отряды перешли в новый мир. Поселения остались по ту сторону.",
-      "All companies entered a new world. Their settlements were left behind.",
-      { jump: true },
+      "Отряды вернулись в Мир " +
+        dest.nextNumber +
+        " (день " +
+        g.day +
+        "). Предыдущий мир поставлен на паузу.",
+      "Companies returned to World " +
+        dest.nextNumber +
+        " (day " +
+        g.day +
+        "). The previous world is paused until you return.",
+      { jump: true, looped: true },
     );
   }
-  g.sites = g.sites.filter((o) => o !== s);
-  if (action === "seal") {
-    g.stage = 1;
-    g.sites.push({ id: g.nextSite++, type: "rift", ...freeLand(g) });
-    spawnEnemy(g, undefined, 0, true);
-    return done(
-      g,
-      "Печать открыта. В мире появился страж. Собирайте кровь монстров для алтаря в поселении.",
-      "The seal is open. A guardian has appeared in this world. Collect monster blood for a settlement altar.",
-    );
-  }
-  g.closed++;
+  g.militia = [];
+  g.sites = [];
+  g.roads = [];
+  g.enemies = [];
+  g.closed = 0;
   g.stage = 0;
-  g.finished = g.closed >= 5;
-  if (g.finished) g.victoryDay = g.day;
+  g.finished = false;
+  g.crisis = null;
+  delete g.victoryDay;
+  delete g.scry;
+  g.day = 0;
+  g.size = roll(g, 50, 150);
+  // The jump count is incremented after generation. Preserve world 3's draw.
+  const unlocked = Math.min(5, g.jumps - 1);
+  landscape(g, g.jumps ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
+  g.jumps++;
+  g.worldIndex = g.worldSnapshots.length;
+  for (const q of g.parties) {
+    Object.assign(q, freeLand(g));
+    q.blood = 0;
+    reveal(g, q);
+  }
+  ensureExit(g);
   return done(
     g,
-    g.finished
-      ? "Пятый портал закрыт. Вторжение остановлено!"
-      : "Портал закрыт. Отыщите следующую печать.",
-    g.finished
-      ? "The fifth rift is closed. The invasion has ended!"
-      : "Rift closed. Seek the next seal.",
+    "Отряды перешли в новый Мир " +
+      worldNumber(g) +
+      ". Предыдущий мир сохранён на паузе.",
+    "All companies entered new World " +
+      worldNumber(g) +
+      ". The previous world was saved on pause.",
+    { jump: true },
   );
 }
 // Net changes per resource, independent of the expedition journal's retention limit.
@@ -1156,7 +1495,17 @@ function enemyStep(g, e, target) {
   else if (dy) e.y += dy;
 }
 export function guardianFell(g, e) {
-  if (e?.blood) note(g, "Страж печати повержен.", "The seal guardian has fallen.","contact");
+  if (e?.boss) {
+    if (g.crisis) g.crisis.bossAlive = false;
+    note(
+      g,
+      "Страж врат повержен! Теперь отряды могут подойти к порталам-спаунерам и уничтожить их.",
+      "The Rift Guardian has fallen! Companies can now approach the portal spawners and destroy them.",
+      "contact",
+    );
+  } else if (e?.blood) {
+    note(g, "Страж печати повержен.", "The seal guardian has fallen.", "contact");
+  }
 }
 
 export function garrison(g, c) {
@@ -1242,20 +1591,39 @@ function invaders(g) {
       null,
     );
   for (const e of g.enemies) {
-    if (e.hold) continue;
+    if (e.hold && !e.boss) continue;
     if (intercept(g, e)) continue;
-    const c = nearest(e, towns.filter(s => s.humans > 0));
-    const target = nearest(e, targets);
+    const livingTowns = towns.filter((s) => s.humans > 0);
+    const forcedCity = e.targetCityId
+      ? livingTowns.find((s) => s.id === e.targetCityId) || null
+      : null;
+    const c = forcedCity || nearest(e, livingTowns);
+    const forcedParty = e.huntPartyId
+      ? targets.find((q) => q.id === e.huntPartyId) || null
+      : null;
+    const target = forcedParty || nearest(e, targets);
+    if (e.boss && forcedCity) {
+      e.target = 1;
+    } else if (e.huntPartyId && forcedParty) {
+      e.target = 2;
+    } else if (e.huntPartyId && !forcedParty) {
+      delete e.huntPartyId;
+      e.target = c ? 1 : 2;
+    } else if (e.targetCityId && !forcedCity) {
+      delete e.targetCityId;
+    }
     if (!c) e.target = 2;
     if (e.target === 2 && target) {
       const old = { x: e.x, y: e.y };
-      if (distance(e, target) <= 1 && siteAt(g, target)?.type === "city")
+      if (distance(e, target) <= 1 && siteAt(g, target)?.type === "city") {
         e.target = 1;
-      else {
+        delete e.huntPartyId;
+      } else {
         enemyStep(g, e, target);
         if (siteAt(g, e)?.type === "city") {
           Object.assign(e, old);
           e.target = 1;
+          delete e.huntPartyId;
         }
       }
     }
@@ -1265,8 +1633,11 @@ function invaders(g) {
       continue;
     }
     const def = garrison(g, c);
-    const loss = Math.min(Math.max(1, e.level), c.humans);
-    const hit = Math.min(e.level, defence(g, c));
+    const rawDef = defence(g, c);
+    const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
+    const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
+    const loss = Math.min(rawLoss, c.humans);
+    const hit = Math.min(e.level, effDef);
     c.humans -= loss;
     e.level -= hit;
     if (hit) {
@@ -1274,24 +1645,30 @@ function invaders(g) {
     }
     note(
       g,
-      c.name.ru + " под атакой. Потери жителей " + loss + " · Урон врагу " + hit + ".",
-      c.name.en + " is under siege. Inhabitants lost " + loss + " · Damage dealt " + hit + ".", "siege",
+      c.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
+      c.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
     );
     if (e.level < 1) {
       e.gone = true;
       guardianFell(g, e);
     }
     if (c.humans <= 0) {
+      const lostName = c.name;
+      const wasAnchor = g.crisis?.cityId === c.id;
       g.sites = g.sites.filter((s) => s !== c);
-      note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.","siege");
+      note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.", "siege");
+      if (wasAnchor) {
+        failCrisis(g, lostName);
+        break;
+      }
     }
   }
   for (const e of g.enemies)
-    if (!e.gone && !e.hold) intercept(g, e);
+    if (!e.gone && (!e.hold || e.boss)) intercept(g, e);
   const groups = new Map();
   g.enemies = g.enemies.filter((e) => {
     if (e.gone) return false;
-    const k = idx(e.x, e.y, g) + "/" + e.hold,
+    const k = idx(e.x, e.y, g) + "/" + (e.boss ? "boss" : e.hold),
       host = groups.get(k);
     if (!host) {
       groups.set(k, e);
@@ -1299,9 +1676,117 @@ function invaders(g) {
     }
     host.level += e.level;
     host.blood = Math.max(host.blood, e.blood);
-    host.ai = roll(g, 1, 5);
+    if (e.boss || host.boss) {
+      const b = host.boss ? host : e;
+      host.boss = true;
+      host.blood = 1;
+      host.hold = false;
+      host.target = 1;
+      host.targetCityId = b.targetCityId;
+      host.ai = b.ai >= 1 && b.ai <= 3 ? b.ai : roll(g, 1, 3);
+      delete host.huntPartyId;
+    } else if (e.targetCityId || host.targetCityId) {
+      host.targetCityId = host.targetCityId || e.targetCityId;
+      host.target = 1;
+      host.ai = roll(g, 1, 3);
+    } else if (e.huntPartyId || host.huntPartyId) {
+      host.huntPartyId = host.huntPartyId || e.huntPartyId;
+      host.target = 2;
+      host.ai = roll(g, 1, 3);
+    } else {
+      host.ai = roll(g, 1, 5);
+    }
     return false;
   });
+}
+function spawnerTurn(g) {
+  if (g.stage !== 2 || !g.crisis || g.finished || g.veilSealed) return;
+  const anchor = crisisCity(g);
+  if (!anchor) return;
+  const able = new Set(
+    g.heroes
+      .filter((h) => h.health.damage < h.health.mainStat * 100)
+      .map((h) => h.partyId),
+  );
+  const healthyParties = g.parties.filter((q) => able.has(q.id));
+  for (const sp of activeSpawners(g)) {
+    let bestIdx = -1,
+      bestVal = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = sp.x + dx,
+          y = sp.y + dy;
+        if (!valid(x, y, g)) continue;
+        const k = idx(x, y, g);
+        if (g.veil[k] > bestVal) {
+          bestVal = g.veil[k];
+          bestIdx = k;
+        }
+      }
+    }
+    if (bestIdx < 0 || bestVal <= 0) continue;
+    const power = Math.min(bestVal, Math.max(1, g.day));
+    if (power <= 0) continue;
+    g.veil[bestIdx] -= power;
+
+    // Mode 1: nearest healthy player party within 8 tiles; else Mode 2: anchor city
+    let nearParty = null,
+      bestDist = 9;
+    for (const q of healthyParties) {
+      const d = distance(sp, q);
+      if (d <= 8 && d < bestDist) {
+        bestDist = d;
+        nearParty = q;
+      }
+    }
+    const goal = nearParty || anchor;
+    const dx = Math.sign(goal.x - sp.x),
+      dy = Math.sign(goal.y - sp.y);
+    const dirOpts = [];
+    if (dx) dirOpts.push({ x: sp.x + dx, y: sp.y });
+    if (dy) dirOpts.push({ x: sp.x, y: sp.y + dy });
+    const canSpawnAt = (q) =>
+      valid(q.x, q.y, g) &&
+      siteAt(g, q)?.type !== "city" &&
+      !g.parties.some((p) => distance(p, q) === 0);
+    let validDirs = dirOpts.filter(canSpawnAt);
+    if (!validDirs.length) {
+      validDirs = STEPS.map(([ax, ay]) => ({ x: sp.x + ax, y: sp.y + ay })).filter(
+        canSpawnAt,
+      );
+    }
+    if (!validDirs.length) continue;
+    const pos = validDirs[roll(g, 0, validDirs.length - 1)];
+    const old = enemyAt(g, pos);
+    if (old) {
+      old.level += power;
+      if (!old.boss) {
+        if (nearParty) {
+          old.target = 2;
+          old.huntPartyId = nearParty.id;
+          delete old.targetCityId;
+        } else {
+          old.target = 1;
+          old.targetCityId = anchor.id;
+          delete old.huntPartyId;
+        }
+        old.ai = roll(g, 1, 3);
+      }
+    } else {
+      const mob = {
+        id: g.nextEnemy++,
+        ...pos,
+        level: power,
+        ai: roll(g, 1, 3),
+        target: nearParty ? 2 : 1,
+        blood: 0,
+        hold: false,
+      };
+      if (nearParty) mob.huntPartyId = nearParty.id;
+      else mob.targetCityId = anchor.id;
+      g.enemies.push(mob);
+    }
+  }
 }
 function veilTurn(g) {
   const flag = new Uint8Array(g.size * g.size);
@@ -1396,7 +1881,10 @@ function endDay(g) {
   invaders(g);
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));
   musterMilitia(g);
-  if (!g.finished) veilTurn(g);
+  if (!g.finished && !g.veilSealed) {
+    veilTurn(g);
+    spawnerTurn(g);
+  }
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
@@ -1544,6 +2032,8 @@ export function portalResetAvailable(g) {
     g.closed > 0 ||
     g.stage > 0 ||
     !!g.finished ||
+    !!g.veilSealed ||
+    !!g.crisis ||
     g.sites.some(
       (s) =>
         s.type === "seal" ||
@@ -1551,7 +2041,7 @@ export function portalResetAvailable(g) {
         (s.type === "city" && s.altar > 0),
     ) ||
     g.parties.some((p) => p.blood > 0) ||
-    g.enemies.some((e) => e.blood > 0) ||
+    g.enemies.some((e) => e.blood > 0 || e.boss) ||
     !!(
       g.journey &&
       (g.journey.seal ||
@@ -1567,11 +2057,17 @@ export function resetPortals(g) {
   g.closed = 0;
   g.stage = 0;
   g.finished = false;
+  g.veilSealed = false;
+  g.crisis = null;
   delete g.victoryDay;
   g.sites = g.sites.filter((s) => s.type !== "seal" && s.type !== "rift");
   for (const c of cities(g)) c.altar = 0;
   for (const p of g.parties) p.blood = 0;
-  g.enemies = g.enemies.filter((e) => !e.blood);
+  g.enemies = g.enemies.filter((e) => !e.blood && !e.boss);
+  for (const e of g.enemies) {
+    delete e.targetCityId;
+    delete e.huntPartyId;
+  }
   if (g.journey) {
     delete g.journey.seal;
     delete g.journey.offer;
@@ -1580,8 +2076,8 @@ export function resetPortals(g) {
   }
   return done(
     g,
-    "Прогресс порталов откачен до 0/5. Печати, порталы, стражи и кровь на алтарях очищены.",
-    "Portal progress rolled back to 0/5. Seals, rifts, guardians, and altar blood were cleared.",
+    "Прогресс порталов откачен до 0/3. Печати, порталы-спаунеры, стражи и кровь очищены.",
+    "Portal progress rolled back to 0/3. Seals, portal spawners, guardians, and blood were cleared.",
     { kind: "veil" },
   );
 }
@@ -1851,7 +2347,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.checkpointEnemy = gb.remaining;
     if (enemy) {
       enemy.level = gb.remaining;
-      enemy.hold = true;
+      if (!enemy.boss) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {
@@ -1889,7 +2385,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.wonGold = 0;
     if (enemy) {
       enemy.level = gb.remaining;
-      enemy.hold = true;
+      if (!enemy.boss) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {

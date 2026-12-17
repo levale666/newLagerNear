@@ -156,32 +156,41 @@ function saveControls() {
     (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
 }
 function portalPhaseLabel(game) {
-  if (game.finished) return t("Вторжение остановлено", "Invasion ended");
-  if (game.stage === 2) return t("Поиск портала", "Seeking rift");
-  if (game.stage === 1) return t("Сбор крови для алтаря", "Gathering blood for altar");
-  return t("Поиск печати", "Seeking seal");
+  if (game.veilSealed || game.finished) return t("Пелена остановлена", "Veil silenced");
+  if (game.stage === 2) {
+    const boss = W.activeBoss(game);
+    return (
+      t("Волна ", "Wave ") +
+      (game.closed + 1) +
+      "/3 · " +
+      (boss ? t("Страж жив", "Guardian alive") : t("Уничтожение порталов", "Destroy portals"))
+    );
+  }
+  if (game.stage === 1) return t("Этап 1 · Кровь и выбор города", "Stage 1 · Blood & anchor city");
+  return t("Не начата", "Not started");
 }
 function progressControls() {
   if (!g) {
     return "<p>" + t("Нет активного похода. Начните игру или загрузите сохранение.", "No active expedition. Start a game or load a save.") + "</p>";
   }
-  const guardians = g.enemies.filter((e) => e.blood > 0).length;
-  const altarBlood = W.cities(g).reduce((a, c) => a + (c.altar || 0), 0);
-  const partyBlood = g.parties.reduce((a, p) => a + (p.blood || 0), 0);
+  const guardians = g.enemies.filter((e) => e.blood > 0 || e.boss).length;
+  const spawners = W.activeSpawners(g).length;
+  const partyBlood = g.parties.filter((p) => p.blood > 0).length;
   const canReset = !g.battle && W.portalResetAvailable(g);
-  return labelLine(t("Текущий мир", "Current world"), (g.jumps + 1) + t(" · день ", " · day ") + g.day) +
-    labelLine(t("Порталы", "Rifts"), g.closed + " / 5" + (g.finished ? t(" · победа", " · cleared") : "")) +
+  return labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + t(" · день ", " · day ") + g.day) +
+    labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3" + (g.veilSealed || g.finished ? t(" · закрыты", " · sealed") : "")) +
     labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g)) +
-    (guardians ? labelLine(t("Стражи печати", "Seal guardians"), guardians) : "") +
-    (altarBlood || partyBlood ? labelLine(t("Кровь (алтари / отряды)", "Blood (altars / companies)"), altarBlood + " / " + partyBlood) : "") +
+    (guardians ? labelLine(t("Стражи врат", "Rift guardians"), guardians) : "") +
+    (spawners ? labelLine(t("Порталы-спаунеры", "Portal spawners"), spawners) : "") +
+    (partyBlood ? labelLine(t("Отрядов с кровью", "Companies with blood"), partyBlood) : "") +
     "<p>" + t(
-      "Откатывает прогресс порталов текущего мира до 0/5: убирает открытые печати, порталы, стражей печати и кровь на алтарях и у отрядов. Поселения, герои, день, карта и снаряжение сохраняются.",
-      "Rolls back portal progress in the current world to 0/5: clears seals, rifts, seal guardians, and blood on altars and companies. Settlements, heroes, day, map, and gear remain untouched.",
+      "Откатывает прогресс порталов текущего мира до 0/3: убирает порталы-спаунеры, Стража врат, статус очага и кровь у отрядов. Поселения, герои, день, карта и снаряжение сохраняются.",
+      "Rolls back portal progress in the current world to 0/3: clears portal spawners, Rift Guardian, anchor status, and company blood. Settlements, heroes, day, map, and gear remain untouched.",
     ) + "</p>" +
     (g.battle
       ? '<p class="reason">' + t("Откат недоступен во время боя. Сначала завершите битву.", "Rollback is unavailable during combat. Finish the battle first.") + "</p>"
       : !canReset
-        ? '<p class="reason">' + t("Прогресс порталов в этом мире уже на нуле (0/5).", "Portal progress in this world is already at 0/5.") + "</p>"
+        ? '<p class="reason">' + t("Прогресс порталов в этом мире уже на нуле (0/3).", "Portal progress in this world is already at 0/3.") + "</p>"
         : "") +
     btn("resetPortals", t("Откатить прогресс порталов", "Reset portal progress"), "undo", "danger full", canReset ? "" : "disabled");
 }
@@ -587,7 +596,7 @@ function act(key, confirmed = false) {
     ui.cityId = null;
     ui.view = "map";
   }
-  if (g.jumps !== prevWorld) {
+  if (r.jump) {
     const off = g.journey?.off;
     g.journey = { off };
     g.tutorial = 0;
@@ -616,7 +625,7 @@ function act(key, confirmed = false) {
       setCell(W.party(g));
   }
   persist();
-  if (r.jump) render();
+  if (r.jump || ui.view === "magic") render();
   else updateMap(key);
   worldFeedback(screen, key, r.jump);
   if (g.finished && key === "rift") modal("win");
@@ -749,7 +758,8 @@ function finishBattle() {
   p.acted = true;
   p.move -= r.hours;
   p.fatigue += r.fatigue;
-  p.blood += r.blood;
+  if (g.stage === 1 && r.status === "victory") p.blood = 1;
+  else p.blood += r.blood;
   g.gold += r.gold;
   const gr = b.groupSlice
     ? W.resolveGroupBattleStep(g, b, p, e, r)
@@ -762,7 +772,7 @@ function finishBattle() {
       g.enemies = g.enemies.filter((q) => q !== e);
     } else {
       e.level = r.enemyRemaining;
-      e.hold = true;
+      if (!e.boss) e.hold = true;
     }
   }
   const won = r.status === "victory";
@@ -868,20 +878,19 @@ function drawDialog() {
       break;
     }
     case "confirmResetPortals": {
-      const guardians = g ? g.enemies.filter((e) => e.blood > 0).length : 0;
-      const altarBlood = g ? W.cities(g).reduce((a, c) => a + (c.altar || 0), 0) : 0;
-      const partyBlood = g ? g.parties.reduce((a, p) => a + (p.blood || 0), 0) : 0;
+      const guardians = g ? g.enemies.filter((e) => e.blood > 0 || e.boss).length : 0;
+      const spawners = g ? W.activeSpawners(g).length : 0;
       title = t("Откатить прогресс порталов?", "Reset portal progress?");
       body = (g
-        ? labelLine(t("Текущий мир", "Current world"), (g.jumps + 1) + t(" · день ", " · day ") + g.day) +
-          labelLine(t("Порталы", "Rifts"), g.closed + " / 5 → 0 / 5") +
-          labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g) + " → " + t("Поиск печати", "Seeking seal")) +
+        ? labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + t(" · день ", " · day ") + g.day) +
+          labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3 → 0 / 3") +
+          labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g) + " → " + t("Не начата", "Not started")) +
           (guardians ? labelLine(t("Будет убрано стражей", "Guardians removed"), guardians) : "") +
-          (altarBlood || partyBlood ? labelLine(t("Будет очищено крови", "Blood cleared"), altarBlood + partyBlood) : "")
+          (spawners ? labelLine(t("Будет убрано порталов", "Spawners removed"), spawners) : "")
         : "") +
         "<p>" + t(
-          "Все закрытые порталы текущего мира, активные печати и разломы, стражи печати и кровь на алтарях и у отрядов будут сброшены. Поселения, герои, день, карта и снаряжение останутся без изменений.",
-          "All closed rifts in this world, active seals and rifts, seal guardians, and blood on altars and companies will be reset. Settlements, heroes, day, map, and gear remain untouched.",
+          "Все закрытые волны, активные порталы-спаунеры, Страж врат и кровь у отрядов будут сброшены. Поселения, герои, день, карта и снаряжение останутся без изменений.",
+          "All cleared waves, active portal spawners, Rift Guardian, and company blood will be reset. Settlements, heroes, day, map, and gear remain untouched.",
         ) + "</p>" +
         '<div class="dialog-actions confirm-actions">' +
         btn("doResetPortals", t("Подтвердить откат", "Confirm reset"), "undo", "danger") +
@@ -908,7 +917,8 @@ function drawDialog() {
       body = ui.debt + btn("close",t("Понятно","Got it"),"check","primary");
       break;
     case "arrival": {
-      title = t("Новый мир · ", "New world · ") + (g.jumps+1);
+      const wNum = W.worldNumber(g);
+      title = (g.day > 0 ? t("Возвращение в Мир ", "Returned to World ") : t("Новый мир · ", "New world · ")) + wNum;
       const counts = W.RES.map((_,i)=>g.terrain.filter(v=>v===i).length);
       const leading = counts.indexOf(Math.max(...counts));
       const worldType = [
@@ -922,12 +932,15 @@ function drawDialog() {
       body = '<div class="chapter-art" style="background-image:url(assets/terrain-'+leading+'.webp)"><b>' +
         worldType + " · " + Math.round(counts[leading]*100/g.terrain.length) + '%</b></div>' +
         labelLine(t("Размер карты","Map size"), category+" · "+g.size+" × "+g.size) +
+        labelLine(t("День мира","World day"), g.day) +
         (g.biomeRegion == null
           ? labelLine(t("Основа мира","Base terrain"),terrainName(g.biome ?? 0))
           : labelLine(t("Особая область","Special region"), terrainName(g.biome) + " · " +
             t(["северо-запад","север","северо-восток","запад","центр","восток","юго-запад","юг","юго-восток"],
               ["northwest","north","northeast","west","center","east","southwest","south","southeast"])[g.biomeRegion])) +
-        "<p>"+t("День 0. Поселения и алтари остались в прошлом мире. Все отряды свободны и прибыли в разные места.", "Day 0. You left towns and altars behind. All companies are free and landed separately.")+
+        "<p>"+(g.day > 0
+          ? t("Мир снят с паузы в том же состоянии, в котором вы его оставили. Прошлый мир заморожен до возвращения.", "This world resumed from pause exactly as you left it. Your previous world is frozen until you return.")
+          : t("День 0. Предыдущий мир поставлен на паузу. Все отряды свободны и прибыли в разные места.", "Day 0. Your previous world is paused. All companies are free and landed separately."))+
         "</p>"+btn("close",t("К карте","View map"),"map","primary");
       break;
     }
@@ -941,7 +954,7 @@ function drawDialog() {
         g.day +
         " · " +
         t("Мир ", "World ") +
-        (g.jumps + 1) +
+        W.worldNumber(g) +
         langs() +
         '</div><div class="menu-list">' +
         btn(
@@ -1020,14 +1033,31 @@ function drawDialog() {
         "</p>" +
         btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
-    case "leaveWorld":
-      title = t("Перейти в другой мир?", "Cross into a new world?");
+    case "leaveWorld": {
+      const dest = W.waygateDestination(g);
+      title =
+        dest.mode === "loop"
+          ? t("Вернуться в Мир ", "Return to World ") + dest.nextNumber + "?"
+          : t("Перейти в другой мир?", "Cross into a new world?");
       body =
         "<p>" +
-        t(
-          "Все отряды, включая пленных, перейдут с любого расстояния и появятся в разных местах. Вы потеряете поселения, кровь, разведанную карту и прогресс порталов. Счёт дней начнётся с нуля.",
-          "All companies, including captives, cross from any distance and arrive separately. Towns, blood, exploration and rift progress are lost. The new world starts on day zero.",
-        ) +
+        (dest.mode === "loop"
+          ? t(
+              "Все отряды перенесутся в сохранённый Мир " +
+                dest.nextNumber +
+                " (день " +
+                dest.day +
+                "). Текущий мир с городами, картой и таймером встанет на паузу до вашего возвращения.",
+              "All companies will move to saved World " +
+                dest.nextNumber +
+                " (day " +
+                dest.day +
+                "). The current world, its cities, map, and day timer will pause until you return.",
+            )
+          : t(
+              "Все отряды, включая пленных, перейдут в новый мир. Текущий мир с поселениями, картой и таймером сохранится на паузе до вашего возвращения.",
+              "All companies, including captives, will enter a new world. This world, its settlements, map, and timer will be saved on pause until you return.",
+            )) +
         (g.forge.pile.length ? t(" В кузне останутся предметы, включая защищённые. Перенесите их в хранилище. Всего — "," Items left in the smithy, including locked ones, will be lost. Move them to storage. Total — ")+g.forge.pile.length : "") +
         '</p><div class="dialog-actions confirm-actions">' +
         (g.forge.pile.length && !W.can(g,"forge") ? btn("world:forge",t("Кузня","Smithy"),"hammer","soft") : "") +
@@ -1040,17 +1070,18 @@ function drawDialog() {
         btn("close", t("Отмена", "Cancel"), "", "soft") +
         "</div>";
       break;
+    }
     case "win":
-      title = t("Победа над Пеленой", "Victory over the Veil");
-      body = '<div class="chapter-art win-art"><b>' + t("Пять порталов закрыты", "Five rifts sealed") + '</b></div>' +
-        labelLine(t("Спасённый мир","World saved"), (g.jumps+1) + t(" · день "," · day ") + (g.victoryDay ?? g.day)) +
-        labelLine(t("Оставлено без спасения","Left unsaved"),g.worlds.filter(w=>w && !w.saved).length +
-          (g.worlds.includes(null) ? t(" · часть истории неизвестна", " · partial history") : "")) +
-        g.worlds.map((w,i)=>labelLine(t("Мир ","World ")+(i+1),w ?
-          (w.saved ? t("Спасён · день ","Saved · day ") : t("Покинут · день ","Left · day ")) +
-          (w.victoryDay ?? w.day) : t("Нет данных", "Unknown"))).join("") +
-        "<p>" + t("Новых вторжений не будет. Оставшиеся монстры всё ещё опасны. Поход продолжается.",
-          "No new invaders will appear. Surviving enemies remain dangerous. Your expedition continues.") + "</p>" +
+      title = t("Пелена остановлена", "The Veil is silenced");
+      body = '<div class="chapter-art win-art"><b>' + t("Все 3 волны закрыты", "All 3 waves sealed") + '</b></div>' +
+        labelLine(t("Спасённый мир","World saved"), "#" + W.worldNumber(g) + t(" · день "," · day ") + (g.victoryDay ?? g.day)) +
+        labelLine(t("Сила Пелены (остаток)","Remaining Veil strength"), W.veilTotal(g)) +
+        labelLine(t("Сила монстров в мире","World monster strength"), W.monsterTotal(g)) +
+        labelLine(t("Открытых миров в круге","Worlds in ring"), W.savedWorldIndices(g).length) +
+        "<p>" + t(
+          "Мир Пелены больше не создаёт монстров ни в одном мире. Врата исхода теперь вращают экспедицию по кругу уже открытых миров, ставя покинутый мир на паузу.",
+          "The Veil no longer spawns monsters in any world. The Waygate now cycles your expedition through previously visited worlds, pausing each world when you leave it.",
+        ) + "</p>" +
         btn("close", t("Вернуться к миру","Return to the world"),"map","primary");
       break;
     case "log":

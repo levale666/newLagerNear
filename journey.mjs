@@ -809,48 +809,65 @@ export function advice(g) {
     );
   }
   chapter = 6;
-  const altar = [...towns].sort(
-    (a, b) => b.altar - a.altar || distance(a, p) - distance(b, p),
-  )[0];
+  const altar = towns[0];
   if (phase === 1) {
     const carrier = g.parties.find((q) => q.blood > 0);
     if (!p.blood && carrier)
       return goal(
         t("Смените отряд", "Switch companies"),
         esc(W.partyName(carrier, lang)) +
-          t(" несёт кровь к алтарю.", " carries blood for the altar."),
+          t(" несёт кровь монстров к выбранному городу.", " carries monster blood to a chosen city."),
         "company:" + carrier.id,
         t("Отряд", "Company"),
       );
-    const count = altar.altar + " / " + (g.closed + 1) * 100;
     if (p.blood) {
-      if (distance(altar, p))
+      if (!atTown(g) && altar)
         return returnTo(
           altar,
-          t("Кровь нужна на одном алтаре · ", "Use one altar · ") + count,
+          t("Принесите кровь в выбранный город, чтобы окропить его.", "Bring blood to your chosen city to anoint it."),
         );
       return work(
         "offer",
-        t("Кровь на алтарь", "Offer blood"),
-        count +
-          " + " +
-          p.blood +
-          t(
-            ". Наполните один алтарь, чтобы закрыть портал. Подношение безопасно.",
-            ". Fill one altar to seal the rift. Offering is safe.",
-          ),
+        t("Окропить кровью монстра", "Anoint with monster blood"),
+        t(
+          "Этот город станет целью осады Стража и порталов-спаунеров.",
+          "This city becomes the siege target of the Guardian and portal spawners.",
+        ),
         4,
       );
     }
     if (enemy) return foe(enemy);
     return goal(
-      t("Охотьтесь на монстров", "Hunt monsters"),
-      t("На алтаре ", "Altar ") +
-        count +
-        t(". Ищите врагов в тумане.", ". Explore the fog to find foes."),
+      t("Победите любую армию монстров", "Defeat any monster army"),
+      t("Любая победа даст кровь монстров для старта волны 1/3.", "Any victory grants monster blood to start Wave 1/3."),
       "map:fit",
       t("Обзор", "Overview"),
     );
+  }
+  if (phase === 2) {
+    const boss = W.activeBoss(g);
+    if (boss)
+      return goal(
+        t("Уничтожьте Стража врат", "Defeat the Rift Guardian"),
+        t("Пока Страж жив, порталы-спаунеры нельзя закрыть.", "Portals cannot be destroyed while the Guardian lives."),
+        "nav:magic",
+        t("Пелена", "Veil"),
+      );
+    const sp = W.activeSpawners(g)[0];
+    if (sp && accessible(sp)) {
+      if (distance(p, sp))
+        return go(
+          t("Дойдите до портала-спаунера", "Reach the portal spawner"),
+          named(sp) + t(" · уничтожьте на месте.", " · destroy on its tile."),
+          (q) => !distance(sp, q),
+        );
+      return work(
+        "rift",
+        t("Уничтожить портал", "Destroy portal"),
+        t("Уничтожьте портал-спаунер.", "Destroy the portal spawner."),
+        4,
+      );
+    }
   }
   const key = phase === 0 ? "seal" : "rift",
     target = g.sites.find((s) => s.type === key);
@@ -1277,22 +1294,22 @@ export function roadmap(g, plan) {
       [
         g.stage > 0 || g.closed,
         t(
-          "Отыщите печать и повторите заклинание на её клетке.",
-          "Seek the seal, then cast again on its tile.",
+          "Начните битву против Пелены и добудьте кровь победой над любой армией.",
+          "Begin the Veil battle and win blood from any monster army.",
         ),
       ],
       [
         g.stage === 2 || g.closed,
         t(
-          "После открытия печати собирайте кровь за победы. Несите её на один алтарь.",
-          "After opening the seal, win blood in battle. Use one altar.",
+          "Окропите кровью выбранный город и защитите его от Стража и волн из порталов.",
+          "Anoint a chosen city and defend it against the Guardian and portal waves.",
         ),
       ],
       [
         g.closed,
         t(
-          "Отыщите портал и закройте его на месте. Дальний поиск призывает врага.",
-          "Seek the rift and seal it on its tile. Distant searches summon a foe.",
+          "Уничтожьте Стража врат, затем закройте все порталы-спаунеры волны (3 волны).",
+          "Defeat the Rift Guardian, then destroy all portal spawners of the wave (3 waves).",
         ),
       ],
     ],
@@ -1339,10 +1356,10 @@ export function roadmap(g, plan) {
   };
   return (
     '<div class="route-book"><div class="route-now"><small>' +
-    t("Порталы закрыты", "Rifts sealed") +
+    t("Волны Пелены закрыты", "Veil waves sealed") +
     " · " +
     g.closed +
-    " / 5</small><h3>" +
+    " / 3</small><h3>" +
     a.title +
     "</h3><p>" +
     a.why +

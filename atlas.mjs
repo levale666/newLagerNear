@@ -395,7 +395,18 @@ export function mountMap(canvas, g, events) {
       info.push(r ? t("Обзор ", "Vision ") + r : t("Ослеплена врагом", "Blinded by enemy"));
     }
     if (known && !liveVis) info.push(t("Вне зоны обзора", "Out of sight"));
-    if (known && enemy?.blood) info.push(t("Страж печати", "Seal guardian"));
+    if (known && spot?.type === "city" && g.crisis?.cityId === spot.id)
+      info.push(t("Очаг разрыва Пелены", "Veil rift anchor"));
+    if (known && spot?.type === "rift")
+      info.push(t("Портал-спаунер", "Portal spawner"));
+    if (known && enemy?.boss)
+      info.push(
+        t(
+          "Босс-страж врат (×2 урон городам, 50% от обороны)",
+          "Rift Guardian Boss (×2 city dmg, 50% def dmg)",
+        ),
+      );
+    else if (known && enemy?.blood) info.push(t("Страж печати", "Seal guardian"));
     if (known) {
       for (const m of g.militia || [])
         if (!distance(m, cell))
@@ -843,22 +854,28 @@ export function mountMap(canvas, g, events) {
       const ally = kind === "ally",
         enemy = kind === "enemy",
         patrol = kind === "militia",
-        guardian = enemy && units.some((q) => q.blood === 1);
+        boss = enemy && units.some((q) => q.boss),
+        guardian = enemy && (boss || units.some((q) => q.blood === 1)),
+        anchor = v.type === "city" && g.crisis?.cityId === v.id;
       const color = patrol
         ? "#8affcc"
-        : guardian
-          ? "#fa9cff"
-          : v.capital
-            ? "#ffcf50"
-            : ally
-              ? "#ffdf90"
-              : enemy
-                ? "#fc8c78"
-                : v.type === "city"
-                  ? "#a6e3fe"
-                  : v.type === "tower"
-                    ? "#8df2b8"
-                    : "#eeb2ff";
+        : boss
+          ? "#ff4fb8"
+          : guardian
+            ? "#fa9cff"
+            : anchor
+              ? "#ff7a59"
+              : v.capital
+                ? "#ffcf50"
+                : ally
+                  ? "#ffdf90"
+                  : enemy
+                    ? "#fc8c78"
+                    : v.type === "city"
+                      ? "#a6e3fe"
+                      : v.type === "tower"
+                        ? "#8df2b8"
+                        : "#eeb2ff";
       const groups = ["enemy", "ally", "militia"].filter((k) => cell[k]);
       const shared = groups.length > 1 && kind !== "site";
       const conflict = pos.offset ?? 0,
@@ -883,7 +900,7 @@ export function mountMap(canvas, g, events) {
         );
         continue;
       }
-      const scale = z * (shared ? 0.58 : 1 - 0.26 * conflict);
+      const scale = z * (shared ? 0.58 : 1 - 0.26 * conflict) * (boss ? 1.18 : 1);
       if (v.type === "city" && townStage(v) >= 4) lit = true;
       if (ally) trail(ctx, g, pos, sx, sy, z);
       const id = ally
@@ -911,6 +928,10 @@ export function mountMap(canvas, g, events) {
       );
       if (v === p)
         ring(x, y + scale * 0.26, scale * 0.53, "#fff1b7", "#ffdf7511", 0.4);
+      if (boss)
+        ring(x, y + scale * 0.26, scale * 0.56, "#ff68cc", "#7a114955", 0.5);
+      if (anchor)
+        ring(x, y + scale * 0.26, scale * 0.54, "#ff7a59", "#ff4a2a28", 0.45);
       const bob =
         enemy && pos.phase != null
           ? Math.abs(Math.sin(pos.phase * Math.PI * 2)) * 0.08
@@ -939,9 +960,9 @@ export function mountMap(canvas, g, events) {
         const levels = units
           .map((q) => (ally ? lineLevel(g, q) : q.level))
           .join("+");
-        const tag = enemy ? "⚔" : ally ? "⚑" : "⛨";
-        const ink = enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";
-        const bg = enemy ? colors[forecast(v)?.n ?? 4] : ally ? "#123e5e" : "#164739";
+        const tag = boss ? "☠" : enemy ? "⚔" : ally ? "⚑" : "⛨";
+        const ink = boss ? "#ffd9f2" : enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";
+        const bg = boss ? "#7a1149" : enemy ? colors[forecast(v)?.n ?? 4] : ally ? "#123e5e" : "#164739";
         const font = z < 58 ? 12 : 14;
         const label = [cx, cy + z * 0.34, tag + " " + levels, ink, bg, font];
         labels.push(label);
