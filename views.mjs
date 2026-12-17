@@ -1378,11 +1378,9 @@ export function magicView(g) {
         : "");
   } else {
     const waveNum = g.closed + 1;
-    const bossHint = boss ? W.compassHint(p, boss)[lang] : "";
-    const bossToCity = boss && anchor ? W.distance(boss, anchor) : null;
     const spawnerRows = spawners
       .map((sp, i) => {
-        const hint = W.compassHint(p, sp)[lang];
+        const spotted = W.siteVisible(g, sp);
         const here = !W.distance(p, sp);
         return (
           '<div class="veil-spawner-row">' +
@@ -1390,7 +1388,12 @@ export function magicView(g) {
           t("Портал-спаунер #", "Portal spawner #") +
           (i + 1) +
           "</b><small>" +
-          hint +
+          (spotted
+            ? t("Обнаружен на карте", "Discovered on the map")
+            : t(
+                "Скрыт в тумане · отслеживайте потоки монстров",
+                "Hidden in fog · track monster streams",
+              )) +
           "</small></div>" +
           (here && !boss
             ? btn("world:rift", t("Уничтожить портал", "Destroy portal"), "portal", "primary")
@@ -1439,11 +1442,12 @@ export function magicView(g) {
           t("Босс-страж врат · сила ", "Rift Guardian Boss · strength ") +
           boss.level +
           "</b><br>" +
-          t("От вашего отряда: ", "From your company: ") +
-          bossHint +
-          (bossToCity != null
-            ? " · " + t("до города-очага: ", "to anchor city: ") + bossToCity + t(" кл.", " tiles")
-            : "") +
+          (W.isVisible(g, boss)
+            ? t("В зоне обзора на карте.", "Spotted in live vision.")
+            : t(
+                "Идёт к городу-очагу (вне зоны обзора).",
+                "Marching toward the anchor city (out of sight).",
+              )) +
           "<br>" +
           t(
             "Получает 50% урона от обороны городов, наносит ×2 урона жителям, не задерживается побеждёнными отрядами. Пока Страж жив — порталы нельзя уничтожить.",
