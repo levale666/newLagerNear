@@ -347,7 +347,9 @@ export function mountMap(canvas, g, events) {
     mini.drawImage(base, 0, 0, 200, 200);
     mini.drawImage(fogCanvas, 0, 0, 200, 200);
     for (const v of [...g.sites, ...g.parties]) {
-      if (!g.seen[idx(v.x, v.y, g)]) continue;
+      const mk = idx(v.x, v.y, g);
+      if (!g.seen[mk]) continue;
+      if (v.type === "rift" && !v.discovered && !vis[mk]) continue;
       mini.fillStyle = g.parties.includes(v)
         ? "#ffce64"
         : v.type === "city"
@@ -422,7 +424,8 @@ export function mountMap(canvas, g, events) {
     const k = idx(cell.x, cell.y, g),
       known = g.seen[k],
       liveVis = !!vis[k],
-      spot = siteAt(g, cell),
+      rawSpot = siteAt(g, cell),
+      spot = rawSpot && (rawSpot.type !== "rift" || rawSpot.discovered || liveVis) ? rawSpot : null,
       enemy = liveVis ? enemyAt(g, cell) : null;
     const title = known
       ? spot
@@ -872,6 +875,7 @@ export function mountMap(canvas, g, events) {
       if (
         !g.seen[key] ||
         (kind === "enemy" && !vis[key]) ||
+        (kind === "site" && v.type === "rift" && !v.discovered && !vis[key]) ||
         pos.x < left ||
         pos.x > right ||
         pos.y < top ||

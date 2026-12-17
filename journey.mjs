@@ -853,7 +853,7 @@ export function advice(g) {
         "nav:magic",
         t("Пелена", "Veil"),
       );
-    const sp = W.activeSpawners(g)[0];
+    const sp = W.activeSpawners(g).find((q) => W.siteVisible(g, q));
     if (sp && accessible(sp)) {
       if (distance(p, sp))
         return go(

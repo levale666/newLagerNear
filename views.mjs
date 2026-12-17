@@ -658,7 +658,8 @@ export function mapView(g, ui, overlay = "", plan) {
     liveVis = seen && W.isVisible(g, sel),
     local = W.distance(sel, p) === 0,
     en = W.enemyAt(g),
-    s = W.siteAt(g, sel),
+    rawS = W.siteAt(g, sel),
+    s = rawS && (rawS.type !== "rift" || rawS.discovered || liveVis) ? rawS : null,
     tr = W.tile(g, sel),
     e = liveVis ? W.enemyAt(g, sel) : null,
     other = g.parties.find((q) => q.id !== p.id && W.distance(q, sel) === 0);

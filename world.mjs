@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10ef";
+export const VERSION = "0.10eg";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -158,6 +158,17 @@ export function reveal(g, p, r = vision) {
     for (let x = Math.max(1, p.x - r); x <= Math.min(g.size, p.x + r); x++)
       if ((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) <= r2)
         g.seen[idx(x, y, g)] = 1;
+  for (const s of g.sites || []) {
+    if (s.type === "rift" && !s.discovered) {
+      const dx = s.x - p.x, dy = s.y - p.y;
+      if (dx * dx + dy * dy <= r2) s.discovered = true;
+    }
+  }
+}
+export function siteVisible(g, s) {
+  if (!s) return false;
+  if (s.type === "rift") return !!(s.discovered || isVisible(g, s));
+  return !!g.seen[idx(s.x, s.y, g)];
 }
 export function revealAll(g) {
   for (const src of visionSources(g)) reveal(g, src, src.r);
@@ -969,7 +980,13 @@ function spawnCrisisWave(g, wave) {
   for (let i = 0; i < spawnerCount; i++) {
     const pos = ringLand(g, c, 18, 35, placed);
     placed.push(pos);
-    g.sites.push({ id: g.nextSite++, type: "rift", wave, ...pos });
+    g.sites.push({
+      id: g.nextSite++,
+      type: "rift",
+      wave,
+      discovered: isVisible(g, pos),
+      ...pos,
+    });
   }
   const bossPos = ringLand(g, c, 18, 35, placed);
   const old = enemyAt(g, bossPos);
