@@ -592,10 +592,13 @@ function field(g, ui) {
             "<div><b>" +
             esc(W.kingdomTitle(g, foreignK, lang)) +
             "</b><small>" +
-            t("Жители ", "Pop ") +
+            terrainName(W.tile(g, foreignCity)) +
+            " ×" +
+            (g.rich[W.idx(foreignCity.x, foreignCity.y, g)] / 5).toLocaleString(lang) +
+            t(" · жители ", " · pop ") +
             foreignCity.humans +
-            t(" · травы ×", " · herbs ×") +
-            (1 + (foreignCity.resourseLevel?.herbs || 0)) +
+            t(" · дороги ", " · roads ") +
+            (foreignCity.resourseLevel?.stones || 0) +
             t(" · оборона ", " · def ") +
             (foreignCity.resourseLevel?.gems || 0) +
             "</small></div></div>" +
@@ -958,14 +961,21 @@ export function mapView(g, ui, overlay = "", plan) {
       : seen
         ? "<small>" +
           (s?.type === "city" && s.factionId > 0
-            ? t("Жители ", "Pop ") +
+            ? terrainName(tr) +
+              " (" +
+              resName(W.RES[tr]) +
+              " ×" +
+              (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang) +
+              ")" +
+              t(" · жители ", " · pop ") +
               s.humans +
+              t(" · дороги ", " · roads ") +
+              (s.resourseLevel?.stones || 0) +
               t(" · оборона ", " · def ") +
               (s.resourseLevel?.gems || 0) +
-              t(" · травы ×", " · herbs ×") +
-              (1 + (s.resourseLevel?.herbs || 0)) +
-              t(" · кузня ", " · smithy ") +
-              (s.resourseLevel?.ore || 0)
+              ((s.resourseLevel?.herbs || 0) > 0
+                ? t(" · лечение ×", " · heal ×") + (1 + s.resourseLevel.herbs)
+                : "")
             : s?.type === "city"
             ? t("Ежедневно · ", "Daily · ") +
               resName(W.RES[tr]) +
