@@ -370,27 +370,68 @@ export function flagSvg(k, size = 28) {
   );
 }
 
-// Render the full-screen Political Map showing all kingdoms, player territory,
-// colored borders, city dots, war lines, and kingdom labels.
-export function drawPoliticalMap(canvas, g, lang = "ru") {
-  if (!canvas || !g) return [];
+// Render the full-screen interactive Political Map showing all kingdoms,
+// player territory, colored borders, city dots, war lines, and kingdom labels.
+// cam = { cx, cy, scale } in world cell coordinates (1..N) & pixels-per-cell.
+export function defaultPoliticalCam(g, cssW, cssH, mode = "seen") {
+  const N = g.size;
+  if (mode === "all") {
+    return {
+      cx: (N + 1) / 2,
+      cy: (N + 1) / 2,
+      scale: Math.max(2, Math.min((cssW - 24) / N, (cssH - 24) / N)),
+    };
+  }
+  let minX = N,
+    maxX = 1,
+    minY = N,
+    maxY = 1,
+    any = false;
+  for (let y = 1; y <= N; y++) {
+    const row = (y - 1) * N;
+    for (let x = 1; x <= N; x++) {
+      if (!g.seen[row + x - 1]) continue;
+      any = true;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (!any) return defaultPoliticalCam(g, cssW, cssH, "all");
+  const pad = 4;
+  minX = Math.max(1, minX - pad);
+  maxX = Math.min(N, maxX + pad);
+  minY = Math.max(1, minY - pad);
+  maxY = Math.min(N, maxY + pad);
+  const spanX = Math.max(10, maxX - minX + 1);
+  const spanY = Math.max(10, maxY - minY + 1);
+  return {
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+    scale: Math.max(3, Math.min(36, Math.min((cssW - 28) / spanX, (cssH - 28) / spanY))),
+  };
+}
+
+export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
+  if (!canvas || !g) return { hotspots: [], cam: null };
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(320, Math.floor(rect.width || 800));
-  const cssH = Math.max(320, Math.floor(rect.height || 600));
+  const cssW = Math.max(320, Math.floor(rect.width || 1100));
+  const cssH = Math.max(320, Math.floor(rect.height || 680));
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const N = g.size;
-  const pad = 18;
-  const mapPx = Math.min(cssW - pad * 2, cssH - pad * 2);
-  const ox = Math.floor((cssW - mapPx) / 2);
-  const oy = Math.floor((cssH - mapPx) / 2);
-  const cell = mapPx / N;
+  const view = cam || defaultPoliticalCam(g, cssW, cssH, "seen");
+  const cell = view.scale;
+  const mapPx = N * cell;
+  const ox = cssW / 2 - (view.cx - 0.5) * cell;
+  const oy = cssH / 2 - (view.cy - 0.5) * cell;
 
-  ctx.fillStyle = "#091321";
+  ctx.fillStyle = "#08111f";
   ctx.fillRect(0, 0, cssW, cssH);
 
   // Build faction lookup and influence ownership grid (-1 = unclaimed, 0 = player, >0 = kingdomId)
@@ -432,12 +473,12 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
   const img = octx.createImageData(N, N);
   const data = img.data;
   const baseTones = [
-    [54, 66, 52], // plains
-    [66, 56, 44], // hills
-    [34, 54, 46], // forest
-    [38, 58, 56], // marsh
-    [58, 62, 68], // mountain
-    [24, 56, 78], // river
+    [54, 66, 52],
+    [66, 56, 44],
+    [34, 54, 46],
+    [38, 58, 56],
+    [58, 62, 68],
+    [24, 56, 78],
   ];
   const hexRgb = (hex) => {
     const n = parseInt(hex.slice(1), 16);
@@ -470,14 +511,13 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
         data[p + 3] = 255;
         continue;
       }
-      // Check if border pixel (neighbor has different owner)
       const isBorder =
         (x > 0 && owner[i - 1] !== fid) ||
         (x < N - 1 && owner[i + 1] !== fid) ||
         (y > 0 && owner[i - N] !== fid) ||
         (y < N - 1 && owner[i + N] !== fid);
       const [fillC] = rgbMap.get(fid) || [[180, 180, 180]];
-      const blend = isBorder ? 0.9 : 0.48;
+      const blend = isBorder ? 0.92 : 0.48;
       data[p] = Math.round(t[0] * (1 - blend) + fillC[0] * blend);
       data[p + 1] = Math.round(t[1] * (1 - blend) + fillC[1] * blend);
       data[p + 2] = Math.round(t[2] * (1 - blend) + fillC[2] * blend);
@@ -505,9 +545,9 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
     ctx.save();
     ctx.fillStyle = fid === 0 ? "#ffe596" : "#ffffff";
     ctx.strokeStyle = col;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(gx, gy, Math.max(2.6, Math.min(5.5, cell * 0.52)), 0, Math.PI * 2);
+    ctx.arc(gx, gy, Math.max(3, Math.min(6.5, cell * 0.42)), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -525,9 +565,9 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
 
   // Draw active war lines between centroids of discovered factions
   ctx.save();
-  ctx.strokeStyle = "rgba(255, 86, 110, 0.72)";
-  ctx.setLineDash([5, 4]);
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "rgba(255, 86, 110, 0.78)";
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 2;
   const drawnPairs = new Set();
   for (const k of g.kingdoms || []) {
     const ga = groups.get(k.id);
@@ -551,6 +591,7 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
   for (const grp of groups.values()) {
     const cx = grp.sx / grp.w,
       cy = grp.sy / grp.w;
+    if (cx < -120 || cx > cssW + 120 || cy < -40 || cy > cssH + 40) continue;
     const k = grp.fid > 0 ? kingdomById(g, grp.fid) : null;
     const label =
       grp.fid === 0
@@ -561,15 +602,15 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
     const [col] = colorByFaction.get(grp.fid) || ["#efc76c"];
     const atWarWithPlayer = grp.fid > 0 && isAtWar(g, grp.fid, 0);
     ctx.save();
-    ctx.font = '700 12px "Source Sans 3", sans-serif';
+    ctx.font = '700 13px "Source Sans 3", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const tw = ctx.measureText(label).width + 14;
-    ctx.fillStyle = "rgba(10, 20, 34, 0.86)";
+    const tw = ctx.measureText(label).width + 18;
+    ctx.fillStyle = "rgba(10, 20, 34, 0.88)";
     ctx.strokeStyle = atWarWithPlayer ? "#ff5b77" : col;
-    ctx.lineWidth = atWarWithPlayer ? 2 : 1.3;
+    ctx.lineWidth = atWarWithPlayer ? 2.2 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(cx - tw / 2, cy - 11, tw, 22, 6);
+    ctx.roundRect(cx - tw / 2, cy - 12, tw, 24, 7);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = atWarWithPlayer ? "#ffd0d8" : "#f5ebd4";
@@ -580,12 +621,12 @@ export function drawPoliticalMap(canvas, g, lang = "ru") {
       x: cx,
       y: cy,
       w: tw,
-      h: 22,
+      h: 24,
       city: grp.best,
     });
   }
 
-  return { hotspots, ox, oy, mapPx, N };
+  return { hotspots, ox, oy, mapPx, N, cam: view, cssW, cssH };
 }
 
 // ============================================================================

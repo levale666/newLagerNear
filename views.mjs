@@ -171,11 +171,13 @@ export function shell(g, ui, body) {
     g.gold +
     "</span>" +
     (!battle
-      ? '<span class="seal-score">' +
-        icon("portal", 16) +
-        t("Порталы ", "Rifts ") +
-        g.closed +
-        "/3</span>" +
+      ? (!g.finished
+          ? '<span class="seal-score">' +
+            icon("portal", 16) +
+            t("Порталы ", "Rifts ") +
+            g.closed +
+            "/3</span>"
+          : "") +
         (g.dawn
           ? btn("dawn", t("Итоги дня", "Day report"), "sun", "report-top")
           : "")
@@ -633,16 +635,7 @@ function field(g, ui) {
         t("Управлять поселением", "Manage settlement"),
         "castle",
         "soft full",
-      ) +
-      (I.maximum(g)
-        ? action(
-            g,
-            "forge",
-            t("Кузница", "Smithy"),
-            "hammer",
-            t("Сменить снаряжение", "Change equipment"),
-          )
-        : "")
+      )
     : "";
   if (!here)
     return btn(
@@ -1043,6 +1036,15 @@ export function mapView(g, ui, overlay = "", plan) {
           "inspectCity:" + s.id,
           t("Сведения о поселении", "Settlement details"),
           "castle",
+          "soft full",
+        )
+      : "") +
+    (s?.type === "city" && s.factionId > 0 && seen
+      ? btn(
+          "inspectKingdom:" + s.factionId,
+          t("О королевстве · ", "Kingdom info · ") +
+            esc(W.kingdomById(g, s.factionId)?.name?.[lang] || ""),
+          "info",
           "soft full",
         )
       : "") +
@@ -1868,6 +1870,7 @@ export function kingdomsView(g, ui) {
           const pop = W.factionPop(g, k.id);
           const armyPow = W.factionArmyPower(g, k.id);
           const armyCnt = W.factionArmies(g, k.id).length;
+          const age = Math.max(1, g.day - (k.bornDay || 0));
           const warPlayer = W.isAtWar(g, k.id, 0);
           const otherWars = (k.wars || [])
             .filter((id) => id > 0)
@@ -1882,37 +1885,43 @@ export function kingdomsView(g, ui) {
             (warPlayer ? " at-war" : "") +
             '">' +
             '<div class="kingdom-id">' +
-            W.flagSvg(k, 34) +
+            W.flagSvg(k, 36) +
             "<div><b>" +
             esc(W.kingdomTitle(g, k, lang)) +
-            "</b><small>" +
-            t("Городов: ", "Towns: ") +
-            towns.length +
-            " · " +
-            t("Население: ", "Pop: ") +
-            pop +
-            " · " +
-            t("Армия: ", "Army: ") +
-            armyPow +
-            (armyCnt ? " (" + armyCnt + ")" : "") +
+            "</b>" +
             (otherWars.length
-              ? " · " + t("Война с: ", "At war with: ") + esc(otherWars.join(", "))
+              ? '<small class="k-other-wars">' +
+                t("Воюет с: ", "At war with: ") +
+                esc(otherWars.join(", ")) +
+                "</small>"
               : "") +
-            "</small></div></div>" +
+            "</div></div>" +
+            '<div class="kingdom-stats">' +
+            "<span>" + t("Городов: ", "Towns: ") + "<b>" + towns.length + "</b></span>" +
+            "<span>" + t("Население: ", "Pop: ") + "<b>" + pop + "</b></span>" +
+            "<span>" + t("Армия: ", "Army: ") + "<b>" + armyPow + (armyCnt ? " (" + armyCnt + ")" : "") + "</b></span>" +
+            "<span>" + t("Дней от основания: ", "Days old: ") + "<b>" + age + "</b></span>" +
+            "</div>" +
             '<div class="kingdom-actions">' +
             '<span class="k-status ' +
             (warPlayer ? "war" : otherWars.length ? "busy" : "peace") +
             '">' +
             (warPlayer
-              ? t("⚔ Война с вами", "⚔ At war with you")
+              ? t("⚔ Война", "⚔ At war")
               : otherWars.length
-                ? t("Воюет", "At war")
+                ? t("Воюет", "Fighting")
                 : t("Мир", "Peace")) +
             "</span>" +
+            ib(
+              "inspectKingdom:" + k.id,
+              t("Подробное досье королевства", "Detailed kingdom dossier"),
+              "info",
+              "icon-btn k-info-btn",
+            ) +
             (seenCapital
               ? btn(
                   "focusKingdom:" + k.id,
-                  t("К столице", "Show capital"),
+                  t("К столице", "Capital"),
                   "pin",
                   "soft",
                 )
@@ -1926,14 +1935,19 @@ export function kingdomsView(g, ui) {
                 '">' +
                 t("Вне разведки", "Unexplored") +
                 "</span>") +
-            (!warPlayer
+            (warPlayer
               ? btn(
+                  "askPeace:" + k.id,
+                  t("Предложить мир", "Offer peace"),
+                  "heart",
+                  "soft",
+                )
+              : btn(
                   "askWar:" + k.id,
                   t("Объявить войну", "Declare war"),
                   "swords",
                   "danger",
-                )
-              : "") +
+                )) +
             "</div></div>"
           );
         })
@@ -1949,22 +1963,15 @@ export function kingdomsView(g, ui) {
     '<main class="page kingdoms-page' +
     (tab === "map" ? " polmap-mode" : "") +
     '">' +
-    '<div class="kingdoms-head"><div><h2>' +
+    '<div class="kingdoms-head"><h2>' +
     t("Королевства мира #", "Kingdoms of World #") +
     W.worldNumber(g) +
-    "</h2><small>" +
-    t("Держав: ", "Realms: ") +
-    list.length +
-    " · " +
-    t("Чужих городов: ", "Foreign towns: ") +
-    allAiCities.length +
-    " · " +
-    t("Армии в поле: ", "Armies in field: ") +
-    totalArmies +
-    " · " +
-    t("Войн с вами: ", "Wars with you: ") +
-    playerWars +
-    '</small></div><div class="kingdoms-tabs">' +
+    '</h2><div class="kingdoms-summary">' +
+    "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
+    "<span>" + t("Городов: ", "Towns: ") + "<b>" + allAiCities.length + "</b></span>" +
+    "<span>" + t("Армий в поле: ", "Armies: ") + "<b>" + totalArmies + "</b></span>" +
+    '<span class="' + (playerWars ? "war-count" : "") + '">' + t("Войн с нами: ", "Wars with us: ") + "<b>" + playerWars + "</b></span>" +
+    '</div><div class="kingdoms-tabs">' +
     btn(
       "kingdomTab:list",
       t("Список королевств", "Kingdoms list"),
@@ -1979,17 +1986,129 @@ export function kingdomsView(g, ui) {
     ) +
     "</div></div>" +
     (tab === "map"
-      ? '<section class="polmap-wrap"><canvas id="political-map" aria-label="' +
+      ? '<section class="polmap-wrap"><div class="polmap-tools">' +
+        btn("polZoom:in", "+", "", "soft") +
+        btn("polZoom:out", "−", "", "soft") +
+        btn("polZoom:seen", t("Разведанное", "Explored"), "focus", "soft") +
+        btn("polZoom:all", t("Весь мир", "Whole world"), "compass", "soft") +
+        '</div><canvas id="political-map" aria-label="' +
         t("Политическая карта королевств", "Political map of kingdoms") +
         '"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
         t("Ваше королевство", "Your realm") +
         '</span><span><i style="background:#ff5b77"></i>' +
         t("Линии активных войн", "Active war fronts") +
         "</span><small>" +
-        t("Нажмите на любую державу, чтобы перейти к её столице на карте", "Click any realm to jump to its capital on the map") +
+        t("Колесо — масштаб · Перетаскивание — обзор · Клик по державе — к столице", "Scroll to zoom · Drag to pan · Click a realm to jump to its capital") +
         "</small></div></section>"
       : '<section class="kingdoms-list">' + rows + "</section>") +
     "</main>"
+  );
+}
+export function kingdomDossierDialog(g, kingdomId) {
+  const k = W.kingdomById(g, kingdomId);
+  if (!k) return "";
+  const towns = W.factionCities(g, k.id).sort((a, b) => b.humans - a.humans);
+  const pop = W.factionPop(g, k.id);
+  const totalLv = towns.reduce((a, c) => a + W.townLevel(c), 0);
+  const smiths = W.factionSmiths(g, k.id);
+  const armies = W.factionArmies(g, k.id).sort((a, b) => b.level - a.level);
+  const armyPow = W.factionArmyPower(g, k.id);
+  const age = Math.max(1, g.day - (k.bornDay || 0));
+  const warPlayer = W.isAtWar(g, k.id, 0);
+  const otherWars = (k.wars || [])
+    .filter((id) => id > 0)
+    .map((id) => W.kingdomById(g, id)?.name?.[lang])
+    .filter(Boolean);
+
+  const cityRows = towns
+    .map((c) => {
+      const tr = W.tile(g, c);
+      const seen = !!g.seen[W.idx(c.x, c.y, g)];
+      const lv = W.townLevel(c);
+      const r = c.resourseLevel || {};
+      return (
+        '<div class="kd-city-row">' +
+        '<div class="kd-city-name"><b>' +
+        esc(W.siteName(c, lang)) +
+        "</b><small>" +
+        terrainName(tr) +
+        " (" +
+        resName(W.RES[tr]) +
+        " ×" +
+        (g.rich[W.idx(c.x, c.y, g)] / 5).toLocaleString(lang) +
+        ") · " +
+        (seen ? c.x + ", " + c.y : t("в тумане", "in fog")) +
+        "</small></div>" +
+        '<div class="kd-city-metrics">' +
+        "<span>◆" + lv + "</span>" +
+        "<span>♟" + c.humans + "</span>" +
+        "<span>" + t("Дор. ", "Rd ") + (r.stones || 0) + "</span>" +
+        "<span>" + t("Об. ", "Def ") + (r.gems || 0) + "</span>" +
+        "<span>" + t("Куз. ", "Sm ") + (r.ore || 0) + "</span>" +
+        ((r.herbs || 0) > 0 ? "<span>" + t("Леч. ×", "Heal ×") + (1 + r.herbs) + "</span>" : "") +
+        "</div>" +
+        (seen
+          ? btn("gotoCity:" + c.id, t("На карте", "Map"), "pin", "soft")
+          : '<span class="k-fog">' + t("Туман", "Fog") + "</span>") +
+        "</div>"
+      );
+    })
+    .join("");
+
+  const armyRows = armies.length
+    ? armies
+        .map((a, i) => {
+          const vis = W.isVisible(g, a, 0);
+          return (
+            '<div class="kd-army-pill">' +
+            "⚔ " +
+            t("Армия #", "Army #") +
+            (i + 1) +
+            " · <b>" +
+            a.level +
+            "</b>" +
+            " <small>(" +
+            (vis ? a.x + ", " + a.y : t("вне обзора", "out of sight")) +
+            ")</small></div>"
+          );
+        })
+        .join("")
+    : '<small class="kd-muted">' + t("Активных армий в поле нет.", "No active armies in the field.") + "</small>";
+
+  return (
+    '<div class="kd-head">' +
+    '<div class="kd-title">' +
+    W.flagSvg(k, 44) +
+    "<div><h3>" +
+    esc(W.kingdomTitle(g, k, lang)) +
+    "</h3><small>" +
+    t("Дней от основания: ", "Days since founding: ") +
+    age +
+    " · " +
+    (warPlayer
+      ? '<b class="kd-war-txt">' + t("Война с нами", "At war with us") + "</b>"
+      : t("Мир с нами", "At peace with us")) +
+    (otherWars.length
+      ? " · " + t("Воюет с: ", "Fighting: ") + esc(otherWars.join(", "))
+      : "") +
+    "</small></div></div>" +
+    '<div class="kd-head-actions">' +
+    (warPlayer
+      ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary")
+      : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger")) +
+    btn("openKingdoms", t("Все королевства", "All kingdoms"), "flagpost", "soft") +
+    "</div></div>" +
+    '<div class="kd-summary">' +
+    "<div><small>" + t("Городов", "Towns") + "</small><b>" + towns.length + "</b></div>" +
+    "<div><small>" + t("Население", "Population") + "</small><b>" + pop + "</b></div>" +
+    "<div><small>" + t("Сумма уровней", "Total town Lv.") + "</small><b>◆" + totalLv + "</b></div>" +
+    "<div><small>" + t("Армии", "Armies") + "</small><b>" + armyPow + (armies.length ? " (" + armies.length + ")" : "") + "</b></div>" +
+    "<div><small>" + t("Кузницы", "Smithies") + "</small><b>" + smiths + "</b></div>" +
+    "</div>" +
+    '<h4 class="kd-sub">' + t("Поселения королевства", "Kingdom settlements") + " (" + towns.length + ")</h4>" +
+    '<div class="kd-cities">' + cityRows + "</div>" +
+    '<h4 class="kd-sub">' + t("Армии в поле", "Armies in the field") + " (" + armies.length + ")</h4>" +
+    '<div class="kd-armies">' + armyRows + "</div>"
   );
 }
 export function guide(page = "basics") {

@@ -2842,18 +2842,32 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 24px;
   padding: 14px 18px;
   border-radius: 14px;
   background: linear-gradient(135deg, #13263fe6, #0d1a2ee6);
   border: 1px solid #2b4565;
 }
 .kingdoms-head h2 {
-  margin: 0 0 4px;
+  margin: 0;
   color: #f5e6c4;
 }
-.kingdoms-head small {
-  color: #9cb4cf;
+.kingdoms-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-size: calc(1.06rem * var(--type, 1));
+  color: #b9d2eb;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.kingdoms-summary b {
+  color: #ffe39b;
+  font-size: 1.08em;
+}
+.kingdoms-summary .war-count b {
+  color: #ff7a92;
 }
 .kingdoms-tabs {
   display: flex;
@@ -2866,15 +2880,19 @@
   gap: 8px;
 }
 .kingdom-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(250px, 1.3fr) minmax(360px, 2fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 12px 14px;
+  gap: 12px 18px;
+  padding: 12px 16px;
   border-radius: 12px;
   background: #102137d9;
   border: 1px solid #284260;
+}
+@media (max-width: 1120px) {
+  .kingdom-row {
+    grid-template-columns: 1fr;
+  }
 }
 .kingdom-row.at-war {
   border-color: #c7415b;
@@ -2884,29 +2902,46 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 240px;
+  min-width: 0;
 }
 .kingdom-id b {
   display: block;
   color: #f5e8ca;
-  font-size: 1.02em;
+  font-size: calc(1.08rem * var(--type, 1));
 }
-.kingdom-id small {
+.k-other-wars {
   display: block;
-  color: #9cb4cf;
+  color: #f5a6b8;
   font-size: 0.85em;
   margin-top: 2px;
+}
+.kingdom-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: calc(1.02rem * var(--type, 1));
+  color: #b7cde4;
+}
+.kingdom-stats b {
+  color: #eef6ff;
+  font-weight: 700;
 }
 .kingdom-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.k-info-btn {
+  width: 34px;
+  height: 34px;
 }
 .k-status {
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.8em;
+  font-size: 0.84em;
   font-weight: 700;
 }
 .k-status.peace {
@@ -2922,32 +2957,51 @@
   color: #ffd3dc;
 }
 .k-fog {
-  font-size: 0.82em;
+  font-size: 0.84em;
   color: #7d96b3;
   padding: 4px 8px;
 }
 .polmap-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #0a1524;
+  background: #08111f;
   border: 1px solid #2a4362;
   border-radius: 14px;
-  padding: 10px;
+  padding: 8px;
+  flex: 1;
+}
+.polmap-tools {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  background: #0b182ad9;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid #2e4869;
 }
 #political-map {
   width: 100%;
-  height: min(76vh, 780px);
+  height: calc(100vh - 215px);
+  min-height: 540px;
   display: block;
   border-radius: 10px;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+}
+#political-map:active {
+  cursor: grabbing;
 }
 .polmap-legend {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px 18px;
-  font-size: 0.85em;
+  font-size: 0.88em;
   color: #b4c8df;
   padding: 2px 6px;
 }
@@ -2965,4 +3019,109 @@
 .polmap-legend small {
   color: #88a3c2;
   margin-left: auto;
+}
+/* Kingdom Dossier Modal */
+.kd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #27405e;
+}
+.kd-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kd-title h3 {
+  margin: 0 0 3px;
+  color: #f6e7c3;
+}
+.kd-title small {
+  color: #9cb5cf;
+}
+.kd-war-txt {
+  color: #ff7a92;
+}
+.kd-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kd-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.kd-summary > div {
+  background: #102238;
+  border: 1px solid #27405e;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.kd-summary small {
+  display: block;
+  color: #8ea9c7;
+  font-size: 0.8em;
+}
+.kd-summary b {
+  font-size: 1.15em;
+  color: #f4e5c0;
+}
+.kd-sub {
+  margin: 14px 0 8px;
+  color: #d8c79d;
+  font-size: 0.96em;
+  letter-spacing: 0.03em;
+}
+.kd-cities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.kd-city-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.3fr) minmax(240px, 1.8fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #102137c4;
+  border: 1px solid #233b57;
+}
+.kd-city-name b {
+  display: block;
+  color: #f4e6c5;
+}
+.kd-city-name small {
+  color: #98b1cc;
+  font-size: 0.84em;
+}
+.kd-city-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: #cde0f2;
+  font-size: 0.92em;
+}
+.kd-armies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kd-army-pill {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #162942;
+  border: 1px solid #304d70;
+  color: #f0e4c8;
+  font-size: 0.9em;
+}
+.kd-muted {
+  color: #88a2bf;
 }

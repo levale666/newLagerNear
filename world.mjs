@@ -32,6 +32,7 @@ import {
   potentialDraft,
   drawFlag,
   flagSvg,
+  defaultPoliticalCam,
   drawPoliticalMap,
   kingdomsTurn,
 } from "./kingdoms.mjs";
@@ -53,9 +54,10 @@ export {
   potentialDraft,
   drawFlag,
   flagSvg,
+  defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12a";
+export const VERSION = "0.12b";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2174,6 +2176,46 @@ export function declareWarOn(g, kingdomId) {
     "Вы объявили войну державе «" + kingdomTitle(g, k, "ru") + "»!",
     'You declared war on "' + kingdomTitle(g, k, "en") + '"!',
     { kind: "siege" },
+  );
+}
+export function proposePeace(g, kingdomId) {
+  const k = kingdomById(g, Number(kingdomId));
+  if (!k || !isAtWar(g, k.id, 0)) return refusal("stage");
+  const myTowns = cities(g);
+  const foeTowns = factionCities(g, k.id);
+  let minDist = Infinity;
+  for (const a of myTowns) {
+    for (const b of foeTowns) {
+      const d = distance(a, b);
+      if (d < minDist) minDist = d;
+    }
+  }
+  if (minDist <= 5) {
+    return {
+      ok: false,
+      rejected: true,
+      minDist,
+      ru:
+        "Мир отвергнут! Держава «" +
+        kingdomTitle(g, k, "ru") +
+        "» не пойдёт на мир, пока нарушено правило 5 пограничных клеток (мин. дистанция: " +
+        minDist +
+        " кл.).",
+      en:
+        'Peace rejected! "' +
+        kingdomTitle(g, k, "en") +
+        '" refuses peace while the 5-tile border rule is violated (closest cities: ' +
+        minDist +
+        " tiles).",
+    };
+  }
+  k.manualWar = false;
+  setWar(g, 0, k.id, false);
+  return done(
+    g,
+    "Мир заключён! «" + kingdomTitle(g, k, "ru") + "» приняло ваше предложение мира.",
+    'Peace accepted! "' + kingdomTitle(g, k, "en") + '" agreed to peace.',
+    { kind: "build", accepted: true },
   );
 }
 export function tradeValue(g, p = party(g), s = siteAt(g, p)) {

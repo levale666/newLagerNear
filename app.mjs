@@ -25,6 +25,7 @@ import {
   townView,
   magicView,
   kingdomsView,
+  kingdomDossierDialog,
   guide,
   cityAt,
   cityDetail,
@@ -466,12 +467,51 @@ function render() {
     } else if (ui.view === "kingdoms" && (ui.kingdomTab || "list") === "map") {
       const polCanvas = document.querySelector("#political-map");
       if (polCanvas) {
-        const info = W.drawPoliticalMap(polCanvas, g, lang);
-        polCanvas.onclick = (ev) => {
+        let state = W.drawPoliticalMap(polCanvas, g, lang, ui.polCam || null);
+        ui.polCam = state.cam;
+        const redrawPol = () => {
+          state = W.drawPoliticalMap(polCanvas, g, lang, ui.polCam);
+          ui.polCam = state.cam;
+        };
+        let dragging = false, moved = false, sx0 = 0, sy0 = 0, cx0 = 0, cy0 = 0;
+        polCanvas.onwheel = (ev) => {
+          ev.preventDefault();
+          if (!ui.polCam) return;
           const r = polCanvas.getBoundingClientRect();
-          const mx = ev.clientX - r.left,
-            my = ev.clientY - r.top;
-          const hit = info.hotspots?.find(
+          const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+          const factor = Math.exp(-Math.max(-180, Math.min(180, ev.deltaY)) * 0.0024);
+          const nextScale = Math.max(2, Math.min(48, ui.polCam.scale * factor));
+          const wx = ui.polCam.cx + (mx - state.cssW / 2) / ui.polCam.scale;
+          const wy = ui.polCam.cy + (my - state.cssH / 2) / ui.polCam.scale;
+          ui.polCam.scale = nextScale;
+          ui.polCam.cx = wx - (mx - state.cssW / 2) / nextScale;
+          ui.polCam.cy = wy - (my - state.cssH / 2) / nextScale;
+          redrawPol();
+        };
+        polCanvas.onpointerdown = (ev) => {
+          if (ev.button !== 0 || !ui.polCam) return;
+          dragging = true; moved = false;
+          sx0 = ev.clientX; sy0 = ev.clientY;
+          cx0 = ui.polCam.cx; cy0 = ui.polCam.cy;
+          polCanvas.setPointerCapture(ev.pointerId);
+        };
+        polCanvas.onpointermove = (ev) => {
+          if (!dragging || !ui.polCam) return;
+          const dx = ev.clientX - sx0, dy = ev.clientY - sy0;
+          if (Math.hypot(dx, dy) > 4) moved = true;
+          if (moved) {
+            ui.polCam.cx = cx0 - dx / ui.polCam.scale;
+            ui.polCam.cy = cy0 - dy / ui.polCam.scale;
+            redrawPol();
+          }
+        };
+        polCanvas.onpointerup = (ev) => {
+          if (!dragging) return;
+          dragging = false;
+          if (moved) return;
+          const r = polCanvas.getBoundingClientRect();
+          const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+          const hit = state.hotspots?.find(
             (h) =>
               Math.abs(mx - h.x) <= h.w / 2 + 6 &&
               Math.abs(my - h.y) <= h.h / 2 + 6,
@@ -481,9 +521,9 @@ function render() {
             navigation("map");
             return;
           }
-          if (info.mapPx > 0) {
-            const gx = Math.floor(((mx - info.ox) / info.mapPx) * info.N) + 1;
-            const gy = Math.floor(((my - info.oy) / info.mapPx) * info.N) + 1;
+          if (state.mapPx > 0) {
+            const gx = Math.floor(((mx - state.ox) / state.mapPx) * state.N) + 1;
+            const gy = Math.floor(((my - state.oy) / state.mapPx) * state.N) + 1;
             if (W.valid(gx, gy, g) && g.seen[W.idx(gx, gy, g)]) {
               setCell({ x: gx, y: gy }, true);
               navigation("map");
@@ -1381,6 +1421,66 @@ function drawDialog() {
         "</div>";
       break;
     }
+    case "proposePeace": {
+      const k = W.kingdomById(g, ui.warTarget);
+      if (!k) {
+        close();
+        return;
+      }
+      title = t("Предложить мир?", "Offer peace?");
+      body =
+        '<div class="foreign-banner">' +
+        W.flagSvg(k, 34) +
+        "<div><b>" +
+        esc(W.kingdomTitle(g, k, lang)) +
+        "</b><small>" +
+        t("Городов: ", "Towns: ") +
+        W.factionCities(g, k.id).length +
+        " · " +
+        t("Население: ", "Pop: ") +
+        W.factionPop(g, k.id) +
+        " · " +
+        t("Армия: ", "Army: ") +
+        W.factionArmyPower(g, k.id) +
+        "</small></div></div><p>" +
+        t(
+          "Вы уверены, что хотите предложить мир этому королевству? Мир будет отвергнут, если ваши города всё ещё нарушают пограничную зону в 5 клеток.",
+          "Are you sure you want to offer peace to this kingdom? Peace will be rejected if your settlements still violate the 5-tile border rule.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn("confirmPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
+    case "peaceResult": {
+      const pr = ui.peaceResult;
+      if (!pr) {
+        close();
+        return;
+      }
+      title = pr.accepted
+        ? t("Мир заключён", "Peace accepted")
+        : t("Мир отвергнут", "Peace rejected");
+      body =
+        "<p>" +
+        esc(pr[lang]) +
+        '</p><div class="dialog-actions">' +
+        btn("close", t("Понятно", "OK"), "check", "primary") +
+        "</div>";
+      break;
+    }
+    case "kingdomDossier": {
+      const k = W.kingdomById(g, ui.dossierId);
+      if (!k) {
+        close();
+        return;
+      }
+      wide = true;
+      title = t("Досье королевства", "Kingdom dossier");
+      body = kingdomDossierDialog(g, k.id);
+      break;
+    }
     case "result": {
       const r = ui.result;
       title =
@@ -1888,8 +1988,41 @@ function action(value) {
     }
     case "kingdomTab":
       ui.kingdomTab = arg === "map" ? "map" : "list";
+      if (ui.kingdomTab === "map") ui.polCam = null;
       render();
       return;
+    case "polZoom": {
+      const polCanvas = document.querySelector("#political-map");
+      if (!polCanvas) return;
+      const r = polCanvas.getBoundingClientRect();
+      if (arg === "seen" || arg === "all") {
+        ui.polCam = W.defaultPoliticalCam(g, r.width, r.height, arg);
+      } else if (ui.polCam) {
+        ui.polCam.scale = Math.max(
+          2,
+          Math.min(48, ui.polCam.scale * (arg === "in" ? 1.35 : 0.74)),
+        );
+      }
+      W.drawPoliticalMap(polCanvas, g, lang, ui.polCam);
+      return;
+    }
+    case "inspectKingdom":
+      ui.dossierId = Number(arg);
+      modal("kingdomDossier");
+      return;
+    case "openKingdoms":
+      close();
+      ui.kingdomTab = "list";
+      navigation("kingdoms");
+      return;
+    case "gotoCity": {
+      const c = (g.sites || []).find((s) => s.type === "city" && s.id === Number(arg));
+      if (!c) return;
+      close();
+      setCell(c, true);
+      navigation("map");
+      return;
+    }
     case "focusKingdom": {
       const k = W.kingdomById(g, Number(arg));
       if (!k) return;
@@ -1920,6 +2053,18 @@ function action(value) {
         persist();
         render();
       }
+      return;
+    }
+    case "askPeace":
+      ui.warTarget = Number(arg);
+      modal("proposePeace");
+      return;
+    case "confirmPeace": {
+      const r = W.proposePeace(g, Number(arg));
+      ui.peaceResult = r;
+      if (r.ok) persist();
+      render();
+      modal("peaceResult");
       return;
     }
     case "split":

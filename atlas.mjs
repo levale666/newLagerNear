@@ -98,8 +98,8 @@ function drawTown(ctx, g, c, x, y, z, glint) {
       size,
       size,
     );
-    if (k && z >= 28) {
-      drawFlag(ctx, k, x + size * 0.24, y + z * 0.36 - size * 0.88, clamp(z * 0.27, 10, 20));
+    if (k && z >= 28 && z < 52) {
+      drawFlag(ctx, k, x, y + z * 0.36 - size * 0.94, clamp(z * 0.27, 10, 17));
     }
     return true;
   }
@@ -1538,13 +1538,19 @@ export function mountMap(canvas, g, events) {
         if (c.factionId > 0) {
           const fk = kingdomById(g, c.factionId);
           const war = isAtWar(g, c.factionId, 0);
+          const lvText = "◆" + townLevel(c);
+          const popText = (war ? "⚔" : "♟") + c.humans;
+          const sz = clamp(size * 0.92, 10, 14);
+          // Level on left, heraldic flag dead center, population on right (matching player towns!)
+          badge(x - z * 0.32, y, lvText, "#ffde90", "#322213ed", sz);
+          if (fk) drawFlag(ctx, fk, x, y - 1, clamp(z * 0.24, 12, 18));
           badge(
-            x,
+            x + z * 0.32,
             y,
-            (war ? "⚔ " : "") + "♟" + c.humans,
-            war ? "#ffd8df" : "#f4ead2",
-            war ? "#6d1428ed" : (fk?.colorDark || "#1c2d42") + "e8",
-            clamp(size * 0.9, 10, 13),
+            popText,
+            war ? "#ffd8df" : "#c7f5f1",
+            war ? "#6d1428ed" : "#0d3641ed",
+            sz,
           );
           continue;
         }
