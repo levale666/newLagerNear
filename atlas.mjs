@@ -20,6 +20,7 @@ import {
   refusal,
   moveCost,
   siteName,
+  activeBoss,
   NAMES,
 } from "./world.mjs";
 import { renderLand, miniature, loadArt, groundReady, scenery } from "./landscape.mjs";
@@ -65,7 +66,7 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets, towerSheets;
+let sheets, towerSheets, riftBossImg, riftSpawnerImg;
 function drawTown(ctx, g, c, x, y, z, glint) {
   const type = tile(g, c),
     stage = townStage(c);
@@ -146,6 +147,39 @@ function drawTower(ctx, g, s, x, y, z, blinded) {
     size,
   );
   ctx.restore();
+  return true;
+}
+function drawRiftBoss(ctx, x, y, z, bob = 0) {
+  if (!riftBossImg?.naturalWidth) return false;
+  const size = z * 1.16;
+  ctx.drawImage(
+    riftBossImg,
+    0,
+    0,
+    512,
+    512,
+    x - size / 2,
+    y + z * (0.42 - bob) - size,
+    size,
+    size,
+  );
+  return true;
+}
+function drawRiftSpawner(ctx, g, x, y, z) {
+  if (!riftSpawnerImg?.naturalWidth) return false;
+  const vulnerable = !activeBoss(g);
+  const size = z * 1.12;
+  ctx.drawImage(
+    riftSpawnerImg,
+    vulnerable ? 512 : 0,
+    0,
+    512,
+    512,
+    x - size / 2,
+    y + z * 0.42 - size,
+    size,
+    size,
+  );
   return true;
 }
 function drawPatrol(ctx, x, y, scale, direction) {
@@ -367,6 +401,16 @@ export function mountMap(canvas, g, events) {
     im.src = "assets/towers-" + n + ".webp";
     return im;
   });
+  if (!riftBossImg) {
+    riftBossImg = new Image();
+    riftBossImg.onload = repaint;
+    riftBossImg.src = "assets/rift-boss.webp";
+  }
+  if (!riftSpawnerImg) {
+    riftSpawnerImg = new Image();
+    riftSpawnerImg.onload = repaint;
+    riftSpawnerImg.src = "assets/rift-spawner.webp";
+  }
   readyRider(repaint);
   function describe(point) {
     const cell = cellAt(point.x, point.y),
@@ -875,7 +919,9 @@ export function mountMap(canvas, g, events) {
                       ? "#a6e3fe"
                       : v.type === "tower"
                         ? "#8df2b8"
-                        : "#eeb2ff";
+                        : v.type === "rift" && !activeBoss(g)
+                          ? "#ff7b47"
+                          : "#eeb2ff";
       const groups = ["enemy", "ally", "militia"].filter((k) => cell[k]);
       const shared = groups.length > 1 && kind !== "site";
       const conflict = pos.offset ?? 0,
@@ -940,6 +986,8 @@ export function mountMap(canvas, g, events) {
       if (
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
         !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
+        !(v.type === "rift" && drawRiftSpawner(ctx, g, x, y, scale)) &&
+        !(boss && drawRiftBoss(ctx, x, y, scale, bob)) &&
         !(
           patrol &&
           drawPatrol(ctx, x, y, scale, home ? Math.sign(v.x - home.x) : 0)
