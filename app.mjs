@@ -1991,6 +1991,15 @@ function action(value) {
       if (ui.kingdomTab === "map") ui.polCam = null;
       render();
       return;
+    case "kingdomSort":
+      if (ui.kingdomSort === arg) {
+        ui.kingdomDir = ui.kingdomDir === "asc" ? "desc" : "asc";
+      } else {
+        ui.kingdomSort = arg;
+        ui.kingdomDir = arg === "name" ? "asc" : "desc";
+      }
+      render();
+      return;
     case "polZoom": {
       const polCanvas = document.querySelector("#political-map");
       if (!polCanvas) return;

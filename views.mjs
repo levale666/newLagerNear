@@ -1856,15 +1856,57 @@ export function kingdomsView(g, ui) {
     );
   }
 
+  const sortKey = ui.kingdomSort || "pop";
+  const sortDir = ui.kingdomDir === "asc" ? 1 : -1;
+  const metric = (k, key) => {
+    if (key === "towns") return W.factionCities(g, k.id).length;
+    if (key === "army") return W.factionArmyPower(g, k.id);
+    if (key === "age") return Math.max(1, g.day - (k.bornDay || 0));
+    if (key === "name") return W.kingdomTitle(g, k, lang);
+    return W.factionPop(g, k.id);
+  };
   list.sort((a, b) => {
-    const wa = W.isAtWar(g, a.id, 0) ? 1 : 0;
-    const wb = W.isAtWar(g, b.id, 0) ? 1 : 0;
-    if (wb !== wa) return wb - wa;
-    return W.factionPop(g, b.id) - W.factionPop(g, a.id) || a.id - b.id;
+    if (sortKey === "pop" && sortDir === -1) {
+      const wa = W.isAtWar(g, a.id, 0) ? 1 : 0;
+      const wb = W.isAtWar(g, b.id, 0) ? 1 : 0;
+      if (wb !== wa) return wb - wa;
+    }
+    const va = metric(a, sortKey),
+      vb = metric(b, sortKey);
+    if (typeof va === "string") return va.localeCompare(vb, lang) * sortDir;
+    return (va - vb) * sortDir || a.id - b.id;
   });
 
+  const thSort = (key, label, cls = "num") => {
+    const active = sortKey === key;
+    const arrow = active ? (sortDir === -1 ? " ▼" : " ▲") : "";
+    return (
+      '<th class="' +
+      cls +
+      '"><button type="button" class="k-sort' +
+      (active ? " on" : "") +
+      '" data-act="kingdomSort:' +
+      key +
+      '">' +
+      label +
+      arrow +
+      "</button></th>"
+    );
+  };
+
   const rows = list.length
-    ? list
+    ? '<div class="k-table-wrap"><table class="k-table"><thead><tr>' +
+      thSort("name", t("Королевство", "Kingdom"), "col-name") +
+      thSort("towns", t("Города", "Towns")) +
+      thSort("pop", t("Население", "Pop")) +
+      thSort("army", t("Армия", "Army")) +
+      thSort("age", t("Дней", "Days")) +
+      '<th class="col-status">' + t("Статус", "Status") + "</th>" +
+      '<th class="col-info">' + t("Досье", "Info") + "</th>" +
+      '<th class="col-map">' + t("Карта", "Map") + "</th>" +
+      '<th class="col-dip">' + t("Дипломатия", "Diplomacy") + "</th>" +
+      "</tr></thead><tbody>" +
+      list
         .map((k) => {
           const towns = W.factionCities(g, k.id);
           const pop = W.factionPop(g, k.id);
@@ -1881,11 +1923,11 @@ export function kingdomsView(g, ui) {
             .sort((a, b) => b.humans - a.humans);
           const seenCapital = seenTowns[0] || null;
           return (
-            '<div class="kingdom-row' +
-            (warPlayer ? " at-war" : "") +
+            '<tr class="' +
+            (warPlayer ? "at-war" : "") +
             '">' +
-            '<div class="kingdom-id">' +
-            W.flagSvg(k, 36) +
+            '<td class="col-name"><div class="kingdom-id">' +
+            W.flagSvg(k, 32) +
             "<div><b>" +
             esc(W.kingdomTitle(g, k, lang)) +
             "</b>" +
@@ -1895,36 +1937,31 @@ export function kingdomsView(g, ui) {
                 esc(otherWars.join(", ")) +
                 "</small>"
               : "") +
-            "</div></div>" +
-            '<div class="kingdom-stats">' +
-            "<span>" + t("Городов: ", "Towns: ") + "<b>" + towns.length + "</b></span>" +
-            "<span>" + t("Население: ", "Pop: ") + "<b>" + pop + "</b></span>" +
-            "<span>" + t("Армия: ", "Army: ") + "<b>" + armyPow + (armyCnt ? " (" + armyCnt + ")" : "") + "</b></span>" +
-            "<span>" + t("Дней от основания: ", "Days old: ") + "<b>" + age + "</b></span>" +
-            "</div>" +
-            '<div class="kingdom-actions">' +
-            '<span class="k-status ' +
+            "</div></div></td>" +
+            '<td class="num">' + towns.length + "</td>" +
+            '<td class="num">' + pop.toLocaleString(lang) + "</td>" +
+            '<td class="num">' + armyPow.toLocaleString(lang) + (armyCnt ? '<small class="k-sub-cnt"> (' + armyCnt + ")</small>" : "") + "</td>" +
+            '<td class="num">' + age + "</td>" +
+            '<td class="col-status"><span class="k-status ' +
             (warPlayer ? "war" : otherWars.length ? "busy" : "peace") +
             '">' +
             (warPlayer
-              ? t("⚔ Война", "⚔ At war")
+              ? t("⚔ Война", "⚔ War")
               : otherWars.length
-                ? t("Воюет", "Fighting")
+                ? t("Воюет", "Busy")
                 : t("Мир", "Peace")) +
-            "</span>" +
+            "</span></td>" +
+            '<td class="col-info">' +
             ib(
               "inspectKingdom:" + k.id,
               t("Подробное досье королевства", "Detailed kingdom dossier"),
               "info",
               "icon-btn k-info-btn",
             ) +
+            "</td>" +
+            '<td class="col-map">' +
             (seenCapital
-              ? btn(
-                  "focusKingdom:" + k.id,
-                  t("К столице", "Capital"),
-                  "pin",
-                  "soft",
-                )
+              ? btn("focusKingdom:" + k.id, t("К столице", "Capital"), "pin", "soft k-btn-fixed")
               : '<span class="k-fog" title="' +
                 esc(
                   t(
@@ -1935,23 +1972,16 @@ export function kingdomsView(g, ui) {
                 '">' +
                 t("Вне разведки", "Unexplored") +
                 "</span>") +
+            "</td>" +
+            '<td class="col-dip">' +
             (warPlayer
-              ? btn(
-                  "askPeace:" + k.id,
-                  t("Предложить мир", "Offer peace"),
-                  "heart",
-                  "soft",
-                )
-              : btn(
-                  "askWar:" + k.id,
-                  t("Объявить войну", "Declare war"),
-                  "swords",
-                  "danger",
-                )) +
-            "</div></div>"
+              ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "soft k-dip-btn")
+              : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger k-dip-btn")) +
+            "</td></tr>"
           );
         })
-        .join("")
+        .join("") +
+      "</tbody></table></div>"
     : '<p class="counsel">' +
       t(
         "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
@@ -2020,40 +2050,51 @@ export function kingdomDossierDialog(g, kingdomId) {
     .map((id) => W.kingdomById(g, id)?.name?.[lang])
     .filter(Boolean);
 
-  const cityRows = towns
-    .map((c) => {
-      const tr = W.tile(g, c);
-      const seen = !!g.seen[W.idx(c.x, c.y, g)];
-      const lv = W.townLevel(c);
-      const r = c.resourseLevel || {};
-      return (
-        '<div class="kd-city-row">' +
-        '<div class="kd-city-name"><b>' +
-        esc(W.siteName(c, lang)) +
-        "</b><small>" +
-        terrainName(tr) +
-        " (" +
-        resName(W.RES[tr]) +
-        " ×" +
-        (g.rich[W.idx(c.x, c.y, g)] / 5).toLocaleString(lang) +
-        ") · " +
-        (seen ? c.x + ", " + c.y : t("в тумане", "in fog")) +
-        "</small></div>" +
-        '<div class="kd-city-metrics">' +
-        "<span>◆" + lv + "</span>" +
-        "<span>♟" + c.humans + "</span>" +
-        "<span>" + t("Дор. ", "Rd ") + (r.stones || 0) + "</span>" +
-        "<span>" + t("Об. ", "Def ") + (r.gems || 0) + "</span>" +
-        "<span>" + t("Куз. ", "Sm ") + (r.ore || 0) + "</span>" +
-        ((r.herbs || 0) > 0 ? "<span>" + t("Леч. ×", "Heal ×") + (1 + r.herbs) + "</span>" : "") +
-        "</div>" +
-        (seen
-          ? btn("gotoCity:" + c.id, t("На карте", "Map"), "pin", "soft")
-          : '<span class="k-fog">' + t("Туман", "Fog") + "</span>") +
-        "</div>"
-      );
-    })
-    .join("");
+  const cityRows =
+    '<div class="k-table-wrap kd-table-wrap"><table class="k-table kd-table"><thead><tr>' +
+    '<th class="col-name">' + t("Поселение", "Settlement") + "</th>" +
+    "<th>" + t("Биом", "Biome") + "</th>" +
+    '<th class="num">' + t("Ур.", "Lv.") + "</th>" +
+    '<th class="num">' + t("Жители", "Pop") + "</th>" +
+    '<th class="num">' + t("Дороги", "Roads") + "</th>" +
+    '<th class="num">' + t("Оборона", "Def") + "</th>" +
+    '<th class="num">' + t("Кузня", "Smithy") + "</th>" +
+    '<th class="num">' + t("Леч.", "Heal") + "</th>" +
+    '<th class="col-map">' + t("Карта", "Map") + "</th>" +
+    "</tr></thead><tbody>" +
+    towns
+      .map((c) => {
+        const tr = W.tile(g, c);
+        const seen = !!g.seen[W.idx(c.x, c.y, g)];
+        const lv = W.townLevel(c);
+        const r = c.resourseLevel || {};
+        return (
+          "<tr>" +
+          '<td class="col-name"><b>' +
+          esc(W.siteName(c, lang)) +
+          "</b>" +
+          (seen ? '<small class="kd-coord"> ' + c.x + ", " + c.y + "</small>" : "") +
+          "</td>" +
+          "<td>" +
+          terrainName(tr) +
+          ' <small class="kd-coord">×' +
+          (g.rich[W.idx(c.x, c.y, g)] / 5).toLocaleString(lang) +
+          "</small></td>" +
+          '<td class="num">◆' + lv + "</td>" +
+          '<td class="num">' + c.humans.toLocaleString(lang) + "</td>" +
+          '<td class="num">' + (r.stones || 0) + "</td>" +
+          '<td class="num">' + (r.gems || 0) + "</td>" +
+          '<td class="num">' + (r.ore || 0) + "</td>" +
+          '<td class="num">' + ((r.herbs || 0) > 0 ? "×" + (1 + r.herbs) : "—") + "</td>" +
+          '<td class="col-map">' +
+          (seen
+            ? btn("gotoCity:" + c.id, t("На карте", "Map"), "pin", "soft")
+            : '<span class="k-fog">' + t("Туман", "Fog") + "</span>") +
+          "</td></tr>"
+        );
+      })
+      .join("") +
+    "</tbody></table></div>";
 
   const armyRows = armies.length
     ? armies
