@@ -70,7 +70,7 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets, towerSheets, riftBossImg, riftSpawnerImg;
+let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern;
 function drawTown(ctx, g, c, x, y, z, glint) {
   const type = tile(g, c),
     stage = townStage(c);
@@ -188,47 +188,64 @@ function drawRiftSpawner(ctx, g, x, y, z) {
 }
 function drawTear(ctx, s, x, y, z, inShadow) {
   const unstable = tearUnstable(s);
-  const now = performance.now();
-  const pulse = unstable
-    ? 0.42 + 0.58 * Math.abs(Math.sin(now * 0.012))
-    : 0.84 + 0.16 * Math.sin(now * 0.004);
+  if (veilTearImg?.naturalWidth) {
+    const size = z * 1.24;
+    ctx.drawImage(
+      veilTearImg,
+      unstable ? 512 : 0,
+      0,
+      512,
+      512,
+      x - size / 2,
+      y + z * 0.42 - size,
+      size,
+      size,
+    );
+    return true;
+  }
   const cy = y - z * 0.04;
-  const rx = z * (unstable ? 0.36 + 0.08 * pulse : 0.34);
-  const ry = z * (unstable ? 0.48 + 0.08 * pulse : 0.46);
+  const rx = z * 0.34,
+    ry = z * 0.46;
   ctx.save();
-  ctx.globalAlpha = unstable ? 0.55 + 0.45 * pulse : 0.96;
-  const glow = ctx.createRadialGradient(x, cy, rx * 0.12, x, cy, ry * 1.45);
+  const glow = ctx.createRadialGradient(x, cy, rx * 0.12, x, cy, ry * 1.4);
   glow.addColorStop(0, unstable ? "#fff6d6" : "#e7faff");
-  glow.addColorStop(0.32, unstable ? "#ff5ea8ee" : inShadow ? "#52f0ffdd" : "#c85cffdd");
-  glow.addColorStop(0.68, unstable ? "#ff7b2a66" : "#6b1fa888");
+  glow.addColorStop(0.35, unstable ? "#ff5533dd" : inShadow ? "#52f0ffdd" : "#c85cffdd");
   glow.addColorStop(1, "rgba(32, 8, 56, 0)");
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(x, cy, ry * 1.45, 0, Math.PI * 2);
+  ctx.arc(x, cy, ry * 1.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
   ctx.ellipse(x, cy, rx * 0.72, ry * 0.92, 0, 0, Math.PI * 2);
   ctx.fillStyle = "#160726";
   ctx.fill();
   ctx.lineWidth = Math.max(1.8, z * 0.055);
-  ctx.strokeStyle = unstable ? "#ff98d2" : inShadow ? "#6bf5ff" : "#e38cff";
+  ctx.strokeStyle = unstable ? "#ff7744" : inShadow ? "#6bf5ff" : "#e38cff";
   ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(x, cy, rx * 0.32, ry * 0.68, 0, 0, Math.PI * 2);
-  ctx.fillStyle = unstable ? "#ffdf99" : inShadow ? "#b8fdff" : "#f0baff";
-  ctx.fill();
-  if (unstable) {
-    ctx.strokeStyle = "#ffd977";
-    ctx.lineWidth = Math.max(1.2, z * 0.03);
-    for (let k = 0; k < 4; k++) {
-      const a = now * 0.006 + (k * Math.PI) / 2;
-      ctx.beginPath();
-      ctx.moveTo(x + Math.cos(a) * rx * 0.85, cy + Math.sin(a) * ry * 0.85);
-      ctx.lineTo(x + Math.cos(a + 0.25) * rx * 1.35, cy + Math.sin(a + 0.25) * ry * 1.25);
-      ctx.stroke();
-    }
-  }
   ctx.restore();
+  return true;
+}
+function drawShadowMob(ctx, v, x, y, z, bob = 0) {
+  if (!shadowMobsImg?.naturalWidth) return false;
+  const isSuper = !!v.shadowBoss;
+  const frames2x2 = [
+    [0, 0],
+    [512, 0],
+    [0, 512],
+  ];
+  const [fx, fy] = isSuper ? [512, 512] : frames2x2[v.id % 3];
+  const size = z * (isSuper ? 1.24 : 1.08);
+  ctx.drawImage(
+    shadowMobsImg,
+    fx,
+    fy,
+    512,
+    512,
+    x - size / 2,
+    y + z * (0.42 - bob) - size,
+    size,
+    size,
+  );
   return true;
 }
 function drawPatrol(ctx, x, y, scale, direction) {
@@ -498,6 +515,29 @@ export function mountMap(canvas, g, events) {
     riftSpawnerImg = new Image();
     riftSpawnerImg.onload = repaint;
     riftSpawnerImg.src = "assets/rift-spawner.webp";
+  }
+  if (!shadowGroundImg) {
+    shadowGroundImg = new Image();
+    shadowGroundImg.onload = () => {
+      shadowPattern = null;
+      repaint();
+    };
+    shadowGroundImg.src = "assets/shadow-ground.webp";
+  }
+  if (!shadowPropsImg) {
+    shadowPropsImg = new Image();
+    shadowPropsImg.onload = repaint;
+    shadowPropsImg.src = "assets/shadow-props.webp";
+  }
+  if (!veilTearImg) {
+    veilTearImg = new Image();
+    veilTearImg.onload = repaint;
+    veilTearImg.src = "assets/veil-tear.webp";
+  }
+  if (!shadowMobsImg) {
+    shadowMobsImg = new Image();
+    shadowMobsImg.onload = repaint;
+    shadowMobsImg.src = "assets/shadow-mobs.webp";
   }
   readyRider(repaint);
   function describe(point) {
@@ -832,16 +872,32 @@ export function mountMap(canvas, g, events) {
       step = travel.sample(p);
     const phase = step.phase ?? 1;
     if (inShadow) {
-      // Shadow World is a completely separate realm — no surface mountains, rivers or towns.
+      // Shadow World is a completely separate realm — seamless obsidian ground + Shadow props, no surface terrain.
       ctx.save();
       ctx.fillStyle = "#090412";
       ctx.fillRect(0, 0, w, h);
       const mapL = sx(0.5),
         mapT = sy(0.5),
         mapS = SIZE * z;
-      ctx.fillStyle = "#140924";
-      ctx.fillRect(mapL, mapT, mapS, mapS);
-      ctx.strokeStyle = "#6c36a855";
+      if (shadowGroundImg?.naturalWidth) {
+        if (!shadowPattern)
+          shadowPattern = ctx.createPattern(shadowGroundImg, "repeat");
+        const tileWorldSpan = 4; // 1 seamless 512px tile spans 4x4 world cells
+        const patScale = (z * tileWorldSpan) / 512;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(mapL, mapT, mapS, mapS);
+        ctx.clip();
+        ctx.translate(mapL, mapT);
+        ctx.scale(patScale, patScale);
+        ctx.fillStyle = shadowPattern;
+        ctx.fillRect(0, 0, mapS / patScale, mapS / patScale);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#140924";
+        ctx.fillRect(mapL, mapT, mapS, mapS);
+      }
+      ctx.strokeStyle = "#7c3ec266";
       ctx.lineWidth = 2;
       ctx.strokeRect(mapL, mapT, mapS, mapS);
       ctx.restore();
@@ -957,65 +1013,73 @@ export function mountMap(canvas, g, events) {
       ctx.restore();
     }
     if (inShadow) {
+      const hasProps = !!shadowPropsImg?.naturalWidth;
       for (let y = top; y <= bottom; y++)
         for (let x = left; x <= right; x++) {
           const i = idx(x, y, g);
           const v = g.veil[i];
           const inVis = !!shadowVis[i];
-          const h1 = dice(x, y, 17);
-          const h2 = dice(x, y, 53);
           const tx = sx(x - 0.5),
             ty = sy(y - 0.5);
-          // Distinct Shadow World ground tiles (no surface terrain bleed-through)
           if (v > 0) {
-            const lum = Math.round(18 + h1 * 12);
+            const alpha = Math.min(0.68, 0.16 + Math.log1p(v) * 0.085);
             ctx.fillStyle = inVis
-              ? "rgb(" + (lum + 14) + "," + Math.round(lum * 0.52) + "," + (lum + 34) + ")"
-              : "rgb(" + (lum + 4) + "," + Math.round(lum * 0.38) + "," + (lum + 18) + ")";
+              ? "rgba(142, 44, 218, " + alpha.toFixed(2) + ")"
+              : "rgba(54, 14, 96, " + Math.min(0.76, alpha + 0.24).toFixed(2) + ")";
             ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
-            const alpha = Math.min(0.82, 0.22 + Math.log1p(v) * 0.105);
-            ctx.fillStyle = inVis
-              ? "rgba(148, 46, 224, " + alpha.toFixed(2) + ")"
-              : "rgba(86, 26, 138, " + (alpha * 0.78).toFixed(2) + ")";
-            ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
-            if (z >= 26 && h2 > 0.58) {
-              ctx.fillStyle = inVis ? "rgba(218, 138, 255, 0.16)" : "rgba(162, 92, 220, 0.10)";
-              ctx.beginPath();
-              ctx.ellipse(
-                sx(x) + (h1 - 0.5) * z * 0.3,
-                sy(y) + (h2 - 0.75) * z * 0.3,
-                z * 0.22,
-                z * 0.13,
-                h1 * Math.PI,
-                0,
-                Math.PI * 2,
-              );
-              ctx.fill();
-            }
-            if (z > 23) {
-              ctx.save();
-              ctx.textAlign = "center";
-              ctx.shadowColor = "#090212";
-              ctx.shadowBlur = 4;
-              ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
-              ctx.font =
-                "600 " +
-                factor * Math.min(18, Math.round(z * 0.32)) +
-                'px "Source Sans 3", sans-serif';
-              ctx.fillText(v, sx(x), sy(y) - z * 0.16, z * 0.92);
-              ctx.restore();
-            }
           } else {
-            const sLum = Math.round(24 + h1 * 10);
             ctx.fillStyle = inVis
-              ? "rgb(" + sLum + "," + (sLum + 10) + "," + (sLum + 24) + ")"
-              : "rgb(" + Math.round(sLum * 0.65) + "," + Math.round((sLum + 6) * 0.68) + "," + Math.round((sLum + 16) * 0.74) + ")";
+              ? "rgba(48, 86, 118, 0.28)"
+              : "rgba(10, 12, 26, 0.52)";
             ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
             if (z >= 30) {
-              ctx.strokeStyle = inVis ? "rgba(116, 178, 214, 0.12)" : "rgba(76, 110, 148, 0.08)";
+              ctx.strokeStyle = inVis
+                ? "rgba(130, 206, 236, 0.16)"
+                : "rgba(86, 126, 160, 0.09)";
               ctx.lineWidth = 1;
               ctx.strokeRect(tx + 0.5, ty + 0.5, z - 1, z - 1);
             }
+          }
+          if (hasProps && z >= 22) {
+            const h1 = dice(x, y, 71);
+            if (h1 < 0.28) {
+              const propIdx = Math.floor(dice(x, y, 137) * 8) % 8;
+              // Index 4 (bottom-left miasma cloud) only appears on uncleansed Veil cells
+              if (propIdx !== 4 || v > 0) {
+                const col = propIdx % 4,
+                  row = Math.floor(propIdx / 4);
+                const ps = z * (0.68 + dice(x, y, 193) * 0.22);
+                const ox = (dice(x, y, 211) - 0.5) * z * 0.18;
+                const oy = (dice(x, y, 241) - 0.5) * z * 0.14;
+                ctx.save();
+                ctx.globalAlpha = v > 0 ? (inVis ? 0.88 : 0.54) : (inVis ? 0.48 : 0.28);
+                ctx.drawImage(
+                  shadowPropsImg,
+                  col * 256,
+                  row * 256,
+                  256,
+                  256,
+                  sx(x) + ox - ps / 2,
+                  sy(y) + oy - ps * 0.58,
+                  ps,
+                  ps,
+                );
+                ctx.restore();
+              }
+            }
+          }
+          if (v > 0 && z > 23) {
+            ctx.save();
+            ctx.textAlign = "center";
+            ctx.shadowColor = "#090212";
+            ctx.shadowBlur = 4;
+            ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
+            ctx.font =
+              "600 " +
+              factor * Math.min(18, Math.round(z * 0.32)) +
+              'px "Source Sans 3", sans-serif';
+            ctx.fillText(v, sx(x), sy(y) - z * 0.16, z * 0.92);
+            ctx.restore();
           }
         }
     } else if (mode === "veil") {
@@ -1138,8 +1202,7 @@ export function mountMap(canvas, g, events) {
     for (const v of g.enemies) place(v, "enemy");
     for (const v of g.militia || []) place(v, "militia");
     for (const v of g.parties) place(v, "ally");
-    let lit = false,
-      flickerTear = false;
+    let lit = false;
     for (const { v, pos, kind, cell, units } of objects) {
       const ally = kind === "ally",
         souls = ally && isSouls(g, v),
@@ -1149,7 +1212,6 @@ export function mountMap(canvas, g, events) {
         guardian = enemy && (boss || units.some((q) => q.blood === 1)),
         isTear = kind === "site" && v.type === "tear",
         anchor = v.type === "city" && g.crisis?.cityId === v.id;
-      if (isTear && tearUnstable(v)) flickerTear = true;
       const color = patrol
         ? "#8affcc"
         : boss
@@ -1258,6 +1320,7 @@ export function mountMap(canvas, g, events) {
         !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
         !(v.type === "rift" && drawRiftSpawner(ctx, g, x, y, scale)) &&
         !(isTear && drawTear(ctx, v, x, y, scale, inShadow)) &&
+        !(enemy && v.plane === 1 && drawShadowMob(ctx, v, x, y, scale, bob)) &&
         !(boss && drawRiftBoss(ctx, x, y, scale, bob)) &&
         !(
           patrol &&
@@ -1347,7 +1410,7 @@ export function mountMap(canvas, g, events) {
           14,
         ]);
     }
-    const wantAnim = flickerTear || (glint() && lit && z >= 48);
+    const wantAnim = glint() && lit && z >= 48;
     if (!wantAnim && glintTimer) {
       clearTimeout(glintTimer);
       glintTimer = 0;
