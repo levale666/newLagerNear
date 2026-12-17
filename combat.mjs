@@ -57,6 +57,15 @@ export const bestiary = [
   [3, "Мудрый мухомор", "Toadstool sage"],
 ];
 
+export const kingdomSoldiers = [
+  [1, "Пехотинец", "Footman"],
+  [1, "Рыцарь-латник", "Plated knight"],
+  [2, "Лучник", "Archer"],
+  [2, "Королевский арбалетчик", "Royal crossbowman"],
+  [3, "Боевой маг", "Battle mage"],
+  [3, "Верховный архимаг", "High archmage"],
+];
+
 const ruleText = {
   fiveFighters: [
     "Поставьте в строй от одного до пяти героев.",
@@ -205,6 +214,7 @@ export function createMonsterPack(
   strength,
   enemyPartyId = -1,
   rng = Math.random,
+  kingdomArmy = false,
 ) {
   const { globalLevel, smallLevel } = monsterLevels(strength);
   const available = [[], [], [], []];
@@ -254,6 +264,14 @@ export function createMonsterPack(
     }
     if (monster.armour.level > 0)
       monster.armour.equipmentClass = roll(rng, 1, 3);
+    if (kingdomArmy) {
+      const cls = monster.weapon.equipmentClass; // 1=melee, 2=ranged, 3=magic
+      const elite = strength >= 45 ? appearance < 0.72 : strength >= 20 ? appearance < 0.35 : false;
+      const portrait = (cls - 1) * 2 + (elite ? 1 : 0);
+      const [, nameRu, nameEn] = kingdomSoldiers[portrait];
+      Object.assign(monster, { portrait, nameRu, nameEn, name: nameRu, kingdomUnit: true });
+      return monster;
+    }
     const pool = available[monster.weapon.equipmentClass];
     const [portrait] = pool.splice(roll(() => appearance, 0, pool.length - 1), 1);
     const [, nameRu, nameEn] = bestiary[portrait];
@@ -413,7 +431,7 @@ function addEvent(battle, code, actor, target, value) {
 export function createBattle(
   heroes,
   monsterLevel,
-  { enemyPartyId = -1, partyId, rng = Math.random } = {},
+  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, enemyFactionId = 0 } = {},
 ) {
   const fighters = structuredClone(fightersOf(heroes, partyId));
   assignFormation(fighters, partyId);
@@ -426,7 +444,7 @@ export function createBattle(
       log: [],
     };
   const strength = Math.max(0, Math.trunc(monsterLevel));
-  const monsters = createMonsterPack(strength, enemyPartyId, rng);
+  const monsters = createMonsterPack(strength, enemyPartyId, rng, kingdomArmy);
   const battle = {
     units: [...fighters, ...monsters],
     round: 1,
@@ -435,6 +453,8 @@ export function createBattle(
     cursor: 0,
     monsterLevel: strength,
     enemyPartyId,
+    enemyArmy: !!kingdomArmy,
+    enemyFactionId: enemyFactionId || 0,
     partyId: fighters[0].partyId,
     status: "active",
     log: [],

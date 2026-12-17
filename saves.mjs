@@ -179,19 +179,23 @@ function validImport(g) {
       !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift","tear"].includes(s.type) &&
       (s.type !== "tower" || s.level === 1 || s.level === 2)) ||
     (g.roads !== undefined && (!Array.isArray(g.roads) || !g.roads.every(k => Number.isInteger(k) && k >= 0 && k < g.seen.length)))) return false;
-  for (const c of cities(g)) {
+  for (const c of g.sites.filter((s) => s.type === "city")) {
     if (!named(c.name) || !number(c.humans) || !number(c.growth) || !number(c.altar) ||
         !bag(c.resourseLevel) || !bag(c.resourseCurrent) || !bag(c.resourseNeed) ||
         RES.some(k=>c.resourseNeed[k] <= 0)) return false;
     c.policy = cityPolicy(c);
     if (c.capital) c.hub = false;
   }
+  if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms))) return false;
+  if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId)))) return false;
   if (schema(g) >= 3 && (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&
-        number(m.level) && cities(g).some(c=>c.id === m.cityId)))) return false;
+        number(m.level) && g.sites.some(c=>c.type === "city" && c.id === m.cityId)))) return false;
   const b = g.battle;
-  return !b || (b.partyId === g.selected && enemyAt(g)?.id === b.enemyPartyId &&
+  const curParty = g.parties.find((q) => q.id === g.selected);
+  const curFoe = enemyAt(g) || (g.armies || []).find((a) => curParty && a.x === curParty.x && a.y === curParty.y);
+  return !b || (b.partyId === g.selected && curFoe?.id === b.enemyPartyId &&
     b.units.length <= 10 && b.units.every(h=>unit(h) && number(h.currentHp) && number(h.maxHp)) &&
     Array.isArray(b.log) && Array.isArray(b.formation) &&
     b.order.every(id=>b.units.some(h=>h.id === id)) &&

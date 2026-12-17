@@ -24,6 +24,7 @@ import {
   mapView,
   townView,
   magicView,
+  kingdomsView,
   guide,
   cityAt,
   cityDetail,
@@ -447,6 +448,7 @@ function render() {
               heroes: heroesView,
               town: townView,
               magic: magicView,
+              kingdoms: kingdomsView,
               battle: battleView,
             }[ui.view] || mapView
           )(g, ui);
@@ -461,6 +463,34 @@ function render() {
         roads: () => ui.roads,
         rich: () => ui.rich,
       });
+    } else if (ui.view === "kingdoms" && (ui.kingdomTab || "list") === "map") {
+      const polCanvas = document.querySelector("#political-map");
+      if (polCanvas) {
+        const info = W.drawPoliticalMap(polCanvas, g, lang);
+        polCanvas.onclick = (ev) => {
+          const r = polCanvas.getBoundingClientRect();
+          const mx = ev.clientX - r.left,
+            my = ev.clientY - r.top;
+          const hit = info.hotspots?.find(
+            (h) =>
+              Math.abs(mx - h.x) <= h.w / 2 + 6 &&
+              Math.abs(my - h.y) <= h.h / 2 + 6,
+          );
+          if (hit?.city) {
+            setCell(hit.city, true);
+            navigation("map");
+            return;
+          }
+          if (info.mapPx > 0) {
+            const gx = Math.floor(((mx - info.ox) / info.mapPx) * info.N) + 1;
+            const gy = Math.floor(((my - info.oy) / info.mapPx) * info.N) + 1;
+            if (W.valid(gx, gy, g) && g.seen[W.idx(gx, gy, g)]) {
+              setCell({ x: gx, y: gy }, true);
+              navigation("map");
+            }
+          }
+        };
+      }
     }
   }
   placeWindows();
@@ -761,12 +791,16 @@ function finishBattle() {
   });
   if (!showResult(r)) return;
   const p = W.party(g),
-    e = g.enemies.find((q) => q.id === b.enemyPartyId);
+    e = b.enemyArmy
+      ? (g.armies || []).find((q) => q.id === b.enemyPartyId)
+      : g.enemies.find((q) => q.id === b.enemyPartyId);
   p.acted = true;
   p.move -= r.hours;
   p.fatigue += r.fatigue;
-  if (g.stage === 1 && r.status === "victory") p.blood = 1;
-  else p.blood += r.blood;
+  if (!b.enemyArmy) {
+    if (g.stage === 1 && r.status === "victory") p.blood = 1;
+    else p.blood += r.blood;
+  }
   g.gold += r.gold;
   const gr = b.groupSlice
     ? W.resolveGroupBattleStep(g, b, p, e, r)
@@ -775,11 +809,15 @@ function finishBattle() {
     ui.reopenGroup = !!gr.reopen;
   } else if (e) {
     if (r.enemyRemaining === null) {
-      W.guardianFell(g, e);
-      g.enemies = g.enemies.filter((q) => q !== e);
+      if (b.enemyArmy) {
+        g.armies = (g.armies || []).filter((q) => q !== e);
+      } else {
+        W.guardianFell(g, e);
+        g.enemies = g.enemies.filter((q) => q !== e);
+      }
     } else {
       e.level = r.enemyRemaining;
-      if (!e.boss && !e.plane) e.hold = true;
+      if (!e.boss && !e.plane && !b.enemyArmy) e.hold = true;
     }
   }
   const won = r.status === "victory";
@@ -1311,6 +1349,38 @@ function drawDialog() {
         return;
       }
       break;
+    case "declareWar": {
+      const k = W.kingdomById(g, ui.warTarget);
+      if (!k) {
+        close();
+        return;
+      }
+      title = t("Объявить войну?", "Declare war?");
+      body =
+        '<div class="foreign-banner">' +
+        W.flagSvg(k, 34) +
+        "<div><b>" +
+        esc(W.kingdomTitle(g, k, lang)) +
+        "</b><small>" +
+        t("Городов: ", "Towns: ") +
+        W.factionCities(g, k.id).length +
+        " · " +
+        t("Население: ", "Pop: ") +
+        W.factionPop(g, k.id) +
+        " · " +
+        t("Армия: ", "Army: ") +
+        W.factionArmyPower(g, k.id) +
+        "</small></div></div><p>" +
+        t(
+          "Армии этого королевства начнут атаковать ваши города и отряды, торговля и отдых в их городах станут недоступны. Вы сможете штурмовать их города и сражаться с их армиями.",
+          "This kingdom's armies will march against your settlements and companies; trade and resting in their towns will close. You will be able to assault their cities and engage their armies.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn("confirmWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "result": {
       const r = ui.result;
       title =
@@ -1593,7 +1663,7 @@ function action(value) {
       modal(key);
       return;
     case "prepare": {
-      const e = W.enemyAt(g);
+      const e = W.blockingEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       if (gb) {
         persist();
@@ -1604,7 +1674,7 @@ function action(value) {
       return;
     }
     case "groupFight": {
-      const e = W.enemyAt(g);
+      const e = W.blockingEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       const next = gb ? W.nextGroupFighter(g, gb) : null;
       if (!gb || !next || next.partyId !== Number(arg)) return;
@@ -1816,8 +1886,44 @@ function action(value) {
       updateMap();
       return;
     }
+    case "kingdomTab":
+      ui.kingdomTab = arg === "map" ? "map" : "list";
+      render();
+      return;
+    case "focusKingdom": {
+      const k = W.kingdomById(g, Number(arg));
+      if (!k) return;
+      const seen = W.factionCities(g, k.id)
+        .filter((c) => g.seen[W.idx(c.x, c.y, g)])
+        .sort((a, b) => b.humans - a.humans);
+      if (!seen.length) {
+        msg(
+          t(
+            "Города этого королевства ещё не разведаны.",
+            "No cities of this kingdom have been explored yet.",
+          ),
+        );
+        return;
+      }
+      setCell(seen[0], true);
+      navigation("map");
+      return;
+    }
+    case "askWar":
+      ui.warTarget = Number(arg);
+      modal("declareWar");
+      return;
+    case "confirmWar": {
+      const r = W.declareWarOn(g, Number(arg));
+      close();
+      if (showResult(r)) {
+        persist();
+        render();
+      }
+      return;
+    }
     case "split":
-      if (W.enemyAt(g)) {
+      if (W.blockingEnemy(g)) {
         msg(W.refusal("occupied")[lang]);
         return;
       }
@@ -2066,11 +2172,13 @@ function action(value) {
       return;
     case "launchBattle":
     case "quickBattle": {
-      const e = W.enemyAt(g);
+      const e = W.blockingEnemy(g);
       if (!e || g.battle) return;
+      const isArmy = !!(e.factionId > 0);
       const gb =
         g.groupBattle &&
         g.groupBattle.enemyId === e.id &&
+        !!g.groupBattle.isArmy === isArmy &&
         g.groupBattle.activePartyId === g.selected &&
         g.groupBattle.activeSlice > 0
           ? g.groupBattle
@@ -2081,6 +2189,8 @@ function action(value) {
       const b = B.createBattle(g.heroes, levelToFight, {
         partyId: g.selected,
         enemyPartyId: e.id,
+        kingdomArmy: isArmy,
+        enemyFactionId: e.factionId || 0,
         rng,
       });
       if (b.status === "invalid") {

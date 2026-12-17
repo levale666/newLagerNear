@@ -1,0 +1,1150 @@
+// Age of Kingdoms: independent settlements, dynamic wars, soft protectorates,
+// kingdom armies, heraldic flags, and the full-screen political map.
+
+const KINGDOM_NAMES = [
+  ["Флиниган", "Flinigan"],
+  ["Вальден", "Walden"],
+  ["Кейрн", "Kairn"],
+  ["Остер", "Oster"],
+  ["Бранден", "Branden"],
+  ["Морейн", "Moraine"],
+  ["Торвальд", "Torvald"],
+  ["Вестмар", "Westmar"],
+  ["Альдер", "Alder"],
+  ["Ровен", "Rowen"],
+  ["Греймор", "Greymore"],
+  ["Корвин", "Corvin"],
+  ["Сторм", "Storm"],
+  ["Дарен", "Daren"],
+  ["Харт", "Hart"],
+  ["Сольвей", "Solvay"],
+  ["Кальдер", "Calder"],
+  ["Тарн", "Tarn"],
+  ["Веймар", "Weimar"],
+  ["Лорен", "Loren"],
+  ["Хальстен", "Halsten"],
+  ["Берген", "Bergen"],
+  ["Эштон", "Ashton"],
+  ["Морден", "Morden"],
+  ["Дорн", "Dorn"],
+  ["Кастель", "Castel"],
+  ["Верден", "Verden"],
+  ["Ривен", "Riven"],
+  ["Сорен", "Soren"],
+  ["Гаррик", "Garrick"],
+  ["Норден", "Norden"],
+  ["Фалькон", "Falcon"],
+  ["Арден", "Arden"],
+  ["Бретон", "Breton"],
+  ["Линден", "Linden"],
+  ["Марвен", "Marven"],
+  ["Орен", "Oren"],
+  ["Сейбл", "Sable"],
+  ["Тейлор", "Taylor"],
+  ["Вандер", "Vander"],
+  ["Ульрих", "Ulrich"],
+  ["Хейвен", "Haven"],
+  ["Зольден", "Zolden"],
+  ["Крейг", "Craig"],
+  ["Балмор", "Balmor"],
+  ["Даск", "Dusk"],
+  ["Ирвин", "Irwin"],
+  ["Кельвин", "Kelvin"],
+  ["Люцерн", "Lucerne"],
+  ["Меридан", "Meridan"],
+  ["Новак", "Novak"],
+  ["Орлов", "Orlov"],
+  ["Прайс", "Price"],
+  ["Равен", "Raven"],
+  ["Сталь", "Stahl"],
+  ["Томас", "Thomas"],
+  ["Фаррен", "Farren"],
+  ["Шторм", "Shtorm"],
+  ["Эйден", "Aiden"],
+  ["Ярвик", "Yarvik"],
+];
+
+export const PALETTE = [
+  ["#3b82f6", "#1d4ed8"], // cobalt
+  ["#ef4444", "#b91c1c"], // crimson
+  ["#10b981", "#047857"], // emerald
+  ["#f59e0b", "#b45309"], // amber
+  ["#a855f7", "#7e22ce"], // royal violet
+  ["#06b6d4", "#0e7490"], // cyan
+  ["#ec4899", "#be185d"], // rose
+  ["#84cc16", "#4d7c0f"], // lime
+  ["#f97316", "#c2410c"], // orange
+  ["#6366f1", "#4338ca"], // indigo
+  ["#14b8a6", "#0f766e"], // teal
+  ["#eab308", "#a16207"], // gold
+  ["#fb7185", "#be123c"], // coral
+  ["#38bdf8", "#0369a1"], // sky
+  ["#c084fc", "#6b21a8"], // orchid
+  ["#4ade80", "#15803d"], // jade
+];
+
+// Road milestones simulating an organic AI road builder (up to radius 8 by day 200).
+export const ROAD_MILESTONES = [5, 10, 20, 30, 50, 100, 150, 200];
+
+const STEPS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+export function ensureKingdomState(g) {
+  if (!Array.isArray(g.kingdoms)) g.kingdoms = [];
+  if (!Array.isArray(g.armies)) g.armies = [];
+  if (!Number.isInteger(g.nextKingdom) || g.nextKingdom < 1) g.nextKingdom = 1;
+  if (!Number.isInteger(g.nextArmy) || g.nextArmy < 1) g.nextArmy = 1;
+}
+
+export const kingdomById = (g, id) =>
+  id > 0 ? (g?.kingdoms || []).find((k) => k.id === id) || null : null;
+
+export const factionCities = (g, factionId) =>
+  (g?.sites || []).filter(
+    (s) => s.type === "city" && (s.factionId || 0) === factionId,
+  );
+
+export const factionPop = (g, factionId) =>
+  factionCities(g, factionId).reduce((a, c) => a + (c.humans || 0), 0);
+
+export const factionSmiths = (g, factionId) =>
+  factionCities(g, factionId).reduce(
+    (a, c) => a + (c.resourseLevel?.ore || 0),
+    0,
+  );
+
+export const factionArmies = (g, factionId) =>
+  (g?.armies || []).filter((a) => a.factionId === factionId);
+
+export const factionArmyPower = (g, factionId) =>
+  factionArmies(g, factionId).reduce((s, a) => s + Math.max(0, a.level || 0), 0);
+
+export function kingdomTier(pop) {
+  if (pop >= 10000) return 3; // Empire
+  if (pop >= 1500) return 2; // Kingdom
+  if (pop >= 300) return 1; // Free City
+  return 0; // Free Settlement
+}
+
+export function kingdomCityStage(c, factionTotalPop = 0) {
+  const local =
+    c.humans >= 2500 ? 3 : c.humans >= 600 ? 2 : c.humans >= 120 ? 1 : 0;
+  const tier = kingdomTier(factionTotalPop);
+  return Math.max(local, Math.max(0, tier - 1));
+}
+
+export function kingdomTitle(g, k, lang = "ru") {
+  if (!k) return "";
+  const pop = factionPop(g, k.id);
+  const tier = kingdomTier(pop);
+  const prefixes = [
+    ["Свободное поселение ", "Free Settlement of "],
+    ["Свободный город ", "Free City of "],
+    ["Королевство ", "Kingdom of "],
+    ["Империя ", "Empire of "],
+  ];
+  return prefixes[tier][lang === "ru" ? 0 : 1] + (k.name?.[lang] || k.name?.ru || "#" + k.id);
+}
+
+export function isAtWar(g, aId, bId) {
+  if (aId === bId) return false;
+  if (aId > 0) {
+    const ka = kingdomById(g, aId);
+    if (ka?.wars?.includes(bId)) return true;
+  }
+  if (bId > 0) {
+    const kb = kingdomById(g, bId);
+    if (kb?.wars?.includes(aId)) return true;
+  }
+  return false;
+}
+
+export function setWar(g, aId, bId, active) {
+  if (aId === bId) return false;
+  const ka = aId > 0 ? kingdomById(g, aId) : null;
+  const kb = bId > 0 ? kingdomById(g, bId) : null;
+  let changed = false;
+  if (active) {
+    if (ka && !ka.wars.includes(bId)) {
+      ka.wars.push(bId);
+      changed = true;
+    }
+    if (kb && !kb.wars.includes(aId)) {
+      kb.wars.push(aId);
+      changed = true;
+    }
+  } else {
+    if (ka && ka.wars.includes(bId)) {
+      ka.wars = ka.wars.filter((x) => x !== bId);
+      changed = true;
+    }
+    if (kb && kb.wars.includes(aId)) {
+      kb.wars = kb.wars.filter((x) => x !== aId);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function armyAt(g, pos) {
+  if (!pos || pos.plane === 1) return null;
+  return (g?.armies || []).find((a) => a.x === pos.x && a.y === pos.y) || null;
+}
+
+export function hostileArmyAt(g, pos) {
+  if (!pos || pos.plane === 1) return null;
+  return (
+    (g?.armies || []).find(
+      (a) => a.x === pos.x && a.y === pos.y && isAtWar(g, a.factionId, 0),
+    ) || null
+  );
+}
+
+export function potentialDraft(g, factionId) {
+  const totalPop = factionPop(g, factionId);
+  const draft = Math.floor(totalPop * 0.1);
+  const base = Math.floor(draft / 20);
+  if (base < 1) return { draft: 0, base: 0, bonus: 0, power: 0 };
+  const smiths = factionSmiths(g, factionId);
+  const bonus = Math.min(base, Math.floor(smiths / 10));
+  return { draft, base, bonus, power: base + bonus };
+}
+
+// Vector heraldic emblem renderer for Canvas (flags above towns & armies).
+function drawEmblemSymbol(ctx, sym, cx, cy, r) {
+  ctx.beginPath();
+  switch (sym % 8) {
+    case 0: // Crown
+      ctx.moveTo(cx - r * 0.78, cy + r * 0.45);
+      ctx.lineTo(cx - r * 0.78, cy - r * 0.28);
+      ctx.lineTo(cx - r * 0.32, cy + r * 0.08);
+      ctx.lineTo(cx, cy - r * 0.56);
+      ctx.lineTo(cx + r * 0.32, cy + r * 0.08);
+      ctx.lineTo(cx + r * 0.78, cy - r * 0.28);
+      ctx.lineTo(cx + r * 0.78, cy + r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 1: // Sword
+      ctx.moveTo(cx, cy - r * 0.8);
+      ctx.lineTo(cx + r * 0.2, cy + r * 0.2);
+      ctx.lineTo(cx - r * 0.2, cy + r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(cx - r * 0.52, cy + r * 0.18, r * 1.04, r * 0.18);
+      ctx.fillRect(cx - r * 0.12, cy + r * 0.34, r * 0.24, r * 0.42);
+      break;
+    case 2: // Shield
+      ctx.moveTo(cx, cy - r * 0.72);
+      ctx.lineTo(cx + r * 0.62, cy - r * 0.42);
+      ctx.quadraticCurveTo(cx + r * 0.6, cy + r * 0.38, cx, cy + r * 0.76);
+      ctx.quadraticCurveTo(cx - r * 0.6, cy + r * 0.38, cx - r * 0.62, cy - r * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 3: // 4-point star
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 - Math.PI / 2;
+        const len = i % 2 === 0 ? r * 0.78 : r * 0.28;
+        const px = cx + Math.cos(a) * len,
+          py = cy + Math.sin(a) * len;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 4: // Cross
+      ctx.fillRect(cx - r * 0.2, cy - r * 0.72, r * 0.4, r * 1.44);
+      ctx.fillRect(cx - r * 0.62, cy - r * 0.22, r * 1.24, r * 0.4);
+      break;
+    case 5: // Tower
+      ctx.fillRect(cx - r * 0.46, cy - r * 0.2, r * 0.92, r * 0.85);
+      ctx.fillRect(cx - r * 0.54, cy - r * 0.58, r * 0.26, r * 0.42);
+      ctx.fillRect(cx - r * 0.13, cy - r * 0.58, r * 0.26, r * 0.42);
+      ctx.fillRect(cx + r * 0.28, cy - r * 0.58, r * 0.26, r * 0.42);
+      break;
+    case 6: // Crescent
+      ctx.arc(cx - r * 0.08, cy, r * 0.65, 0.4, Math.PI * 2 - 0.4);
+      ctx.arc(cx + r * 0.24, cy, r * 0.5, Math.PI * 2 - 0.55, 0.55, true);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    default: // Diamond / Gem
+      ctx.moveTo(cx, cy - r * 0.78);
+      ctx.lineTo(cx + r * 0.58, cy);
+      ctx.lineTo(cx, cy + r * 0.78);
+      ctx.lineTo(cx - r * 0.58, cy);
+      ctx.closePath();
+      ctx.fill();
+      break;
+  }
+}
+
+export function drawFlag(ctx, k, x, y, size = 18) {
+  if (!k) return;
+  const s = Math.max(8, size);
+  const w = s,
+    h = s * 0.92;
+  ctx.save();
+  // Pole
+  ctx.strokeStyle = "#e8d7b0";
+  ctx.lineWidth = Math.max(1.2, s * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.5, y + h * 0.68);
+  ctx.lineTo(x - w * 0.5, y - h * 0.56);
+  ctx.stroke();
+  // Square banner body
+  const bx = x - w * 0.5,
+    by = y - h * 0.54;
+  ctx.fillStyle = k.color || "#3b82f6";
+  ctx.strokeStyle = "#fff6dc";
+  ctx.lineWidth = Math.max(1, s * 0.08);
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, Math.max(1.5, s * 0.12));
+  ctx.fill();
+  ctx.stroke();
+  // Darker diagonal half for crisp heraldry
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, Math.max(1.5, s * 0.12));
+  ctx.clip();
+  ctx.fillStyle = k.colorDark || "#1d4ed8";
+  ctx.beginPath();
+  ctx.moveTo(bx, by + h);
+  ctx.lineTo(bx + w, by);
+  ctx.lineTo(bx + w, by + h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // 2 miniature symbols on the flag (top-left + bottom-right)
+  ctx.fillStyle = "#fff9e6";
+  const e0 = k.emblem?.[0] ?? 0;
+  const e1 = k.emblem?.[1] ?? 1;
+  if (s >= 13) {
+    drawEmblemSymbol(ctx, e0, bx + w * 0.32, by + h * 0.34, s * 0.25);
+    drawEmblemSymbol(ctx, e1, bx + w * 0.69, by + h * 0.68, s * 0.25);
+  } else {
+    drawEmblemSymbol(ctx, e0, bx + w * 0.5, by + h * 0.5, s * 0.34);
+  }
+  ctx.restore();
+}
+
+const SVG_ICONS = [
+  '<path d="M4 16V9l4 3 4-6 4 6 4-3v7z"/>', // crown
+  '<path d="M12 3l2 10h-4zM7 13h10v2H7zM11 15h2v5h-2z"/>', // sword
+  '<path d="M12 3l7 3v5c0 4-3 7-7 10-4-3-7-6-7-10V6z"/>', // shield
+  '<path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"/>', // star
+  '<path d="M10 3h4v18h-4zM4 9h16v4H4z"/>', // cross
+  '<path d="M6 10h12v10H6zM5 5h3v5H5zm5.5 0h3v5h-3zM16 5h3v5h-3z"/>', // tower
+  '<path d="M15 4a8 8 0 1 0 0 16 6 6 0 1 1 0-16z"/>', // crescent
+  '<path d="M12 2l7 10-7 10-7-10z"/>', // gem
+];
+
+export function flagSvg(k, size = 28) {
+  if (!k) return "";
+  const e0 = k.emblem?.[0] ?? 0;
+  const e1 = k.emblem?.[1] ?? 1;
+  return (
+    '<svg class="kingdom-flag" width="' +
+    size +
+    '" height="' +
+    size +
+    '" viewBox="0 0 28 28" aria-hidden="true">' +
+    '<rect x="2" y="2" width="24" height="24" rx="4" fill="' +
+    (k.color || "#3b82f6") +
+    '" stroke="#f6e7c3" stroke-width="1.6"/>' +
+    '<path d="M2 26 L26 2 L26 26 Z" fill="' +
+    (k.colorDark || "#1d4ed8") +
+    '" opacity="0.62"/>' +
+    '<g transform="translate(2,2) scale(0.54)" fill="#fff8e0">' +
+    SVG_ICONS[e0 % 8] +
+    "</g>" +
+    '<g transform="translate(13,13) scale(0.54)" fill="#fff8e0">' +
+    SVG_ICONS[e1 % 8] +
+    "</g></svg>"
+  );
+}
+
+// Render the full-screen Political Map showing all kingdoms, player territory,
+// colored borders, city dots, war lines, and kingdom labels.
+export function drawPoliticalMap(canvas, g, lang = "ru") {
+  if (!canvas || !g) return [];
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(320, Math.floor(rect.width || 800));
+  const cssH = Math.max(320, Math.floor(rect.height || 600));
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const N = g.size;
+  const pad = 18;
+  const mapPx = Math.min(cssW - pad * 2, cssH - pad * 2);
+  const ox = Math.floor((cssW - mapPx) / 2);
+  const oy = Math.floor((cssH - mapPx) / 2);
+  const cell = mapPx / N;
+
+  ctx.fillStyle = "#091321";
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  // Build faction lookup and influence ownership grid (-1 = unclaimed, 0 = player, >0 = kingdomId)
+  const owner = new Int32Array(N * N).fill(-1);
+  const bestD2 = new Float32Array(N * N).fill(1e9);
+  const allCities = (g.sites || []).filter((s) => s.type === "city");
+  const colorByFaction = new Map([[0, ["#efc76c", "#a37b2c"]]]);
+  for (const k of g.kingdoms || []) {
+    colorByFaction.set(k.id, [k.color, k.colorDark]);
+  }
+  for (const c of allCities) {
+    const fid = c.factionId || 0;
+    const rad = Math.max(5, Math.min(18, (c.resourseLevel?.stones || 0) + 4));
+    const r2 = rad * rad;
+    const y0 = Math.max(1, c.y - rad),
+      y1 = Math.min(N, c.y + rad);
+    const x0 = Math.max(1, c.x - rad),
+      x1 = Math.min(N, c.x + rad);
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - c.y;
+      const row = (y - 1) * N;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - c.x;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > r2) continue;
+        const k = row + (x - 1);
+        if (d2 < bestD2[k]) {
+          bestD2[k] = d2;
+          owner[k] = fid;
+        }
+      }
+    }
+  }
+
+  // Paint map pixel buffer cleanly onto an offscreen N×N canvas then upscale crisply
+  const off = document.createElement("canvas");
+  off.width = off.height = N;
+  const octx = off.getContext("2d");
+  const img = octx.createImageData(N, N);
+  const data = img.data;
+  const baseTones = [
+    [54, 66, 52], // plains
+    [66, 56, 44], // hills
+    [34, 54, 46], // forest
+    [38, 58, 56], // marsh
+    [58, 62, 68], // mountain
+    [24, 56, 78], // river
+  ];
+  const hexRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const rgbMap = new Map();
+  for (const [fid, [col, dark]] of colorByFaction.entries()) {
+    rgbMap.set(fid, [hexRgb(col), hexRgb(dark)]);
+  }
+
+  for (let y = 0; y < N; y++) {
+    const row = y * N;
+    for (let x = 0; x < N; x++) {
+      const i = row + x;
+      const p = i * 4;
+      const seen = !!g.seen[i];
+      if (!seen) {
+        data[p] = 10;
+        data[p + 1] = 18;
+        data[p + 2] = 31;
+        data[p + 3] = 255;
+        continue;
+      }
+      const fid = owner[i];
+      const t = baseTones[g.terrain[i]] || baseTones[0];
+      if (fid < 0) {
+        data[p] = t[0];
+        data[p + 1] = t[1];
+        data[p + 2] = t[2];
+        data[p + 3] = 255;
+        continue;
+      }
+      // Check if border pixel (neighbor has different owner)
+      const isBorder =
+        (x > 0 && owner[i - 1] !== fid) ||
+        (x < N - 1 && owner[i + 1] !== fid) ||
+        (y > 0 && owner[i - N] !== fid) ||
+        (y < N - 1 && owner[i + N] !== fid);
+      const [fillC] = rgbMap.get(fid) || [[180, 180, 180]];
+      const blend = isBorder ? 0.9 : 0.48;
+      data[p] = Math.round(t[0] * (1 - blend) + fillC[0] * blend);
+      data[p + 1] = Math.round(t[1] * (1 - blend) + fillC[1] * blend);
+      data[p + 2] = Math.round(t[2] * (1 - blend) + fillC[2] * blend);
+      data[p + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(off, ox, oy, mapPx, mapPx);
+  ctx.strokeStyle = "#3a516c";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(ox, oy, mapPx, mapPx);
+  ctx.restore();
+
+  // Collect centroids of explored cities per faction for crisp labels & click hotspots
+  const groups = new Map();
+  for (const c of allCities) {
+    const idxC = (c.y - 1) * N + (c.x - 1);
+    if (!g.seen[idxC]) continue;
+    const fid = c.factionId || 0;
+    const gx = ox + (c.x - 0.5) * cell;
+    const gy = oy + (c.y - 0.5) * cell;
+    const [col] = colorByFaction.get(fid) || ["#efc76c"];
+    ctx.save();
+    ctx.fillStyle = fid === 0 ? "#ffe596" : "#ffffff";
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(gx, gy, Math.max(2.6, Math.min(5.5, cell * 0.52)), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    let grp = groups.get(fid);
+    if (!grp) {
+      grp = { fid, sx: 0, sy: 0, w: 0, best: c };
+      groups.set(fid, grp);
+    }
+    const wt = Math.max(1, c.humans || 1);
+    grp.sx += gx * wt;
+    grp.sy += gy * wt;
+    grp.w += wt;
+    if ((c.humans || 0) > (grp.best.humans || 0)) grp.best = c;
+  }
+
+  // Draw active war lines between centroids of discovered factions
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 86, 110, 0.72)";
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.6;
+  const drawnPairs = new Set();
+  for (const k of g.kingdoms || []) {
+    const ga = groups.get(k.id);
+    if (!ga) continue;
+    for (const foeId of k.wars || []) {
+      const pairKey = Math.min(k.id, foeId) + ":" + Math.max(k.id, foeId);
+      if (drawnPairs.has(pairKey)) continue;
+      drawnPairs.add(pairKey);
+      const gb = groups.get(foeId);
+      if (!gb) continue;
+      ctx.beginPath();
+      ctx.moveTo(ga.sx / ga.w, ga.sy / ga.w);
+      ctx.lineTo(gb.sx / gb.w, gb.sy / gb.w);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Draw faction labels & return clickable hotspots
+  const hotspots = [];
+  for (const grp of groups.values()) {
+    const cx = grp.sx / grp.w,
+      cy = grp.sy / grp.w;
+    const k = grp.fid > 0 ? kingdomById(g, grp.fid) : null;
+    const label =
+      grp.fid === 0
+        ? lang === "ru"
+          ? "Ваше королевство"
+          : "Your Realm"
+        : k?.name?.[lang] || k?.name?.ru || "#" + grp.fid;
+    const [col] = colorByFaction.get(grp.fid) || ["#efc76c"];
+    const atWarWithPlayer = grp.fid > 0 && isAtWar(g, grp.fid, 0);
+    ctx.save();
+    ctx.font = '700 12px "Source Sans 3", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const tw = ctx.measureText(label).width + 14;
+    ctx.fillStyle = "rgba(10, 20, 34, 0.86)";
+    ctx.strokeStyle = atWarWithPlayer ? "#ff5b77" : col;
+    ctx.lineWidth = atWarWithPlayer ? 2 : 1.3;
+    ctx.beginPath();
+    ctx.roundRect(cx - tw / 2, cy - 11, tw, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = atWarWithPlayer ? "#ffd0d8" : "#f5ebd4";
+    ctx.fillText(label, cx, cy + 0.5);
+    ctx.restore();
+    hotspots.push({
+      fid: grp.fid,
+      x: cx,
+      y: cy,
+      w: tw,
+      h: 22,
+      city: grp.best,
+    });
+  }
+
+  return { hotspots, ox, oy, mapPx, N };
+}
+
+// ============================================================================
+// DAILY KINGDOMS SIMULATION (runs at dawn when g.finished === true)
+// ============================================================================
+export function kingdomsTurn(g, api) {
+  if (!g.finished) return;
+  ensureKingdomState(g);
+  const {
+    valid,
+    idx,
+    tile,
+    distance,
+    roll,
+    random,
+    note,
+    siteAt,
+    enemyAt,
+    spawnEnemy,
+    createKingdomCity,
+    defence,
+    guardianFell,
+    gainExperience,
+    garrison,
+  } = api;
+
+  const allCities = () => g.sites.filter((s) => s.type === "city");
+
+  const cleanupFallen = () => {
+    const aliveIds = new Set(
+      allCities()
+        .filter((c) => (c.factionId || 0) > 0 && c.humans > 0)
+        .map((c) => c.factionId),
+    );
+    const fallen = g.kingdoms.filter((k) => !aliveIds.has(k.id));
+    if (!fallen.length) return;
+    for (const f of fallen) {
+      note(
+        g,
+        "Держава " + f.name.ru + " прекратила существование.",
+        "The realm of " + f.name.en + " has fallen.",
+        "siege",
+      );
+      g.armies = g.armies.filter((a) => a.factionId !== f.id);
+      for (const other of g.kingdoms) {
+        other.wars = (other.wars || []).filter((w) => w !== f.id);
+      }
+    }
+    g.kingdoms = g.kingdoms.filter((k) => aliveIds.has(k.id));
+  };
+
+  // Helper: place an AI city on pos (destroying player watchtower if present!)
+  const foundAICity = (pos, factionId) => {
+    const existing = siteAt(g, pos);
+    if (existing?.type === "tower") {
+      g.sites = g.sites.filter((o) => o !== existing);
+      const k = kingdomById(g, factionId);
+      note(
+        g,
+        (k ? k.name.ru : "Поселенцы") +
+          " застроили вашу дозорную башню (" +
+          pos.x +
+          ", " +
+          pos.y +
+          ")!",
+        (k ? k.name.en : "Settlers") +
+          " built a settlement over your watchtower (" +
+          pos.x +
+          ", " +
+          pos.y +
+          ")!",
+        "build",
+      );
+    }
+    const c = createKingdomCity(g, pos, factionId);
+    // Founding a settlement still obeys Veil monster spawning rules!
+    spawnEnemy(g, pos, 3);
+    return c;
+  };
+
+  // 1. Remove kingdoms that lost their last city to monsters before this turn
+  cleanupFallen();
+
+  // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
+  {
+    const towns = allCities();
+    const okOrigin = (pt) => {
+      if (!valid(pt.x, pt.y, g)) return false;
+      const k = idx(pt.x, pt.y, g);
+      if (g.terrain[k] !== 0 || g.rich[k] < 8) return false;
+      const s = siteAt(g, pt);
+      if (s && s.type !== "tower") return false;
+      if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) return false;
+      if (enemyAt(g, pt) || armyAt(g, pt)) return false;
+      return towns.every((c) => distance(c, pt) > 5);
+    };
+    let chosen = null;
+    for (let tries = 0; tries < 220; tries++) {
+      const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+      if (okOrigin(pt)) {
+        chosen = pt;
+        break;
+      }
+    }
+    if (chosen) {
+      const usedNames = new Set(g.kingdoms.map((k) => k.name.en));
+      const pool = KINGDOM_NAMES.filter(([, en]) => !usedNames.has(en));
+      const picked = pool.length
+        ? pool[roll(g, 0, pool.length - 1)]
+        : [
+            KINGDOM_NAMES[roll(g, 0, KINGDOM_NAMES.length - 1)][0] +
+              " " +
+              g.nextKingdom,
+            KINGDOM_NAMES[roll(g, 0, KINGDOM_NAMES.length - 1)][1] +
+              " " +
+              g.nextKingdom,
+          ];
+      const kid = g.nextKingdom++;
+      const pal = PALETTE[(kid - 1) % PALETTE.length];
+      const e0 = roll(g, 0, 7);
+      let e1 = roll(g, 0, 7);
+      if (e1 === e0) e1 = (e0 + 1) % 8;
+      const k = {
+        id: kid,
+        name: { ru: picked[0], en: picked[1] },
+        bornDay: g.day,
+        color: pal[0],
+        colorDark: pal[1],
+        emblem: [e0, e1],
+        wars: [],
+        bonusRoads: 0,
+        lastExpandDay: g.day,
+      };
+      g.kingdoms.push(k);
+      foundAICity(chosen, k.id);
+      if (g.seen[idx(chosen.x, chosen.y, g)]) {
+        note(
+          g,
+          "В мире возникло Свободное поселение " + k.name.ru + ".",
+          "Free Settlement of " + k.name.en + " emerged in the world.",
+          "build",
+        );
+      }
+    }
+  }
+
+  // 3. Road milestones + Expansion within each kingdom's road reach
+  for (const k of g.kingdoms) {
+    const myCities = factionCities(g, k.id);
+    if (!myCities.length) continue;
+    const age = g.day - (k.bornDay || 0);
+    while (
+      (k.bonusRoads || 0) < ROAD_MILESTONES.length &&
+      age >= ROAD_MILESTONES[k.bonusRoads || 0]
+    ) {
+      // Give +1 road level to largest city of this kingdom
+      const main = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
+      main.resourseLevel.stones = (main.resourseLevel.stones || 0) + 1;
+      k.bonusRoads = (k.bonusRoads || 0) + 1;
+    }
+
+    // Expand inside road radius once population supports another town (>= 80 pop per existing town)
+    // Prioritize covering all 6 biomes first, then rich >= 5 (>= 1.0), keeping >= 2 tiles between own towns.
+    if (factionPop(g, k.id) < myCities.length * 80) continue;
+    const hubs = myCities.filter((c) => (c.resourseLevel.stones || 0) >= 2);
+    if (!hubs.length) continue;
+    const ownedBiomes = new Set(myCities.map((c) => tile(g, c)));
+    const needBiomes = ownedBiomes.size < 6;
+    let bestBiomeSpot = null,
+      bestBiomeScore = -1;
+    let bestRichSpot = null,
+      bestRichScore = -1;
+
+    // Sample candidate tiles around road-capable hubs (fast O(hubs * 36) sampling)
+    const tested = new Set();
+    for (const hub of hubs) {
+      const r = Math.min(12, hub.resourseLevel.stones || 0);
+      for (let t = 0; t < 24; t++) {
+        const dx = roll(g, -r, r);
+        const maxDy = r - Math.abs(dx);
+        const dy = roll(g, -maxDy, maxDy);
+        if (!dx && !dy) continue;
+        const nx = hub.x + dx,
+          ny = hub.y + dy;
+        if (!valid(nx, ny, g)) continue;
+        const ci = idx(nx, ny, g);
+        if (tested.has(ci)) continue;
+        tested.add(ci);
+        const pt = { x: nx, y: ny };
+        const s = siteAt(g, pt);
+        if (s && s.type !== "tower") continue;
+        if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) continue;
+        if (enemyAt(g, pt) || armyAt(g, pt)) continue;
+        if (myCities.some((c) => distance(c, pt) < 2)) continue;
+        const tr = g.terrain[ci];
+        const rich = g.rich[ci];
+        if (needBiomes && !ownedBiomes.has(tr)) {
+          // Prioritize Hills (1) first if missing so the kingdom unlocks true stone roads!
+          const score = (tr === 1 ? 100 : 20) + rich;
+          if (score > bestBiomeScore) {
+            bestBiomeScore = score;
+            bestBiomeSpot = pt;
+          }
+        } else if (rich >= 5) {
+          if (rich > bestRichScore) {
+            bestRichScore = rich;
+            bestRichSpot = pt;
+          }
+        }
+      }
+    }
+    const targetSpot = bestBiomeSpot || bestRichSpot;
+    if (targetSpot) {
+      foundAICity(targetSpot, k.id);
+      k.lastExpandDay = g.day;
+    }
+  }
+
+  // 4. Diplomacy: border check (<= 5 tiles), Soft Protectorate (2x pop between AI), War & Peace
+  const factionIds = [0, ...g.kingdoms.map((k) => k.id)];
+  const minFactionDist = (aId, bId) => {
+    const ca = factionCities(g, aId),
+      cb = factionCities(g, bId);
+    if (!ca.length || !cb.length) return Infinity;
+    let best = Infinity;
+    for (const a of ca) {
+      for (const b of cb) {
+        const d = distance(a, b);
+        if (d < best) best = d;
+        if (best <= 5) return best;
+      }
+    }
+    return best;
+  };
+
+  const annexed = new Set();
+  for (let i = 0; i < factionIds.length; i++) {
+    const aId = factionIds[i];
+    if (annexed.has(aId)) continue;
+    for (let j = i + 1; j < factionIds.length; j++) {
+      const bId = factionIds[j];
+      if (annexed.has(bId)) continue;
+      const d = minFactionDist(aId, bId);
+      if (d <= 5) {
+        // AI vs AI: check 2x Soft Protectorate first!
+        if (aId > 0 && bId > 0) {
+          const popA = factionPop(g, aId),
+            popB = factionPop(g, bId);
+          const big = popA >= popB ? aId : bId;
+          const small = popA >= popB ? bId : aId;
+          const bigPop = Math.max(popA, popB),
+            smallPop = Math.min(popA, popB);
+          if (bigPop >= Math.max(50, smallPop * 2)) {
+            const kBig = kingdomById(g, big),
+              kSmall = kingdomById(g, small);
+            for (const c of factionCities(g, small)) c.factionId = big;
+            for (const a of factionArmies(g, small)) a.factionId = big;
+            setWar(g, big, small, false);
+            annexed.add(small);
+            if (kBig && kSmall) {
+              note(
+                g,
+                kSmall.name.ru +
+                  " вошло под протекторат державы " +
+                  kBig.name.ru +
+                  " (" +
+                  bigPop +
+                  " против " +
+                  smallPop +
+                  " жителей).",
+                kSmall.name.en +
+                  " joined " +
+                  kBig.name.en +
+                  " as a protectorate (" +
+                  bigPop +
+                  " vs " +
+                  smallPop +
+                  " pop).",
+                "build",
+              );
+            }
+            continue;
+          }
+        }
+        // Comparable AI vs AI, or AI vs Player: declare border war!
+        if (!isAtWar(g, aId, bId)) {
+          setWar(g, aId, bId, true);
+          const ka = aId > 0 ? kingdomById(g, aId) : null;
+          const kb = bId > 0 ? kingdomById(g, bId) : null;
+          if (aId === 0 || bId === 0) {
+            const foe = kb || ka;
+            if (foe) {
+              note(
+                g,
+                "Нарушены границы! " +
+                  kingdomTitle(g, foe, "ru") +
+                  " объявило вам войну!",
+                "Borders violated! " +
+                  kingdomTitle(g, foe, "en") +
+                  " declared war on you!",
+                "siege",
+              );
+            }
+          } else if (ka && kb) {
+            note(
+              g,
+              "Началась война между " + ka.name.ru + " и " + kb.name.ru + ".",
+              "War broke out between " + ka.name.en + " and " + kb.name.en + ".",
+              "siege",
+            );
+          }
+        }
+      } else if (isAtWar(g, aId, bId) && aId > 0 && bId > 0) {
+        // AI-AI border conflict resolved -> peace!
+        setWar(g, aId, bId, false);
+      } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
+        const foe = kingdomById(g, aId || bId);
+        // End border war automatically if not manually declared by player and border is clear
+        if (foe && !foe.manualWar && d > 5) {
+          setWar(g, aId, bId, false);
+          note(
+            g,
+            "Граница очищена: " +
+              kingdomTitle(g, foe, "ru") +
+              " прекратило войну с вами.",
+            "Border cleared: " +
+              kingdomTitle(g, foe, "en") +
+              " ended its war with you.",
+            "build",
+          );
+        }
+      }
+    }
+  }
+  cleanupFallen();
+
+  // 5. Draft kingdom armies (10% total pop / 20 + smith bonus up to 2x)
+  const surfaceMonsters = g.enemies.filter((e) => !e.plane);
+  for (const k of g.kingdoms) {
+    const myCities = factionCities(g, k.id);
+    if (!myCities.length) continue;
+    const pot = potentialDraft(g, k.id);
+    if (pot.power < 1) continue;
+    const myArmies = factionArmies(g, k.id);
+    const maxArmy = myArmies.reduce((m, a) => Math.max(m, a.level), 0);
+    const monsterNear = surfaceMonsters.some((e) =>
+      myCities.some((c) => distance(e, c) <= 8),
+    );
+    const atWar = (k.wars || []).length > 0;
+    const shouldDraft =
+      (myArmies.length === 0 && (monsterNear || atWar)) ||
+      (myArmies.length > 0 && pot.power > maxArmy * 2);
+    if (!shouldDraft) continue;
+
+    // Deduct draft proportionally from all cities of this kingdom (keep >= 1 resident each)
+    const totalPop = factionPop(g, k.id);
+    let left = pot.draft;
+    for (const c of myCities) {
+      const share = Math.min(
+        Math.max(0, c.humans - 1),
+        Math.floor((pot.draft * c.humans) / Math.max(1, totalPop)),
+      );
+      c.humans -= share;
+      left -= share;
+    }
+    for (const c of myCities) {
+      if (left <= 0) break;
+      const take = Math.min(Math.max(0, c.humans - 1), left);
+      c.humans -= take;
+      left -= take;
+    }
+    const home = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
+    g.armies.push({
+      id: g.nextArmy++,
+      factionId: k.id,
+      x: home.x,
+      y: home.y,
+      level: pot.power,
+      ai: roll(g, 1, 3),
+    });
+  }
+
+  // 6. Move armies and resolve combat (vs monsters, enemy armies, enemy cities)
+  const stepToward = (a, target) => {
+    const dx = Math.sign(target.x - a.x),
+      dy = Math.sign(target.y - a.y);
+    if (dx && (!dy || a.ai === 2 || (a.ai !== 3 && roll(g, 0, 1)))) a.x += dx;
+    else if (dy) a.y += dy;
+  };
+  const nearestOf = (from, list) =>
+    list.reduce(
+      (a, b) => (!a || distance(from, b) < distance(from, a) ? b : a),
+      null,
+    );
+
+  for (const a of g.armies) {
+    if (a.level <= 0) continue;
+    const k = kingdomById(g, a.factionId);
+    if (!k) {
+      a.level = 0;
+      continue;
+    }
+    // Skip moving if currently engaged on the same tile as a hostile player party
+    if (
+      isAtWar(g, a.factionId, 0) &&
+      g.parties.some((p) => !p.plane && p.x === a.x && p.y === a.y)
+    ) {
+      continue;
+    }
+    const myCities = factionCities(g, k.id);
+    if (!myCities.length) {
+      a.level = 0;
+      continue;
+    }
+    // Priority 1: Monsters within 15 tiles of any kingdom city
+    const nearMobs = g.enemies.filter(
+      (e) =>
+        !e.plane &&
+        !e.gone &&
+        e.level > 0 &&
+        myCities.some((c) => distance(e, c) <= 15),
+    );
+    let moved = false;
+    if (nearMobs.length) {
+      const m = nearestOf(a, nearMobs);
+      if (m && distance(a, m) > 0) stepToward(a, m);
+      moved = true;
+    } else if ((k.wars || []).length > 0) {
+      // Priority 2: March toward nearest enemy city (or enemy army)
+      const enemyCities = allCities().filter(
+        (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
+      );
+      const enemyArmies = g.armies.filter(
+        (o) => o.level > 0 && isAtWar(g, k.id, o.factionId),
+      );
+      const targetCity = nearestOf(a, enemyCities);
+      const targetArmy = nearestOf(a, enemyArmies);
+      const target =
+        targetArmy &&
+        (!targetCity || distance(a, targetArmy) < distance(a, targetCity))
+          ? targetArmy
+          : targetCity;
+      if (target) {
+        if (target === targetCity && distance(a, targetCity) <= 1) {
+          // Besiege enemy city!
+          const rawDef =
+            (targetCity.factionId || 0) === 0
+              ? defence(g, targetCity)
+              : targetCity.resourseLevel?.gems || 0;
+          const loss = Math.min(a.level, targetCity.humans);
+          const hit = Math.min(a.level, rawDef);
+          targetCity.humans -= loss;
+          a.level -= hit;
+          if ((targetCity.factionId || 0) === 0 && hit > 0) {
+            for (const h of garrison(g, targetCity))
+              if (h.groupId === 1) gainExperience(h, hit, () => random(g));
+          }
+          if ((targetCity.factionId || 0) === 0) {
+            note(
+              g,
+              targetCity.name.ru +
+                " атакует армия " +
+                k.name.ru +
+                "! Потери жителей " +
+                loss +
+                " · Урон армии " +
+                hit +
+                ".",
+              targetCity.name.en +
+                " is besieged by " +
+                k.name.en +
+                "'s army! Pop lost " +
+                loss +
+                " · Army dmg " +
+                hit +
+                ".",
+              "siege",
+            );
+          }
+          if (targetCity.humans <= 0) {
+            g.sites = g.sites.filter((s) => s !== targetCity);
+            if ((targetCity.factionId || 0) === 0 || g.seen[idx(targetCity.x, targetCity.y, g)]) {
+              note(
+                g,
+                "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
+                k.name.en + "'s army destroyed " + targetCity.name.en + "!",
+                "siege",
+              );
+            }
+          }
+        } else if (distance(a, target) > 0) {
+          stepToward(a, target);
+        }
+        moved = true;
+      }
+    }
+    if (!moved) {
+      // Priority 3: Peaceful patrol staying within 5 tiles of nearest own city
+      const opts = STEPS.map(([dx, dy]) => ({ x: a.x + dx, y: a.y + dy })).filter(
+        (pt) =>
+          valid(pt.x, pt.y, g) &&
+          myCities.some((c) => distance(pt, c) <= 5),
+      );
+      if (opts.length) Object.assign(a, opts[roll(g, 0, opts.length - 1)]);
+      else {
+        const home = nearestOf(a, myCities);
+        if (home) stepToward(a, home);
+      }
+    }
+
+    // Resolve tile clash vs Monsters
+    for (const e of g.enemies) {
+      if (a.level <= 0) break;
+      if (e.plane === 1 || e.gone || e.level <= 0) continue;
+      if (e.x !== a.x || e.y !== a.y) continue;
+      const loss = Math.min(a.level, e.level);
+      a.level -= loss;
+      e.level -= loss;
+      if (e.level <= 0) {
+        e.gone = true;
+        guardianFell(g, e);
+      }
+    }
+    // Resolve tile clash vs hostile Kingdom Armies
+    for (const o of g.armies) {
+      if (a.level <= 0) break;
+      if (o === a || o.level <= 0 || !isAtWar(g, a.factionId, o.factionId))
+        continue;
+      if (o.x !== a.x || o.y !== a.y) continue;
+      const loss = Math.min(a.level, o.level);
+      a.level -= loss;
+      o.level -= loss;
+    }
+    // Resolve tile clash vs hostile Player Militia
+    if (a.level > 0 && isAtWar(g, a.factionId, 0)) {
+      for (const m of g.militia || []) {
+        if (a.level <= 0) break;
+        if (m.level <= 0 || m.x !== a.x || m.y !== a.y) continue;
+        const loss = Math.min(a.level, m.level);
+        a.level -= loss;
+        m.level -= loss;
+      }
+    }
+  }
+
+  // Merge friendly armies standing on the same tile and drop dead ones
+  const merged = new Map();
+  g.armies = g.armies.filter((a) => {
+    if (a.level <= 0) return false;
+    const key = idx(a.x, a.y, g) + ":" + a.factionId;
+    const host = merged.get(key);
+    if (!host) {
+      merged.set(key, a);
+      return true;
+    }
+    host.level += a.level;
+    return false;
+  });
+  g.enemies = g.enemies.filter((e) => !e.gone && e.level > 0);
+  if (g.militia) g.militia = g.militia.filter((m) => m.level > 0);
+  cleanupFallen();
+}

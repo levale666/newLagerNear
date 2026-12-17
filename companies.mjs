@@ -804,7 +804,9 @@ export function groupForecastBadge(g, partyId, slice) {
 export function groupBattleDialog(g) {
   const gb = g.groupBattle;
   if (!gb) return "";
-  const enemy = g.enemies.find((q) => q.id === gb.enemyId);
+  const enemy = gb.isArmy
+    ? (g.armies || []).find((q) => q.id === gb.enemyId)
+    : g.enemies.find((q) => q.id === gb.enemyId);
   const next = W.nextGroupFighter(g, gb);
   const activePending = gb.members.filter(
     (m) => m.status === "pending" && m.slice > 0,
@@ -977,11 +979,12 @@ export function groupBattleDialog(g) {
   );
 }
 export function prepareDialog(g, ui) {
-  const rawEnemy = W.enemyAt(g),
+  const rawEnemy = W.blockingEnemy(g),
     gb =
       g.groupBattle &&
       rawEnemy &&
       g.groupBattle.enemyId === rawEnemy.id &&
+      !!g.groupBattle.isArmy === !!(rawEnemy.factionId > 0) &&
       g.groupBattle.activePartyId === g.selected &&
       g.groupBattle.activeSlice > 0
         ? g.groupBattle
@@ -1182,13 +1185,23 @@ export function battleView(g, ui) {
             (!legal ? "disabled" : "") +
             '><div class="card-picture">' +
             '<span class="sprite' +
-            (side === 666 && q.portrait >= 8 ? (q.portrait < 16 ? " beasts-a" : " beasts-b") : "") +
+            (side === 666 && q.kingdomUnit
+              ? " kingdom-soldiers"
+              : side === 666 && q.portrait >= 8
+                ? q.portrait < 16
+                  ? " beasts-a"
+                  : " beasts-b"
+                : "") +
             '" style="--row:' +
             (side === 1
               ? q.weapon.equipmentClass -
                 1 +
                 ((q.weapon.equipmentClass === 1) === (q.sex === 2) ? 11 : 0)
-              : q.portrait < 8 ? q.portrait + 3 : q.portrait % 8) +
+              : q.kingdomUnit
+                ? q.portrait
+                : q.portrait < 8
+                  ? q.portrait + 3
+                  : q.portrait % 8) +
             '"></span></div><div class="field-tag">' +
             unitMarks(b,q) +
             '<span class="battle-weapon" title="' + H.weaponName(q.weapon.equipmentClass,lang) + '">' + icon(roleIcon(q),15) + '</span><b>' +

@@ -35,7 +35,9 @@ const facility = (k) =>
   W.NAMES.facilities[W.RES.indexOf(k)][lang === "ru" ? 0 : 1];
 const atTown = (g) => (siteAt(g)?.type === "city" ? siteAt(g) : null);
 export const severe = (h) => h.health.damage >= h.health.mainStat * 100;
-export const threatened = (g, c) => g.enemies.some((e) => !e.plane && distance(c, e) <= 1);
+export const threatened = (g, c) =>
+  g.enemies.some((e) => !e.plane && distance(c, e) <= 1) ||
+  (g.armies || []).some((a) => a.level > 0 && W.isAtWar(g, a.factionId, c.factionId || 0) && distance(c, a) <= 1);
 export const townBlock = (g, c) =>
   threatened(g, c)
     ? t("Осада остановила производство", "Siege has stopped production")

@@ -32,6 +32,7 @@ const navs = () => [
   ["heroes", "people", t("Герои", "Heroes")],
   ["town", "castle", t("Поселения", "Settlements")],
   ["magic", "portal", t("Пелена", "The Veil")],
+  ["kingdoms", "flagpost", t("Королевства", "Kingdoms")],
 ];
 const wordmark = () =>
   '<span class="wordmark">' +
@@ -276,7 +277,7 @@ export const resName = (k) =>
   W.NAMES.res[W.RES.indexOf(k)][lang === "en" ? 1 : 0];
 export const cityAt = (g) => {
   const c = W.siteAt(g);
-  return c?.type === "city" ? c : null;
+  return c?.type === "city" && !(c.factionId > 0) ? c : null;
 };
 export const partySelector = T.companies;
 export function tutorial(g) {
@@ -557,6 +558,61 @@ function field(g, ui) {
               );
             })()
           : "";
+  const foreignCity = !shadow && s?.type === "city" && s.factionId > 0 ? s : null;
+  const foreignK = foreignCity ? W.kingdomById(g, foreignCity.factionId) : null;
+  const foreignHostile = !!(foreignCity && W.isAtWar(g, foreignCity.factionId, 0));
+  const hostileTarget = !shadow ? W.hostileCityNear(g, p) : null;
+  const assaultBtn = hostileTarget
+    ? (() => {
+        const def = hostileTarget.resourseLevel?.gems || 0;
+        const pct = def > 0 ? Math.round(Math.min(35, 3 + 32 * (def / (def + 120)))) : 0;
+        return action(
+          g,
+          "assault",
+          t("Штурмовать ", "Assault ") + esc(W.siteName(hostileTarget, lang)),
+          "swords",
+          t("Урон жителям −", "Pop dmg −") +
+            W.partyLineLevel(g, p) +
+            t(" (ост. ", " (left ") +
+            hostileTarget.humans +
+            ")" +
+            (pct > 0 ? t(" · ответка стен ~", " · wall dmg ~") + pct + "%" : t(" · без стен", " · no walls")),
+          hr(6),
+          "priority",
+        );
+      })()
+    : "";
+  const tradeBtn =
+    foreignCity && !foreignHostile
+      ? (() => {
+          const val = W.tradeValue(g, p, foreignCity);
+          return (
+            '<div class="foreign-banner">' +
+            W.flagSvg(foreignK, 26) +
+            "<div><b>" +
+            esc(W.kingdomTitle(g, foreignK, lang)) +
+            "</b><small>" +
+            t("Жители ", "Pop ") +
+            foreignCity.humans +
+            t(" · травы ×", " · herbs ×") +
+            (1 + (foreignCity.resourseLevel?.herbs || 0)) +
+            t(" · оборона ", " · def ") +
+            (foreignCity.resourseLevel?.gems || 0) +
+            "</small></div></div>" +
+            action(
+              g,
+              "trade",
+              t("Торговать грузом", "Trade supplies") + (val ? " · +" + val + " " + t("з.", "g") : ""),
+              "coins",
+              bag
+                ? t("Продать груз городу за золото (дефицит ×2)", "Sell cargo to the town for gold (shortage ×2)")
+                : t("У отряда нет груза для продажи", "No supplies to sell"),
+              hr(3),
+              bag ? "priority" : "",
+            )
+          );
+        })()
+      : "";
   const delivery = c
     ? action(
         g,
@@ -685,10 +741,16 @@ function field(g, ui) {
   if (ui.buildMenu && !c) {
     return exitPingResult(g) + buildPanel();
   }
-  const canConstruct = !c && (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
+  const canConstruct =
+    !c &&
+    !foreignCity &&
+    (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
+  const herbsMult = 1 + ((c || (foreignCity && !foreignHostile ? foreignCity : null))?.resourseLevel?.herbs || 0);
   return (
     exitPingResult(g) +
     magic +
+    assaultBtn +
+    tradeBtn +
     delivery +
     urban +
     alert +
@@ -704,31 +766,32 @@ function field(g, ui) {
         icon("chevron", 16) +
         "</span></button>"
       : "") +
-    action(
-      g,
-      "gather",
-      t(
-        "Собрать " +
-          ["еду", "камень", "древесину", "травы", "руду", "самоцветы"][
-            W.RES.indexOf(k)
-          ],
-        "Gather " + resName(k).toLowerCase(),
-      ) +
-        " × " +
-        crew.length * 10,
-      "leaf",
-      J.benefit(k),
-      hr(12),
-    ) +
+    (!foreignCity
+      ? action(
+          g,
+          "gather",
+          t(
+            "Собрать " +
+              ["еду", "камень", "древесину", "травы", "руду", "самоцветы"][
+                W.RES.indexOf(k)
+              ],
+            "Gather " + resName(k).toLowerCase(),
+          ) +
+            " × " +
+            crew.length * 10,
+          "leaf",
+          J.benefit(k),
+          hr(12),
+        )
+      : "") +
     '<div class="rest-row">' +
-    (p.fatigue || crew.some((h) => missingHp(h))
+    (!foreignHostile && (p.fatigue || crew.some((h) => missingHp(h)))
       ? action(
           g,
           "camp",
           t("Отдых и лечение", "Rest and heal"),
           "camp",
-          t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") +
-            (1 + (c?.resourseLevel.herbs || 0)),
+          t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") + herbsMult,
           hr(5),
         )
       : "") +
@@ -854,6 +917,9 @@ export function mapView(g, ui, overlay = "", plan) {
       ? (local
           ? t("Изнанка · отряд", "Shadow World · company")
           : t("Изнанка · клетка", "Shadow World · tile"))
+      : seen && s?.type === "city" && s.factionId > 0
+        ? esc(W.kingdomTitle(g, W.kingdomById(g, s.factionId), lang)) +
+          (W.isAtWar(g, s.factionId, 0) ? t(" · ⚔ Война", " · ⚔ War") : t(" · Мир", " · Peace"))
       : seen && s?.type === "city"
         ? [
             t("Лагерь", "Camp"),
@@ -891,7 +957,16 @@ export function mapView(g, ui, overlay = "", plan) {
         "</small>"
       : seen
         ? "<small>" +
-          (s?.type === "city"
+          (s?.type === "city" && s.factionId > 0
+            ? t("Жители ", "Pop ") +
+              s.humans +
+              t(" · оборона ", " · def ") +
+              (s.resourseLevel?.gems || 0) +
+              t(" · травы ×", " · herbs ×") +
+              (1 + (s.resourseLevel?.herbs || 0)) +
+              t(" · кузня ", " · smithy ") +
+              (s.resourseLevel?.ore || 0)
+            : s?.type === "city"
             ? t("Ежедневно · ", "Daily · ") +
               resName(W.RES[tr]) +
               " ×" +
@@ -941,7 +1016,7 @@ export function mapView(g, ui, overlay = "", plan) {
       ? '<section class="encounter captured" role="status">' + T.rescue(g) + "</section>"
       : "") +
     (en && !W.captured(g) ? field(g, ui) : "") +
-    (seen && s?.type === "city" ? cityOverview(g,s) : "") +
+    (seen && s?.type === "city" && !(s.factionId > 0) ? cityOverview(g,s) : "") +
     (!local && seen && e ? T.mapWarning(g, e) : "") +
     (other && !local
       ? '<p class="counsel">' +
@@ -953,7 +1028,7 @@ export function mapView(g, ui, overlay = "", plan) {
         ) +
         "</p>"
       : "") +
-    (!local && s?.type === "city" && seen
+    (!local && s?.type === "city" && !(s.factionId > 0) && seen
       ? btn(
           "inspectCity:" + s.id,
           t("Сведения о поселении", "Settlement details"),
@@ -1745,6 +1820,166 @@ export function magicView(g) {
     '</section></div><section class="panel veil-stage-panel">' +
     stageBlock +
     "</section></main>"
+  );
+}
+export function kingdomsView(g, ui) {
+  const list = [...(g.kingdoms || [])];
+  const tab = ui.kingdomTab || "list";
+  const allAiCities = (g.sites || []).filter(
+    (s) => s.type === "city" && s.factionId > 0,
+  );
+  const totalArmies = (g.armies || []).reduce((a, m) => a + (m.level || 0), 0);
+  const playerWars = list.filter((k) => W.isAtWar(g, k.id, 0)).length;
+
+  if (!g.finished && !list.length) {
+    return (
+      '<main class="page kingdoms-page"><div class="veil-hero"><h2>' +
+      t("Эпоха Королевств", "Age of Kingdoms") +
+      "</h2><p>" +
+      t(
+        "Свободные поселения и возрождающиеся королевства начнут появляться на карте после закрытия всех 3 волн Пелены в этом мире.",
+        "Free settlements and rising kingdoms will begin emerging across the map once all 3 Veil waves are sealed in this world.",
+      ) +
+      "</p></div></main>"
+    );
+  }
+
+  list.sort((a, b) => {
+    const wa = W.isAtWar(g, a.id, 0) ? 1 : 0;
+    const wb = W.isAtWar(g, b.id, 0) ? 1 : 0;
+    if (wb !== wa) return wb - wa;
+    return W.factionPop(g, b.id) - W.factionPop(g, a.id) || a.id - b.id;
+  });
+
+  const rows = list.length
+    ? list
+        .map((k) => {
+          const towns = W.factionCities(g, k.id);
+          const pop = W.factionPop(g, k.id);
+          const armyPow = W.factionArmyPower(g, k.id);
+          const armyCnt = W.factionArmies(g, k.id).length;
+          const warPlayer = W.isAtWar(g, k.id, 0);
+          const otherWars = (k.wars || [])
+            .filter((id) => id > 0)
+            .map((id) => W.kingdomById(g, id)?.name?.[lang])
+            .filter(Boolean);
+          const seenTowns = towns
+            .filter((c) => g.seen[W.idx(c.x, c.y, g)])
+            .sort((a, b) => b.humans - a.humans);
+          const seenCapital = seenTowns[0] || null;
+          return (
+            '<div class="kingdom-row' +
+            (warPlayer ? " at-war" : "") +
+            '">' +
+            '<div class="kingdom-id">' +
+            W.flagSvg(k, 34) +
+            "<div><b>" +
+            esc(W.kingdomTitle(g, k, lang)) +
+            "</b><small>" +
+            t("Городов: ", "Towns: ") +
+            towns.length +
+            " · " +
+            t("Население: ", "Pop: ") +
+            pop +
+            " · " +
+            t("Армия: ", "Army: ") +
+            armyPow +
+            (armyCnt ? " (" + armyCnt + ")" : "") +
+            (otherWars.length
+              ? " · " + t("Война с: ", "At war with: ") + esc(otherWars.join(", "))
+              : "") +
+            "</small></div></div>" +
+            '<div class="kingdom-actions">' +
+            '<span class="k-status ' +
+            (warPlayer ? "war" : otherWars.length ? "busy" : "peace") +
+            '">' +
+            (warPlayer
+              ? t("⚔ Война с вами", "⚔ At war with you")
+              : otherWars.length
+                ? t("Воюет", "At war")
+                : t("Мир", "Peace")) +
+            "</span>" +
+            (seenCapital
+              ? btn(
+                  "focusKingdom:" + k.id,
+                  t("К столице", "Show capital"),
+                  "pin",
+                  "soft",
+                )
+              : '<span class="k-fog" title="' +
+                esc(
+                  t(
+                    "Города этого королевства ещё не разведаны — поставьте дозорные башни или отправьте разведку.",
+                    "No cities of this kingdom have been explored yet — build watchtowers or scout.",
+                  ),
+                ) +
+                '">' +
+                t("Вне разведки", "Unexplored") +
+                "</span>") +
+            (!warPlayer
+              ? btn(
+                  "askWar:" + k.id,
+                  t("Объявить войну", "Declare war"),
+                  "swords",
+                  "danger",
+                )
+              : "") +
+            "</div></div>"
+          );
+        })
+        .join("")
+    : '<p class="counsel">' +
+      t(
+        "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
+        "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
+      ) +
+      "</p>";
+
+  return (
+    '<main class="page kingdoms-page' +
+    (tab === "map" ? " polmap-mode" : "") +
+    '">' +
+    '<div class="kingdoms-head"><div><h2>' +
+    t("Королевства мира #", "Kingdoms of World #") +
+    W.worldNumber(g) +
+    "</h2><small>" +
+    t("Держав: ", "Realms: ") +
+    list.length +
+    " · " +
+    t("Чужих городов: ", "Foreign towns: ") +
+    allAiCities.length +
+    " · " +
+    t("Армии в поле: ", "Armies in field: ") +
+    totalArmies +
+    " · " +
+    t("Войн с вами: ", "Wars with you: ") +
+    playerWars +
+    '</small></div><div class="kingdoms-tabs">' +
+    btn(
+      "kingdomTab:list",
+      t("Список королевств", "Kingdoms list"),
+      "flagpost",
+      tab === "list" ? "primary" : "soft",
+    ) +
+    btn(
+      "kingdomTab:map",
+      t("Политическая карта", "Political map"),
+      "map",
+      tab === "map" ? "primary" : "soft",
+    ) +
+    "</div></div>" +
+    (tab === "map"
+      ? '<section class="polmap-wrap"><canvas id="political-map" aria-label="' +
+        t("Политическая карта королевств", "Political map of kingdoms") +
+        '"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
+        t("Ваше королевство", "Your realm") +
+        '</span><span><i style="background:#ff5b77"></i>' +
+        t("Линии активных войн", "Active war fronts") +
+        "</span><small>" +
+        t("Нажмите на любую державу, чтобы перейти к её столице на карте", "Click any realm to jump to its capital on the map") +
+        "</small></div></section>"
+      : '<section class="kingdoms-list">' + rows + "</section>") +
+    "</main>"
   );
 }
 export function guide(page = "basics") {

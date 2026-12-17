@@ -78,11 +78,11 @@ const LEGACY_FACTORS = { damage: 10, hunter: 20, hp: 100, absorb: 10 };
 export const fresh = () => ({ pile: [], store: [], next: 1, work: 0, autoTier: 0, notifyTier: 3 });
 export const type = i => i.equipmentClass + (i.slot === "armour" ? 3 : 0);
 export const order = (a, b) => b.tier - a.tier || type(a) - type(b) || b.id - a.id;
-export const smiths = g => g.sites.filter(c => c.type === "city" && c.resourseLevel.ore > 0);
+export const smiths = g => g.sites.filter(c => c.type === "city" && !(c.factionId > 0) && c.resourseLevel.ore > 0);
 export const maximum = g => smiths(g).reduce((n, c) => Math.max(n, c.resourseLevel.ore), 0);
 export const inTown = g => {
   const p = g.parties.find(q => q.id === g.selected);
-  return !g.battle && !!p && !p.plane && g.sites.some(c => c.type === "city" && c.x === p.x && c.y === p.y);
+  return !g.battle && !!p && !p.plane && g.sites.some(c => c.type === "city" && !(c.factionId > 0) && c.x === p.x && c.y === p.y);
 };
 
 export function kingdomPower(g) {

@@ -301,6 +301,11 @@
 }
 .arena .sprite.beasts-a { background-image: url(assets/beasts-a.webp); }
 .arena .sprite.beasts-b { background-image: url(assets/beasts-b.webp); }
+.arena .sprite.kingdom-soldiers {
+  background-image: url(assets/kingdom-soldiers.webp);
+  background-size: 400% 600%;
+  background-position-y: calc(var(--row) * 100% / 5);
+}
 .arena .down .sprite {
   transform: rotate(-62deg) scale(0.55);
 }
@@ -2797,4 +2802,167 @@
 .veil-pill.shadow {
   background: #5b2288;
   color: #f2d4ff;
+}
+/* Age of Kingdoms UI & Political Map */
+.foreign-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #13253de6;
+  border: 1px solid #3c5d82;
+}
+.foreign-banner b {
+  display: block;
+  color: #f3e5bf;
+  font-size: 0.96em;
+}
+.foreign-banner small {
+  display: block;
+  color: #9ab3cf;
+  font-size: 0.82em;
+}
+.kingdom-flag {
+  flex: none;
+  display: block;
+}
+.kingdoms-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.kingdoms-page.polmap-mode {
+  max-width: none;
+  padding: 12px 18px 18px;
+}
+.kingdoms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #13263fe6, #0d1a2ee6);
+  border: 1px solid #2b4565;
+}
+.kingdoms-head h2 {
+  margin: 0 0 4px;
+  color: #f5e6c4;
+}
+.kingdoms-head small {
+  color: #9cb4cf;
+}
+.kingdoms-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kingdoms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kingdom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #102137d9;
+  border: 1px solid #284260;
+}
+.kingdom-row.at-war {
+  border-color: #c7415b;
+  background: linear-gradient(135deg, #2b1322e0, #16182be0);
+}
+.kingdom-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 240px;
+}
+.kingdom-id b {
+  display: block;
+  color: #f5e8ca;
+  font-size: 1.02em;
+}
+.kingdom-id small {
+  display: block;
+  color: #9cb4cf;
+  font-size: 0.85em;
+  margin-top: 2px;
+}
+.kingdom-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.k-status {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+.k-status.peace {
+  background: #144337;
+  color: #9cf0cf;
+}
+.k-status.busy {
+  background: #5c3a14;
+  color: #ffe0a8;
+}
+.k-status.war {
+  background: #75182b;
+  color: #ffd3dc;
+}
+.k-fog {
+  font-size: 0.82em;
+  color: #7d96b3;
+  padding: 4px 8px;
+}
+.polmap-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #0a1524;
+  border: 1px solid #2a4362;
+  border-radius: 14px;
+  padding: 10px;
+}
+#political-map {
+  width: 100%;
+  height: min(76vh, 780px);
+  display: block;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.polmap-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  font-size: 0.85em;
+  color: #b4c8df;
+  padding: 2px 6px;
+}
+.polmap-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.polmap-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.polmap-legend small {
+  color: #88a3c2;
+  margin-left: auto;
 }

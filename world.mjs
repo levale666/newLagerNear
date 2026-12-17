@@ -14,7 +14,48 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.11c";
+import {
+  ensureKingdomState,
+  kingdomById,
+  factionCities,
+  factionPop,
+  factionSmiths,
+  factionArmies,
+  factionArmyPower,
+  kingdomTier,
+  kingdomCityStage,
+  kingdomTitle,
+  isAtWar,
+  setWar,
+  armyAt,
+  hostileArmyAt,
+  potentialDraft,
+  drawFlag,
+  flagSvg,
+  drawPoliticalMap,
+  kingdomsTurn,
+} from "./kingdoms.mjs";
+export {
+  ensureKingdomState,
+  kingdomById,
+  factionCities,
+  factionPop,
+  factionSmiths,
+  factionArmies,
+  factionArmyPower,
+  kingdomTier,
+  kingdomCityStage,
+  kingdomTitle,
+  isAtWar,
+  setWar,
+  armyAt,
+  hostileArmyAt,
+  potentialDraft,
+  drawFlag,
+  flagSvg,
+  drawPoliticalMap,
+};
+export const VERSION = "0.12";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -93,9 +134,24 @@ export const enemyAt = (g, p = party(g)) => {
     (e) => e.x === p.x && e.y === p.y && (e.plane ? 1 : 0) === plane,
   );
 };
+export const foeAt = (g, p = party(g)) =>
+  enemyAt(g, p) || (!isShadow(p) ? hostileArmyAt(g, p) : null);
 export const blockingEnemy = (g, p = party(g)) =>
-  isSouls(g, p) ? null : enemyAt(g, p);
-export const cities = (g) => g.sites.filter((s) => s.type === "city");
+  isSouls(g, p) ? null : foeAt(g, p);
+export const allCities = (g) => g.sites.filter((s) => s.type === "city");
+export const cities = (g) =>
+  g.sites.filter((s) => s.type === "city" && !(s.factionId > 0));
+export const hostileCityNear = (g, p = party(g)) => {
+  if (!p || isShadow(p)) return null;
+  return (
+    allCities(g).find(
+      (c) =>
+        (c.factionId || 0) > 0 &&
+        isAtWar(g, c.factionId, 0) &&
+        distance(c, p) <= 1,
+    ) || null
+  );
+};
 export const tile = (g, p) => g.terrain[idx(p.x, p.y, g)];
 export const sum = (bag) => Object.values(bag).reduce((a, b) => a + b, 0);
 export const bag = () => Object.fromEntries(RES.map((k) => [k, 0]));
@@ -154,7 +210,8 @@ export function visionSources(g, plane = 0) {
   for (const p of g.parties)
     if (!p.plane) out.push({ x: p.x, y: p.y, r: vision });
   for (const s of g.sites) {
-    if (s.type === "city") out.push({ x: s.x, y: s.y, r: cityVision(s) });
+    if (s.type === "city" && !(s.factionId > 0))
+      out.push({ x: s.x, y: s.y, r: cityVision(s) });
     else if (s.type === "tower") {
       const r = towerVision(g, s);
       if (r > 0) out.push({ x: s.x, y: s.y, r });
@@ -501,6 +558,10 @@ export function newGame(
     veilSealed: false,
     crisis: null,
     shadow: null,
+    kingdoms: [],
+    nextKingdom: 1,
+    armies: [],
+    nextArmy: 1,
     militia: [],
     nextMilitia: 1,
     seed,
@@ -694,6 +755,14 @@ const FAIL = {
     "Встаньте на открытый Разрыв Пелены.",
     "Move onto an open Veil Tear.",
   ),
+  hostileCity: pair(
+    "Этот город принадлежит враждебному королевству.",
+    "This settlement belongs to a hostile kingdom.",
+  ),
+  foreignCity: pair(
+    "Это чужое поселение — здесь доступна только торговля и отдых.",
+    "This is a foreign settlement — only trade and resting are available here.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -714,7 +783,10 @@ export function can(g, action, target) {
   const p = party(g),
     shadow = isShadow(p),
     s = siteAt(g, p),
-    atCity = !shadow && s?.type === "city",
+    atAnyCity = !shadow && s?.type === "city",
+    atCity = atAnyCity && !(s.factionId > 0),
+    atForeignCity = atAnyCity && s.factionId > 0,
+    foreignHostile = atForeignCity && isAtWar(g, s.factionId, 0),
     team = crew(g),
     enemy = blockingEnemy(g, p);
   if (g.battle) return "active";
@@ -740,7 +812,23 @@ export function can(g, action, target) {
     ].includes(action) &&
     !atCity
   )
-    return "city";
+    return atForeignCity ? "foreignCity" : "city";
+  if (action === "trade") {
+    if (!atForeignCity) return "city";
+    if (foreignHostile) return "hostileCity";
+    if (!sum(p.res)) return "empty";
+    if (p.fatigue > 23) return "fatigue";
+    if (p.move < 3) return "time";
+    return null;
+  }
+  if (action === "assault") {
+    const hc = hostileCityNear(g, p);
+    if (!hc) return "stage";
+    if (!crew(g, p.id).some((h) => h.groupId === 1 && heroAlive(h))) return "stage";
+    if (p.fatigue > 23) return "fatigue";
+    if (p.move < 6) return "time";
+    return null;
+  }
   let hours = 0,
     maxFatigue = Infinity;
   switch (action) {
@@ -751,7 +839,7 @@ export function can(g, action, target) {
         !shadow &&
         tile(g, p) === 5 &&
         tile(g, target) === 5 &&
-        !atCity &&
+        !atAnyCity &&
         siteAt(g, target)?.type !== "city"
       )
         return "water";
@@ -783,7 +871,7 @@ export function can(g, action, target) {
       maxFatigue = 23;
       break;
     case "pave":
-      if (atCity) return "cityRoad";
+      if (atAnyCity) return "cityRoad";
       if (tile(g, p) === 5) return "waterRoad";
       if (hasRoad(g, p)) return "hasRoad";
       if ((p.res.stones || 0) < roadCost(g, p)) return "resources";
@@ -791,6 +879,7 @@ export function can(g, action, target) {
       maxFatigue = 23;
       break;
     case "camp":
+      if (foreignHostile) return "hostileCity";
       hours = 5;
       break;
     case "recover":
@@ -898,6 +987,28 @@ function needs(g, s) {
   s.resourseNeed[RES[roll(g, 0, 5)]] /= 2;
   s.resourseNeed[RES[roll(g, 0, 5)]] *= 2;
   s.policy = cityPolicy(s);
+}
+function createKingdomCity(g, pos, factionId) {
+  const id = g.nextSite++;
+  const nameSeed = { seed: g.seed ^ Math.imul(id, 2654435761) };
+  const s = {
+    id,
+    type: "city",
+    factionId,
+    x: pos.x,
+    y: pos.y,
+    name: townName(g, (length) => Math.floor(random(nameSeed) * length)),
+    humans: roll(g, 3, 8),
+    growth: 3,
+    resourseLevel: bag(),
+    resourseCurrent: bag(),
+    altar: 0,
+    hub: false,
+    capital: false,
+  };
+  needs(g, s);
+  g.sites.push(s);
+  return s;
 }
 function build(g, p) {
   spend(p, buildCost(g, p));
@@ -1178,7 +1289,7 @@ function consecrateArea(g, p) {
   return { power, tiles: chosen.length, dirtyCleared, cleared, spawned, bosses };
 }
 function spawnTear(g) {
-  const towns = cities(g);
+  const towns = allCities(g);
   const okTile = (pt) =>
     valid(pt.x, pt.y, g) &&
     tile(g, pt) !== 5 &&
@@ -1413,6 +1524,10 @@ function snapshotCurrentWorld(g) {
     victoryDay: g.victoryDay ?? null,
     crisis: g.crisis ? structuredClone(g.crisis) : null,
     shadow: g.shadow ? structuredClone(g.shadow) : null,
+    kingdoms: structuredClone(g.kingdoms || []),
+    armies: structuredClone(g.armies || []),
+    nextKingdom: g.nextKingdom || 1,
+    nextArmy: g.nextArmy || 1,
     terrain: packRle(g.terrain),
     rich: packRle(g.rich),
     seen: packRle(g.seen),
@@ -1441,6 +1556,10 @@ function restoreWorldSnapshot(g, snap) {
   else delete g.victoryDay;
   g.crisis = snap.crisis ? structuredClone(snap.crisis) : null;
   g.shadow = snap.shadow ? structuredClone(snap.shadow) : null;
+  g.kingdoms = structuredClone(snap.kingdoms || []);
+  g.armies = structuredClone(snap.armies || []);
+  g.nextKingdom = Math.max(g.nextKingdom || 1, snap.nextKingdom || 1);
+  g.nextArmy = Math.max(g.nextArmy || 1, snap.nextArmy || 1);
   g.terrain = unpackRle(snap.terrain, n);
   g.rich = unpackRle(snap.rich, n);
   g.seen = unpackRle(snap.seen, n);
@@ -1677,6 +1796,8 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
   g.finished = false;
   g.crisis = null;
   g.shadow = null;
+  g.kingdoms = [];
+  g.armies = [];
   delete g.victoryDay;
   delete g.scry;
   g.day = 0;
@@ -1895,6 +2016,104 @@ export function act(g, key) {
         "Delivered to " + s.name.en + " · " + manifest(1) + ".",
       );
     }
+    case "trade": {
+      s.policy ??= cityPolicy(s);
+      let earned = 0,
+        sold = 0;
+      for (const k of RES) {
+        const qty = p.res[k] || 0;
+        if (!qty) continue;
+        const rate = s.policy[k] >= 2 || (s.resourseCurrent[k] || 0) < 20 ? 2 : 1;
+        earned += qty * rate;
+        sold += qty;
+        s.resourseCurrent[k] = (s.resourseCurrent[k] || 0) + qty;
+        p.res[k] = 0;
+      }
+      g.gold += earned;
+      spend(p, 3);
+      const fk = kingdomById(g, s.factionId);
+      return done(
+        g,
+        "Торговля в " +
+          s.name.ru +
+          (fk ? " (" + fk.name.ru + ")" : "") +
+          " · Продано " +
+          sold +
+          " ед. за " +
+          earned +
+          " золота.",
+        "Traded in " +
+          s.name.en +
+          (fk ? " (" + fk.name.en + ")" : "") +
+          " · Sold " +
+          sold +
+          " units for " +
+          earned +
+          " gold.",
+      );
+    }
+    case "assault": {
+      const hc = hostileCityNear(g, p);
+      if (!hc) return refusal("stage");
+      const fk = kingdomById(g, hc.factionId);
+      const dmg = Math.max(1, partyLineLevel(g, p));
+      const popLoss = Math.min(dmg, hc.humans);
+      hc.humans -= popLoss;
+      const def = hc.resourseLevel?.gems || 0;
+      const pct = def > 0 ? Math.min(0.35, 0.03 + 0.32 * (def / (def + 120))) : 0;
+      const line = crew(g, p.id).filter(
+        (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
+      );
+      if (pct > 0 && line.length) {
+        for (const h of line) {
+          const hit = Math.max(1, Math.round(maxHealth(h, crew(g, p.id)) * pct));
+          h.health.damage = Math.min(
+            h.health.mainStat * 100,
+            h.health.damage + hit,
+          );
+        }
+        syncHealth(crew(g, p.id));
+      }
+      spend(p, 6);
+      let plunder = 0;
+      const fell = hc.humans <= 0;
+      if (fell) {
+        plunder = Math.max(50, townLevel(hc) * 20);
+        g.gold += plunder;
+        g.sites = g.sites.filter((o) => o !== hc);
+        if (fk && !factionCities(g, fk.id).length) {
+          g.armies = (g.armies || []).filter((a) => a.factionId !== fk.id);
+          for (const other of g.kingdoms || []) {
+            other.wars = (other.wars || []).filter((w) => w !== fk.id);
+          }
+          g.kingdoms = (g.kingdoms || []).filter((q) => q.id !== fk.id);
+        }
+      }
+      return done(
+        g,
+        "Штурм " +
+          hc.name.ru +
+          (fell
+            ? " · Город пал! Трофей +" + plunder + " золота."
+            : " · Жителей −" +
+              popLoss +
+              " (ост. " +
+              hc.humans +
+              ")" +
+              (pct > 0 ? " · Урон от стен ~" + Math.round(pct * 100) + "%." : ".")),
+        "Assault on " +
+          hc.name.en +
+          (fell
+            ? " · City fell! Plunder +" + plunder + " gold."
+            : " · Pop −" +
+              popLoss +
+              " (" +
+              hc.humans +
+              " left)" +
+              (pct > 0 ? " · Wall dmg ~" + Math.round(pct * 100) + "%." : ".")),
+        { kind: "battle" },
+      );
+    }
     case "recruit": {
       const cost = recruitmentCost(g.heroes, p.id);
       spend(p, cost.hours);
@@ -1945,25 +2164,61 @@ export const townStage = (c) => {
   const lv = townLevel(c);
   return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
 };
+export function declareWarOn(g, kingdomId) {
+  const k = kingdomById(g, Number(kingdomId));
+  if (!k) return refusal("stage");
+  k.manualWar = true;
+  setWar(g, 0, k.id, true);
+  return done(
+    g,
+    "Вы объявили войну державе «" + kingdomTitle(g, k, "ru") + "»!",
+    'You declared war on "' + kingdomTitle(g, k, "en") + '"!',
+    { kind: "siege" },
+  );
+}
+export function tradeValue(g, p = party(g), s = siteAt(g, p)) {
+  if (!p || !s || s.type !== "city" || !(s.factionId > 0)) return 0;
+  const pol = s.policy || cityPolicy(s);
+  let earned = 0;
+  for (const k of RES) {
+    const qty = p.res[k] || 0;
+    if (!qty) continue;
+    earned += qty * (pol[k] >= 2 || (s.resourseCurrent?.[k] || 0) < 20 ? 2 : 1);
+  }
+  return earned;
+}
 export const roadNeed = (a, b) => Math.max(2, distance(a, b));
 export function roadLinks(g, s) {
-  return cities(g).filter(
-    (c) => c !== s &&
+  const fid = s.factionId || 0;
+  return factionCities(g, fid).filter(
+    (c) =>
+      c !== s &&
       Math.max(s.resourseLevel.stones, c.resourseLevel.stones) >= roadNeed(s, c),
   );
 }
 function updateCity(g, s, report) {
-  if (g.enemies.some((e) => !e.plane && distance(e, s) <= 1)) return;
+  const fid = s.factionId || 0;
+  const isPlayer = fid === 0;
+  if (
+    g.enemies.some((e) => !e.plane && distance(e, s) <= 1) ||
+    (g.armies || []).some(
+      (a) => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, s) <= 1,
+    )
+  )
+    return;
   const stock = s.resourseCurrent,
     lv = s.resourseLevel,
     t = tile(g, s);
   const yieldToday = Math.floor(
     (roll(g, 0, s.humans) * g.rich[idx(s.x, s.y, g)]) / 5,
   );
-  recordSupply(g, s, RES[t], yieldToday, "harvest");
+  if (isPlayer) recordSupply(g, s, RES[t], yieldToday, "harvest");
   stock[RES[t]] += yieldToday;
-  report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
-  if (!s.hub && (!cities(g).some((c) => c.capital) || s.capital)) {
+  if (isPlayer) report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
+  const canUpgrade = isPlayer
+    ? !s.hub && (!cities(g).some((c) => c.capital) || s.capital)
+    : true;
+  if (canUpgrade) {
     s.policy ??= cityPolicy(s);
     const order = ["food", "wood", "stones", "herbs", "ore", "gems"];
     for (
@@ -1972,40 +2227,45 @@ function updateCity(g, s, report) {
       k = order.find((k) => stock[k] >= s.resourseNeed[k])
     ) {
       const price = s.resourseNeed[k];
-      const costs = (report.spent[s.id] ??= {});
-      costs[k] = (costs[k] || 0) + price;
-      recordSupply(g, s, k, -price, "upgrade", lv[k] + 1);
+      if (isPlayer) {
+        const costs = (report.spent[s.id] ??= {});
+        costs[k] = (costs[k] || 0) + price;
+        recordSupply(g, s, k, -price, "upgrade", lv[k] + 1);
+      }
       stock[k] -= price;
       lv[k]++;
       s.resourseNeed[k] = (lv[k] + 1) * 100 * s.policy[k];
-      const n = NAMES.facilities[RES.indexOf(k)];
-      note(
-        g,
-        s.name.ru +
-          " · " +
-          n[0] +
-          " " +
-          lv[k] +
-          " · " +
-          NAMES.res[RES.indexOf(k)][0] +
-          " −" +
-          price +
-          ".",
-        s.name.en +
-          " · " +
-          n[1] +
-          " " +
-          lv[k] +
-          " · " +
-          NAMES.res[RES.indexOf(k)][1] +
-          " −" +
-          price +
-          ".", "build",
-      );
+      if (isPlayer) {
+        const n = NAMES.facilities[RES.indexOf(k)];
+        note(
+          g,
+          s.name.ru +
+            " · " +
+            n[0] +
+            " " +
+            lv[k] +
+            " · " +
+            NAMES.res[RES.indexOf(k)][0] +
+            " −" +
+            price +
+            ".",
+          s.name.en +
+            " · " +
+            n[1] +
+            " " +
+            lv[k] +
+            " · " +
+            NAMES.res[RES.indexOf(k)][1] +
+            " −" +
+            price +
+            ".",
+          "build",
+        );
+      }
     }
   }
   const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
-  recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
+  if (isPlayer) recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
   stock.food -= consumption;
   if (stock.food > 0) s.humans += s.growth + lv.wood;
   if (stock.food < 0) {
@@ -2014,7 +2274,7 @@ function updateCity(g, s, report) {
     if (!s.humans) s.growth = 0;
   }
   const road = lv.stones,
-    capital = cities(g).find((c) => c.capital);
+    capital = isPlayer ? cities(g).find((c) => c.capital) : null;
   if (capital && capital !== s) return;
   // Without a capital the stronger end shares stock. Break equal-level ties once.
   const links = roadLinks(g, s).filter(
@@ -2040,10 +2300,10 @@ function updateCity(g, s, report) {
       const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
       const part = Math.floor(all / (links.length + 1));
       for (const c of links) {
-        recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
+        if (isPlayer) recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
         c.resourseCurrent[k] = part;
       }
-      recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
+      if (isPlayer) recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
       stock[k] = all - part * links.length;
     }
   }
@@ -2091,12 +2351,17 @@ export const defence = (g, c) => c.resourseLevel.gems +
 
 function recallMilitia(g) {
   g.militia = g.militia.filter(m => {
-    const c = cities(g).find(s => s.id === m.cityId);
+    const c = allCities(g).find(s => s.id === m.cityId);
     if (!c) return false;
-    if (g.enemies.some(e => !e.plane && !e.hold && distance(e, m) <= 1)) return true;
+    const fid = c.factionId || 0;
+    if (
+      g.enemies.some(e => !e.plane && !e.hold && distance(e, m) <= 1) ||
+      (g.armies || []).some(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, m) <= 1)
+    ) return true;
     c.humans += m.level * 10;
-    note(g, c.name.ru + " · Вернулись ополченцы · " + m.level * 10,
-      c.name.en + " · Militia returned · " + m.level * 10);
+    if (!fid)
+      note(g, c.name.ru + " · Вернулись ополченцы · " + m.level * 10,
+        c.name.en + " · Militia returned · " + m.level * 10);
     return false;
   });
 }
@@ -2110,8 +2375,8 @@ function intercept(g, e) {
     const loss = Math.min(m.level, e.level);
     m.level -= loss;
     e.level -= loss;
-    const c = cities(g).find(s => s.id === m.cityId);
-    if (c) note(g, c.name.ru + " · Бой ополчения · Потери " + loss * 10 + " · Остаток силы врага " + e.level,
+    const c = allCities(g).find(s => s.id === m.cityId);
+    if (c && !(c.factionId > 0)) note(g, c.name.ru + " · Бой ополчения · Потери " + loss * 10 + " · Остаток силы врага " + e.level,
       c.name.en + " · Militia battle · Lost " + loss * 10 + " people · Enemy strength left " + e.level,"siege");
     if (!e.level) {
       e.gone = true;
@@ -2124,19 +2389,23 @@ function intercept(g, e) {
 }
 
 function musterMilitia(g) {
-  const towns = cities(g);
+  const towns = allCities(g);
   g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
   for (const c of towns) {
-    if (!c.resourseLevel.ore || g.parties.some(p => !p.plane && distance(p, c) === 0) ||
-        g.enemies.some(e => !e.plane && distance(e, c) <= 1)) continue;
+    const fid = c.factionId || 0;
+    if (!c.resourseLevel.ore || (!fid && g.parties.some(p => !p.plane && distance(p, c) === 0)) ||
+        g.enemies.some(e => !e.plane && distance(e, c) <= 1) ||
+        (g.armies || []).some(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, c) <= 1)) continue;
     const guards = g.militia.filter(m => m.cityId === c.id);
     const deployed = guards.reduce((n, m) => n + m.level, 0);
     // Every point represents ten people. All four posts share the town's budget.
     let budget = Math.min(c.resourseLevel.ore, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
     if (budget <= 0) continue;
     const posts = [];
-    const approaches = g.enemies.filter(e => !e.plane && !e.hold && distance(e, c) === 2)
-      .sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
+    const approaches = [
+      ...g.enemies.filter(e => !e.plane && !e.hold && distance(e, c) === 2),
+      ...(g.armies || []).filter(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, c) === 2),
+    ].sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
     for (const e of approaches) {
       if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
       const options = STEPS.map(([dx,dy]) => ({x:c.x+dx, y:c.y+dy}))
@@ -2149,8 +2418,9 @@ function musterMilitia(g) {
       c.humans -= level * 10;
       budget -= level;
       g.militia.push({ ...post, level, type:"militia", cityId:c.id, id:g.nextMilitia++ });
-      note(g, c.name.ru + " · Вышло ополчение · " + level * 10 + " жителей",
-        c.name.en + " · Militia deployed · " + level * 10 + " people");
+      if (!fid)
+        note(g, c.name.ru + " · Вышло ополчение · " + level * 10 + " жителей",
+          c.name.en + " · Militia deployed · " + level * 10 + " people");
     }
   }
 }
@@ -2161,7 +2431,7 @@ function invaders(g) {
   const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
   const targets = g.parties.filter(p => !p.plane && able.has(p.id));
   const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id));
-  const towns = cities(g);
+  const towns = allCities(g);
   const nearest = (e, items) =>
     items.reduce(
       (a, b) => (!a || distance(e, b) < distance(e, a) ? b : a),
@@ -2226,22 +2496,25 @@ function invaders(g) {
       enemyStep(g, e, c);
       continue;
     }
-    const def = garrison(g, c);
-    const rawDef = defence(g, c);
+    const isPlayerCity = !(c.factionId > 0);
+    const def = isPlayerCity ? garrison(g, c) : [];
+    const rawDef = isPlayerCity ? defence(g, c) : c.resourseLevel.gems;
     const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
     const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
     const loss = Math.min(rawLoss, c.humans);
     const hit = Math.min(e.level, effDef);
     c.humans -= loss;
     e.level -= hit;
-    if (hit) {
+    if (hit && def.length) {
       for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
     }
-    note(
-      g,
-      c.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
-      c.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
-    );
+    if (isPlayerCity) {
+      note(
+        g,
+        c.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
+        c.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
+      );
+    }
     if (e.level < 1) {
       e.gone = true;
       guardianFell(g, e);
@@ -2250,7 +2523,9 @@ function invaders(g) {
       const lostName = c.name;
       const wasAnchor = g.crisis?.cityId === c.id;
       g.sites = g.sites.filter((s) => s !== c);
-      note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.", "siege");
+      if (isPlayerCity || g.seen[idx(c.x, c.y, g)]) {
+        note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.", "siege");
+      }
       if (wasAnchor) {
         failCrisis(g, lostName);
         break;
@@ -2482,7 +2757,7 @@ function endDay(g) {
     restore(g, p, h + Math.max(0, p.move - 32));
     p.move = Math.min(p.move, 32);
   }
-  for (const c of cities(g)) updateCity(g, c, report);
+  for (const c of allCities(g)) updateCity(g, c, report);
   revealAll(g);
   forgeMorning(g, report);
   recallMilitia(g);
@@ -2491,7 +2766,26 @@ function endDay(g) {
   musterMilitia(g);
   veilTurn(g);
   if (!g.finished) spawnerTurn(g);
-  else tearTurn(g);
+  else {
+    tearTurn(g);
+    kingdomsTurn(g, {
+      valid,
+      idx,
+      tile,
+      distance,
+      roll,
+      random,
+      note,
+      siteAt,
+      enemyAt,
+      spawnEnemy,
+      createKingdomCity,
+      defence,
+      guardianFell,
+      gainExperience,
+      garrison,
+    });
+  }
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
@@ -2675,9 +2969,15 @@ export function resetPortals(g) {
   delete g.veilSealed;
   g.crisis = null;
   g.shadow = null;
+  g.kingdoms = [];
+  g.armies = [];
   delete g.victoryDay;
   g.sites = g.sites.filter(
-    (s) => s.type !== "seal" && s.type !== "rift" && s.type !== "tear",
+    (s) =>
+      s.type !== "seal" &&
+      s.type !== "rift" &&
+      s.type !== "tear" &&
+      !(s.type === "city" && s.factionId > 0),
   );
   for (const c of cities(g)) c.altar = 0;
   for (const p of g.parties) {
@@ -2842,18 +3142,28 @@ export function adjustGroupSlider(g, partyId, rawValue) {
 }
 export function syncGroupBattle(g, enemy) {
   if (!g || !enemy) return null;
-  if (g.groupBattle && g.groupBattle.enemyId !== enemy.id) {
-    const oldEnemy = g.enemies.find((q) => q.id === g.groupBattle.enemyId);
+  const isArmy = !!(enemy.factionId > 0);
+  if (
+    g.groupBattle &&
+    (g.groupBattle.enemyId !== enemy.id || !!g.groupBattle.isArmy !== isArmy)
+  ) {
+    const oldEnemy = g.groupBattle.isArmy
+      ? (g.armies || []).find((q) => q.id === g.groupBattle.enemyId)
+      : g.enemies.find((q) => q.id === g.groupBattle.enemyId);
     if (!oldEnemy) clearGroupBattle(g);
     else return null;
   }
   const plane = enemy.plane === 1 ? 1 : 0;
   const healthy = healthyOnTile(g, enemy.x, enemy.y, plane);
-  const existing = g.groupBattle?.enemyId === enemy.id ? g.groupBattle : null;
+  const existing =
+    g.groupBattle?.enemyId === enemy.id && !!g.groupBattle.isArmy === isArmy
+      ? g.groupBattle
+      : null;
   if (!existing) {
     if (healthy.length < 2 || enemy.level < 2) return null;
     const gb = {
       enemyId: enemy.id,
+      isArmy,
       x: enemy.x,
       y: enemy.y,
       checkpointEnemy: enemy.level,
@@ -2940,8 +3250,12 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.remaining = Math.max(0, gb.remaining - battle.monsterLevel);
     if (gb.remaining <= 0) {
       if (enemy) {
-        guardianFell(g, enemy);
-        g.enemies = g.enemies.filter((q) => q !== enemy);
+        if (enemy.factionId > 0) {
+          g.armies = (g.armies || []).filter((q) => q !== enemy);
+        } else {
+          guardianFell(g, enemy);
+          g.enemies = g.enemies.filter((q) => q !== enemy);
+        }
       }
       clearGroupBattle(g);
       return { handled: true, reopen: false, finished: "victory" };

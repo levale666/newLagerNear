@@ -147,7 +147,7 @@ export const portrait = (h, cl = "") =>
   '<img class="portrait ' +
   cl +
   '" src="assets/' +
-  (h.groupId === 666 ? "enemy" : "hero") +
+  (h.kingdomUnit ? "soldier" : h.groupId === 666 ? "enemy" : "hero") +
   "-" +
   (h.portrait ?? 0) +
   '.webp" alt="" draggable="false">';
