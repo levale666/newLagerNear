@@ -953,10 +953,19 @@
   accent-color: #ecc17a;
 }
 #overlay[data-view="result"] {
-  width: min(740px, 96vw);
-  max-width: 96vw;
-  max-height: min(94dvh, 960px);
-  margin-top: max(14px, 3dvh);
+  width: min(780px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+}
+#overlay[data-view="result"] .dialog-head {
+  padding: 12px 22px;
+}
+#overlay[data-view="result"] .dialog-body {
+  padding: 14px 22px 18px;
+}
+#overlay[data-view="result"] .result-hero {
+  padding: 6px 12px;
 }
 .result-totals,
 .result-name,
