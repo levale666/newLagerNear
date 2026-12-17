@@ -710,6 +710,28 @@ export function kingdomsTurn(g, api) {
   // 1. Remove kingdoms that lost their last city to monsters before this turn
   cleanupFallen();
 
+  const surfaceMobs = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
+  const surfaceParties = g.parties.filter((q) => !q.plane);
+  const activeArmies = (g.armies || []).filter((a) => a.level > 0);
+  const isThreatNear = (pt, factionId, mobDist, foeDist) => {
+    if (surfaceMobs.some((e) => distance(e, pt) <= mobDist)) return true;
+    if (
+      activeArmies.some(
+        (a) =>
+          a.factionId !== factionId &&
+          isAtWar(g, factionId, a.factionId) &&
+          distance(a, pt) <= foeDist,
+      )
+    )
+      return true;
+    if (
+      isAtWar(g, factionId, 0) &&
+      surfaceParties.some((q) => distance(q, pt) <= foeDist)
+    )
+      return true;
+    return false;
+  };
+
   // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
   {
     const towns = allCities();
@@ -719,8 +741,9 @@ export function kingdomsTurn(g, api) {
       if (g.terrain[k] !== 0 || g.rich[k] < 8) return false;
       const s = siteAt(g, pt);
       if (s && s.type !== "tower") return false;
-      if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) return false;
-      if (enemyAt(g, pt) || armyAt(g, pt)) return false;
+      if (surfaceParties.some((q) => distance(q, pt) <= 3)) return false;
+      if (surfaceMobs.some((e) => distance(e, pt) <= 3)) return false;
+      if (activeArmies.some((a) => distance(a, pt) <= 3)) return false;
       return towns.every((c) => distance(c, pt) > 5);
     };
     let chosen = null;
@@ -788,6 +811,12 @@ export function kingdomsTurn(g, api) {
       k.bonusRoads = (k.bonusRoads || 0) + 1;
     }
 
+    // Halt ALL settlement construction while the kingdom is under siege or active threat (focus on defense!)
+    const recentlySieged =
+      k.lastSiegeDay != null && g.day - k.lastSiegeDay <= 5;
+    const underThreat = myCities.some((c) => isThreatNear(c, k.id, 4, 6));
+    if (recentlySieged || underThreat) continue;
+
     // Expand inside road reach once population supports another town.
     // Early core (first 3 towns): 25 pop/town so Forest & Hills are claimed right at road level 1 (day 5+).
     // Afterwards: 80 pop/town to scale organically without flooding the map.
@@ -822,6 +851,7 @@ export function kingdomsTurn(g, api) {
       if (s && s.type !== "tower") return;
       if (g.parties.some((q) => !q.plane && distance(q, pt) === 0)) return;
       if (enemyAt(g, pt) || armyAt(g, pt)) return;
+      if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = Infinity;
       for (const c of myCities) {
         const d = distance(c, pt);
@@ -1117,6 +1147,10 @@ export function kingdomsTurn(g, api) {
       if (target) {
         if (target === targetCity && distance(a, targetCity) <= 1) {
           // Besiege enemy city!
+          if ((targetCity.factionId || 0) > 0) {
+            const targetK = kingdomById(g, targetCity.factionId);
+            if (targetK) targetK.lastSiegeDay = g.day;
+          }
           const rawDef =
             (targetCity.factionId || 0) === 0
               ? defence(g, targetCity)

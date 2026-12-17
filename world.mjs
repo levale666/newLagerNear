@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12e";
+export const VERSION = "0.12ea";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1020,6 +1020,7 @@ export function can(g, action, target) {
 function assaultCity(g, p, hc) {
   if (!hc) return refusal("stage");
   const fk = kingdomById(g, hc.factionId);
+  if (fk) fk.lastSiegeDay = g.day;
   const dmg = Math.max(1, partyLineLevel(g, p));
   const popLoss = Math.min(dmg, hc.humans);
   hc.humans -= popLoss;
@@ -2656,6 +2657,10 @@ function invaders(g) {
       continue;
     }
     const isPlayerCity = !(c.factionId > 0);
+    if (!isPlayerCity) {
+      const fk = kingdomById(g, c.factionId);
+      if (fk) fk.lastSiegeDay = g.day;
+    }
     const def = isPlayerCity ? garrison(g, c) : [];
     const rawDef = isPlayerCity ? defence(g, c) : c.resourseLevel.gems;
     const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
