@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen } from "./world.mjs";
 import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -131,6 +131,7 @@ export function decode(text, external = false) {
     }
     delete g.veilSealed;
     ensureExit(g);
+    revealHumanSeen(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
     g.size ??= SIZE;

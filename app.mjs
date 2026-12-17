@@ -2140,6 +2140,15 @@ function action(value) {
       }
       return;
     }
+    case "showSite": {
+      const s = g.sites.find((o) => o.id === Number(arg));
+      if (s) {
+        navigation("map");
+        setCell(s, true);
+        updateMap();
+      }
+      return;
+    }
     case "inspectCity":
       ui.cityId = Number(arg);
       modal("inspectCity");

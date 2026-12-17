@@ -7,6 +7,7 @@ import {
   cityVision,
   towerVision,
   computeVisible,
+  computeHumanVisible,
   hasRoad,
   valid,
   vision,
@@ -404,9 +405,11 @@ export function mountMap(canvas, g, events) {
   fogCanvas.width = fogCanvas.height = SIZE;
   const fogCtx = fogCanvas.getContext("2d");
   let vis = new Uint8Array(SIZE * SIZE);
+  let humanVis = new Uint8Array(SIZE * SIZE);
   let shadowVis = new Uint8Array(SIZE * SIZE);
   function rebuildVisibility() {
     vis = computeVisible(g, 0);
+    humanVis = computeHumanVisible(g);
     shadowVis = computeVisible(g, 1);
     fogCtx.clearRect(0, 0, SIZE, SIZE);
     fogCtx.fillStyle = "rgba(10, 17, 29, 0.54)";
@@ -503,7 +506,7 @@ export function mountMap(canvas, g, events) {
         if (g.parties.includes(v) && v.plane === 1) continue;
         const mk = idx(v.x, v.y, g);
         if (!g.seen[mk]) continue;
-        if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk]) continue;
+        if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk] && !humanVis[mk]) continue;
         mini.fillStyle = g.parties.includes(v)
           ? "#ffce64"
           : v.type === "city"
@@ -513,14 +516,16 @@ export function mountMap(canvas, g, events) {
             : v.type === "tower"
               ? "#8df2b8"
               : v.type === "tear"
-                ? "#5ef4ff"
+                ? tearUnstable(v)
+                  ? "#ff95d5"
+                  : "#5ef4ff"
                 : "#ff95ef";
         mini.beginPath();
         const marker = g.parties.includes(v) ? travel.sample(v) : v;
         mini.arc(
           (marker.x - .5) * ratio,
           (marker.y - .5) * ratio,
-          v === party(g) ? 5 : 3,
+          v === party(g) ? 5 : v.type === "tear" ? 4.5 : 3,
           0,
           Math.PI * 2,
         );
@@ -663,15 +668,17 @@ export function mountMap(canvas, g, events) {
     }
     const known = g.seen[k],
       liveVis = !!vis[k],
+      humanWatch = !!humanVis[k],
+      veilVis = liveVis || humanWatch,
       rawSpot = siteAt(g, cell),
       spot =
         rawSpot &&
         ((rawSpot.type !== "rift" && rawSpot.type !== "tear") ||
           rawSpot.discovered ||
-          liveVis)
+          veilVis)
           ? rawSpot
           : null,
-      enemy = liveVis ? enemyAt(g, cell) : null;
+      enemy = veilVis ? enemyAt(g, cell) : null;
     const title = known
       ? spot
         ? siteName(spot, lang)
@@ -709,7 +716,12 @@ export function mountMap(canvas, g, events) {
       const r = towerVision(g, spot);
       info.push(r ? t("Обзор ", "Vision ") + r : t("Ослеплена врагом", "Blinded by enemy"));
     }
-    if (known && !liveVis) info.push(t("Вне зоны обзора", "Out of sight"));
+    if (known && !liveVis)
+      info.push(
+        humanWatch
+          ? t("Дозор людей (видны монстры и разрывы)", "Human watch (monsters & Tears visible)")
+          : t("Вне зоны обзора", "Out of sight"),
+      );
     if (known && spot?.type === "city" && g.crisis?.cityId === spot.id)
       info.push(t("Очаг разрыва Пелены", "Veil rift anchor"));
     if (known && spot?.type === "rift")
@@ -1266,11 +1278,13 @@ export function mountMap(canvas, g, events) {
         if (kind === "enemy" && v.plane === 1) return;
         if (
           !g.seen[key] ||
-          ((kind === "enemy" || kind === "army") && !vis[key]) ||
+          (kind === "enemy" && !vis[key] && !humanVis[key]) ||
+          (kind === "army" && !vis[key]) ||
           (kind === "site" &&
             (v.type === "rift" || v.type === "tear") &&
             !v.discovered &&
-            !vis[key]) ||
+            !vis[key] &&
+            !humanVis[key]) ||
           pos.x < left ||
           pos.x > right ||
           pos.y < top ||

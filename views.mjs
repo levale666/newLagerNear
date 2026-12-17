@@ -847,6 +847,7 @@ export function mapView(g, ui, overlay = "", plan) {
     selKey = W.idx(sel.x, sel.y, g),
     seen = shadow ? true : g.seen[selKey],
     liveVis = shadow ? W.isVisible(g, sel, 1) : seen && W.isVisible(g, sel, 0),
+    veilVis = shadow ? liveVis : seen && (liveVis || W.isHumanVisible(g, sel)),
     local = W.distance(sel, p) === 0,
     en = W.blockingEnemy(g, p),
     rawS = shadow
@@ -857,11 +858,11 @@ export function mapView(g, ui, overlay = "", plan) {
       : rawS &&
           ((rawS.type !== "rift" && rawS.type !== "tear") ||
             rawS.discovered ||
-            liveVis)
+            veilVis)
         ? rawS
         : null,
     tr = W.tile(g, sel),
-    e = liveVis
+    e = veilVis
       ? W.enemyAt(g, { x: sel.x, y: sel.y, plane: shadow ? 1 : 0 })
       : null,
     other = g.parties.find(
@@ -1621,6 +1622,7 @@ export function magicView(g) {
           .join(", ")
       : t("нет", "none");
     const nextTearDay = Math.ceil((g.day + 1) / 10) * 10;
+    const tearSpot = !!(tear && (W.isShadow(p) || W.siteVisible(g, tear)));
     const tearStatus = tear
       ? W.tearUnstable(tear)
         ? '<span class="veil-pill danger">' +
@@ -1629,7 +1631,7 @@ export function magicView(g) {
         : '<span class="veil-pill shadow">' +
           (W.isShadow(p)
             ? t("Разрыв открыт · виден в Изнанке", "Tear open · visible in Shadow World")
-            : W.siteVisible(g, tear)
+            : tearSpot
               ? t("Разрыв открыт · обнаружен на карте", "Tear open · spotted on map")
               : t("Разрыв открыт · скрыт в тумане", "Tear open · hidden in fog")) +
           "</span>"
@@ -1637,13 +1639,35 @@ export function magicView(g) {
         t("Ожидание Разрыва · день ", "Next Tear · day ") +
         nextTearDay +
         "</span>";
+    const tearRow = tearSpot
+      ? '<div class="veil-anchor-row">' +
+        "<div><b>" +
+        t("Активный Разрыв Пелены", "Active Veil Tear") +
+        " · " +
+        tear.x +
+        ", " +
+        tear.y +
+        "</b><small>" +
+        (W.tearUnstable(tear)
+          ? t("⚠ Нестабилен — скоро закроется!", "⚠ Unstable — closing soon!")
+          : W.isShadow(p)
+            ? t("Виден из Изнанки · выход обратно в мир", "Visible in Shadow World · exit to surface")
+            : W.isVisible(g, tear, 0)
+              ? t("В зоне вашего обзора", "In your direct vision")
+              : t("Замечен дозором городов людей", "Spotted by human city watch")) +
+        "</small></div>" +
+        btn("showSite:" + tear.id, t("Показать на карте", "Show on map"), "pin", "primary") +
+        "</div>"
+      : "";
     const bossesInShadow = W.shadowBosses(g);
     stageBlock =
       '<div class="veil-stage-head"><h3>' +
       t("Стадия зачистки · Изнанка и Разрывы Пелены", "Cleansing stage · Shadow World & Veil Tears") +
       "</h3>" +
       tearStatus +
-      "</div><p>" +
+      "</div>" +
+      tearRow +
+      "<p>" +
       t(
         "Все 3 волны закрыты: рост Пелены в этом мире остановлен. В дни, кратные 10, в мире открывается временный Разрыв Пелены (8–12 ходов). Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) воплощает в Изнанке Сверхбосса из самого крупного сгустка.",
         "All 3 waves are sealed: Veil growth in this world has stopped. On days divisible by 10, a temporary Veil Tear opens (8–12 turns). It releases monsters, yet companies can step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil manifests a Shadow Superboss from the densest cell.",

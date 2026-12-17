@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12ea";
+export const VERSION = "0.12f";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -299,6 +299,46 @@ export function computeVisible(g, plane = 0) {
   }
   return vis;
 }
+export function humanVisionSources(g) {
+  const out = [];
+  for (const s of g.sites || []) {
+    if (s.type === "city" && s.factionId > 0)
+      out.push({ x: s.x, y: s.y, r: cityVision(s) });
+  }
+  return out;
+}
+export function isHumanVisible(g, pos) {
+  if (!pos || pos.plane === 1) return false;
+  for (const src of humanVisionSources(g)) {
+    const dx = pos.x - src.x, dy = pos.y - src.y;
+    if (dx * dx + dy * dy <= src.r * src.r) return true;
+  }
+  return false;
+}
+export function isVeilVisible(g, pos, plane = pos?.plane === 1 ? 1 : 0) {
+  if (plane === 1) return isVisible(g, pos, 1);
+  return isVisible(g, pos, 0) || isHumanVisible(g, pos);
+}
+export function computeHumanVisible(g) {
+  const n = g.size;
+  const vis = new Uint8Array(n * n);
+  for (const { x: cx, y: cy, r } of humanVisionSources(g)) {
+    const r2 = r * r;
+    const y0 = Math.max(1, cy - r), y1 = Math.min(n, cy + r);
+    const x0 = Math.max(1, cx - r), x1 = Math.min(n, cx + r);
+    for (let y = y0; y <= y1; y++) {
+      const dy2 = (y - cy) * (y - cy);
+      const row = (y - 1) * n - 1;
+      for (let x = x0; x <= x1; x++) {
+        if ((x - cx) * (x - cx) + dy2 <= r2) vis[row + x] = 1;
+      }
+    }
+  }
+  return vis;
+}
+export function revealHumanSeen(g) {
+  for (const src of humanVisionSources(g)) reveal(g, src, src.r);
+}
 export function reveal(g, p, r = vision) {
   if (p?.plane === 1) return;
   const r2 = r * r;
@@ -316,11 +356,12 @@ export function reveal(g, p, r = vision) {
 export function siteVisible(g, s) {
   if (!s) return false;
   if (s.type === "rift" || s.type === "tear")
-    return !!(s.discovered || isVisible(g, s, 0));
+    return !!(s.discovered || isVeilVisible(g, s, 0));
   return !!g.seen[idx(s.x, s.y, g)];
 }
 export function revealAll(g) {
   for (const src of visionSources(g, 0)) reveal(g, src, src.r);
+  revealHumanSeen(g);
 }
 export const hasRoad = (g, p) =>
   Array.isArray(g.roads) && g.roads.includes(idx(p.x, p.y, g));
@@ -1144,6 +1185,7 @@ function createKingdomCity(g, pos, factionId) {
   };
   needs(g, s);
   g.sites.push(s);
+  reveal(g, s, cityVision(s));
   return s;
 }
 function build(g, p) {
@@ -1451,7 +1493,7 @@ function spawnTear(g) {
     id: g.nextSite++,
     type: "tear",
     ttl,
-    discovered: isVisible(g, pos, 0),
+    discovered: isVeilVisible(g, pos, 0),
     ...pos,
   };
   g.sites.push(tear);
