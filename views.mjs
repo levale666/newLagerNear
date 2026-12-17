@@ -427,8 +427,8 @@ function field(g, ui) {
         t("Мир за Пеленой (Изнанка)", "Shadow World (Beyond the Veil)") +
         "</b><small>" +
         t(
-          "Ход по любой клетке — 2 ч · Шаг очищает 3×3 · Лечение и стройка недоступны.",
-          "Any tile costs 2 h · Stepping cleanses 3×3 · Healing and building disabled.",
+          "Ход по любой клетке — 2 ч · Шаг очищает клетку · Лечение и стройка недоступны.",
+          "Any tile costs 2 h · Stepping cleanses the tile · Healing and building disabled.",
         ) +
         "</small></div>";
     const exitTearBtn =
@@ -1484,8 +1484,8 @@ export function magicView(g) {
       tearStatus +
       "</div><p>" +
       t(
-        "Все 3 волны закрыты: рост Пелены в этом мире остановлен. В дни, кратные 10, в мире открывается временный Разрыв Пелены (8–12 ходов). Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены, чтобы чистить миазмы шагом (3×3) и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) воплощает в Изнанке Сверхбосса из самого крупного сгустка.",
-        "All 3 waves are sealed: Veil growth in this world has stopped. On days divisible by 10, a temporary Veil Tear opens (8–12 turns). It releases monsters, yet companies can step inside to cleanse miasma by moving (3×3) and Consecration (24 h). Every 50% drop in remaining Veil manifests a Shadow Superboss from the densest cell.",
+        "Все 3 волны закрыты: рост Пелены в этом мире остановлен. В дни, кратные 10, в мире открывается временный Разрыв Пелены (8–12 ходов). Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) воплощает в Изнанке Сверхбосса из самого крупного сгустка.",
+        "All 3 waves are sealed: Veil growth in this world has stopped. On days divisible by 10, a temporary Veil Tear opens (8–12 turns). It releases monsters, yet companies can step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil manifests a Shadow Superboss from the densest cell.",
       ) +
       '</p><div class="veil-metrics">' +
       labelLine(t("Сила Пелены (остаток)", "Remaining Veil strength"), remVeil) +

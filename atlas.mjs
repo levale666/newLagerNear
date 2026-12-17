@@ -27,7 +27,7 @@ import {
   blockingEnemy,
   NAMES,
 } from "./world.mjs";
-import { renderLand, miniature, loadArt, groundReady, scenery } from "./landscape.mjs";
+import { renderLand, miniature, loadArt, groundReady, scenery, dice } from "./landscape.mjs";
 import { landJobs } from "./jobs.mjs";
 import { t, lang } from "./ui.mjs";
 import { createTravel, reduced, rider, readyRider, trail } from "./travel.mjs";
@@ -832,15 +832,18 @@ export function mountMap(canvas, g, events) {
       step = travel.sample(p);
     const phase = step.phase ?? 1;
     if (inShadow) {
+      // Shadow World is a completely separate realm — no surface mountains, rivers or towns.
       ctx.save();
-      ctx.fillStyle = "#120722";
+      ctx.fillStyle = "#090412";
       ctx.fillRect(0, 0, w, h);
-      ctx.globalAlpha = 0.24;
-      terrain(z, d);
-      ctx.restore();
-      ctx.save();
-      ctx.fillStyle = "rgba(18, 6, 36, 0.56)";
-      ctx.fillRect(sx(0.5), sy(0.5), SIZE * z, SIZE * z);
+      const mapL = sx(0.5),
+        mapT = sy(0.5),
+        mapS = SIZE * z;
+      ctx.fillStyle = "#140924";
+      ctx.fillRect(mapL, mapT, mapS, mapS);
+      ctx.strokeStyle = "#6c36a855";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(mapL, mapT, mapS, mapS);
       ctx.restore();
     } else {
       terrain(z, d);
@@ -959,16 +962,40 @@ export function mountMap(canvas, g, events) {
           const i = idx(x, y, g);
           const v = g.veil[i];
           const inVis = !!shadowVis[i];
+          const h1 = dice(x, y, 17);
+          const h2 = dice(x, y, 53);
+          const tx = sx(x - 0.5),
+            ty = sy(y - 0.5);
+          // Distinct Shadow World ground tiles (no surface terrain bleed-through)
           if (v > 0) {
-            const alpha = Math.min(0.84, 0.24 + Math.log1p(v) * 0.11);
+            const lum = Math.round(18 + h1 * 12);
             ctx.fillStyle = inVis
-              ? "rgba(136, 42, 206, " + alpha.toFixed(2) + ")"
-              : "rgba(74, 22, 118, " + (alpha * 0.78).toFixed(2) + ")";
-            ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+              ? "rgb(" + (lum + 14) + "," + Math.round(lum * 0.52) + "," + (lum + 34) + ")"
+              : "rgb(" + (lum + 4) + "," + Math.round(lum * 0.38) + "," + (lum + 18) + ")";
+            ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
+            const alpha = Math.min(0.82, 0.22 + Math.log1p(v) * 0.105);
+            ctx.fillStyle = inVis
+              ? "rgba(148, 46, 224, " + alpha.toFixed(2) + ")"
+              : "rgba(86, 26, 138, " + (alpha * 0.78).toFixed(2) + ")";
+            ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
+            if (z >= 26 && h2 > 0.58) {
+              ctx.fillStyle = inVis ? "rgba(218, 138, 255, 0.16)" : "rgba(162, 92, 220, 0.10)";
+              ctx.beginPath();
+              ctx.ellipse(
+                sx(x) + (h1 - 0.5) * z * 0.3,
+                sy(y) + (h2 - 0.75) * z * 0.3,
+                z * 0.22,
+                z * 0.13,
+                h1 * Math.PI,
+                0,
+                Math.PI * 2,
+              );
+              ctx.fill();
+            }
             if (z > 23) {
               ctx.save();
               ctx.textAlign = "center";
-              ctx.shadowColor = "#0a0314";
+              ctx.shadowColor = "#090212";
               ctx.shadowBlur = 4;
               ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
               ctx.font =
@@ -979,10 +1006,16 @@ export function mountMap(canvas, g, events) {
               ctx.restore();
             }
           } else {
+            const sLum = Math.round(24 + h1 * 10);
             ctx.fillStyle = inVis
-              ? "rgba(42, 68, 92, 0.28)"
-              : "rgba(12, 6, 24, 0.44)";
-            ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+              ? "rgb(" + sLum + "," + (sLum + 10) + "," + (sLum + 24) + ")"
+              : "rgb(" + Math.round(sLum * 0.65) + "," + Math.round((sLum + 6) * 0.68) + "," + Math.round((sLum + 16) * 0.74) + ")";
+            ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
+            if (z >= 30) {
+              ctx.strokeStyle = inVis ? "rgba(116, 178, 214, 0.12)" : "rgba(76, 110, 148, 0.08)";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(tx + 0.5, ty + 0.5, z - 1, z - 1);
+            }
           }
         }
     } else if (mode === "veil") {

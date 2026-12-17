@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.11";
+export const VERSION = "0.11a";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1099,22 +1099,13 @@ function checkShadowSuperboss(g) {
 function cleanseStep(g, p) {
   if (!isShadow(p) || isSouls(g, p)) return { cleared: 0, tiles: 0 };
   ensureShadowState(g);
+  const k = idx(p.x, p.y, g);
   let cleared = 0,
     tiles = 0;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const nx = p.x + dx,
-        ny = p.y + dy;
-      if (!valid(nx, ny, g)) continue;
-      const k = idx(nx, ny, g);
-      if (g.veil[k] > 0) {
-        cleared += g.veil[k];
-        g.veil[k] = 0;
-        tiles++;
-      }
-    }
-  }
-  if (cleared > 0) {
+  if (g.veil[k] > 0) {
+    cleared = g.veil[k];
+    g.veil[k] = 0;
+    tiles = 1;
     g.shadow.cleansed += cleared;
     checkShadowSuperboss(g);
   }
@@ -1278,77 +1269,37 @@ function tearTurn(g) {
         const power = Math.min(bestVal, Math.max(1, g.day));
         if (power > 0) {
           g.veil[bestIdx] -= power;
-          const able = new Set(
-            g.heroes
-              .filter((h) => h.health.damage < h.health.mainStat * 100)
-              .map((h) => h.partyId),
-          );
-          const healthyParties = g.parties.filter(
-            (q) => !q.plane && able.has(q.id),
-          );
-          let nearParty = null,
-            bestDist = 9;
-          for (const q of healthyParties) {
-            const d = distance(tear, q);
-            if (d <= 8 && d < bestDist) {
-              bestDist = d;
-              nearParty = q;
-            }
-          }
-          const towns = cities(g);
-          const nearCity = towns.reduce(
-            (a, b) => (!a || distance(tear, b) < distance(tear, a) ? b : a),
-            null,
-          );
-          const goal = nearParty || nearCity;
           const canSpawnAt = (q) =>
             valid(q.x, q.y, g) &&
             siteAt(g, q)?.type !== "city" &&
             !g.parties.some((p) => !p.plane && distance(p, q) === 0);
-          let validDirs = [];
-          if (goal) {
-            const dx = Math.sign(goal.x - tear.x),
-              dy = Math.sign(goal.y - tear.y);
-            if (dx) validDirs.push({ x: tear.x + dx, y: tear.y });
-            if (dy) validDirs.push({ x: tear.x, y: tear.y + dy });
-            validDirs = validDirs.filter(canSpawnAt);
-          }
-          if (!validDirs.length) {
-            validDirs = STEPS.map(([ax, ay]) => ({
-              x: tear.x + ax,
-              y: tear.y + ay,
-            })).filter(canSpawnAt);
-          }
+          const validDirs = STEPS.map(([ax, ay]) => ({
+            x: tear.x + ax,
+            y: tear.y + ay,
+          })).filter(canSpawnAt);
           if (validDirs.length) {
             const pos = validDirs[roll(g, 0, validDirs.length - 1)];
+            const newAi = roll(g, 1, 6);
+            const newTarget = roll(g, 1, 2);
             const old = enemyAt(g, pos);
             if (old) {
               old.level += power;
               if (!old.boss) {
-                if (nearParty) {
-                  old.target = 2;
-                  old.huntPartyId = nearParty.id;
-                  delete old.targetCityId;
-                } else if (nearCity) {
-                  old.target = 1;
-                  old.targetCityId = nearCity.id;
-                  delete old.huntPartyId;
-                }
-                old.ai = roll(g, 1, 3);
+                old.ai = newAi;
+                old.target = newTarget;
+                delete old.huntPartyId;
+                delete old.targetCityId;
               }
             } else {
-              const mob = {
+              g.enemies.push({
                 id: g.nextEnemy++,
                 ...pos,
                 level: power,
-                ai: roll(g, 1, 3),
-                target: nearParty ? 2 : nearCity ? 1 : 2,
+                ai: newAi,
+                target: newTarget,
                 blood: 0,
                 hold: false,
-              };
-              if (nearParty) mob.huntPartyId = nearParty.id;
-              else if (nearCity) mob.targetCityId = nearCity.id;
-              g.enemies.push(mob);
+              });
             }
           }
         }
