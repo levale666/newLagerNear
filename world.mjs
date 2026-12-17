@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.11b";
+export const VERSION = "0.11c";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -938,15 +938,7 @@ export const spawnPower = (g, c) => Math.min(g.veil[idx(c.x, c.y, g)], Math.max(
 export function spawnEnemy(g, origin, range = 0, guardian = false) {
   let c = origin;
   if (!c) {
-    if (g.finished) {
-      const active = [];
-      for (let i = 0; i < g.veil.length; i++) if (g.veil[i] > 0) active.push(i);
-      if (!active.length) return null;
-      const pick = active[roll(g, 0, active.length - 1)];
-      c = { x: (pick % g.size) + 1, y: Math.floor(pick / g.size) + 1 };
-    } else {
-      c = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
-    }
+    c = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
   }
   let options = [];
   for (let r = range; r < g.size && !options.length; r++) {
