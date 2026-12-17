@@ -2701,8 +2701,41 @@
   font-weight: 600;
 }
 .veil-metrics {
-  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  display: grid;
   gap: 6px 18px;
   margin-top: 10px;
+}
+.wg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.wg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #12243ba6;
+}
+.wg-row.is-current {
+  background: #193454d6;
+  box-shadow: inset 3px 0 0 #efc76c;
+}
+.wg-row b {
+  color: #f3e5bf;
+  display: block;
+}
+.wg-row small {
+  color: #93acc7;
+  font-size: 0.85em;
+}
+.wg-tag {
+  font-size: 0.84em;
+  font-weight: 700;
+  color: #efc76c;
 }

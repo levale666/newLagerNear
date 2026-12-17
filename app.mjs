@@ -156,7 +156,7 @@ function saveControls() {
     (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
 }
 function portalPhaseLabel(game) {
-  if (game.veilSealed || game.finished) return t("Пелена остановлена", "Veil silenced");
+  if (game.finished) return t("Стадия зачистки (3/3)", "Cleansing stage (3/3)");
   if (game.stage === 2) {
     const boss = W.activeBoss(game);
     return (
@@ -178,7 +178,7 @@ function progressControls() {
   const partyBlood = g.parties.filter((p) => p.blood > 0).length;
   const canReset = !g.battle && W.portalResetAvailable(g);
   return labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + t(" · день ", " · day ") + g.day) +
-    labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3" + (g.veilSealed || g.finished ? t(" · закрыты", " · sealed") : "")) +
+    labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3" + (g.finished ? t(" · зачистка", " · cleansing") : "")) +
     labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g)) +
     (guardians ? labelLine(t("Стражи врат", "Rift guardians"), guardians) : "") +
     (spawners ? labelLine(t("Порталы-спаунеры", "Portal spawners"), spawners) : "") +
@@ -1034,53 +1034,95 @@ function drawDialog() {
         btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
     case "leaveWorld": {
-      const dest = W.waygateDestination(g);
-      title =
-        dest.mode === "loop"
-          ? t("Вернуться в Мир ", "Return to World ") + dest.nextNumber + "?"
-          : t("Перейти в другой мир?", "Cross into a new world?");
+      const info = W.worldChoices(g);
+      wide = info.worlds.length > 1;
+      title = t("Врата исхода · Выбор мира", "Waygate · Choose a world");
+      const rows = info.worlds
+        .map((w) => {
+          const status = w.finished
+            ? t("Зачистка (3/3) · Пелена ", "Cleansing (3/3) · Veil ") + w.veil
+            : t("Пелена активна · ", "Veil active · ") + w.closed + "/3";
+          return (
+            '<div class="wg-row' +
+            (w.current ? " is-current" : "") +
+            '"><div><b>' +
+            t("Мир #", "World #") +
+            w.number +
+            " · " +
+            t("День ", "Day ") +
+            w.day +
+            "</b><small>" +
+            status +
+            " · " +
+            t("Города: ", "Towns: ") +
+            w.cities +
+            " · " +
+            t("Враги: ", "Foes: ") +
+            w.monsters +
+            "</small></div>" +
+            (w.current
+              ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
+              : btn("doJump:" + w.index, t("Перейти", "Travel"), "portal", "soft")) +
+            "</div>"
+          );
+        })
+        .join("");
       body =
         "<p>" +
-        (dest.mode === "loop"
-          ? t(
-              "Все отряды перенесутся в сохранённый Мир " +
-                dest.nextNumber +
-                " (день " +
-                dest.day +
-                "). Текущий мир с городами, картой и таймером встанет на паузу до вашего возвращения.",
-              "All companies will move to saved World " +
-                dest.nextNumber +
-                " (day " +
-                dest.day +
-                "). The current world, its cities, map, and day timer will pause until you return.",
-            )
-          : t(
-              "Все отряды, включая пленных, перейдут в новый мир. Текущий мир с поселениями, картой и таймером сохранится на паузе до вашего возвращения.",
-              "All companies, including captives, will enter a new world. This world, its settlements, map, and timer will be saved on pause until you return.",
-            )) +
-        (g.forge.pile.length ? t(" В кузне останутся предметы, включая защищённые. Перенесите их в хранилище. Всего — "," Items left in the smithy, including locked ones, will be lost. Move them to storage. Total — ")+g.forge.pile.length : "") +
-        '</p><div class="dialog-actions confirm-actions">' +
-        (g.forge.pile.length && !W.can(g,"forge") ? btn("world:forge",t("Кузня","Smithy"),"hammer","soft") : "") +
-        btn(
-          "doJump",
-          t("Пройти через врата", "Cross the waygate"),
-          "portal",
-          "primary",
+        t(
+          "Текущий мир со всеми городами, картой, Пеленой и таймером встанет на паузу. Все отряды (включая пленных) перенесутся в выбранный мир в случайные точки.",
+          "The current world pauses with all towns, map, Veil, and day timer intact. All companies (including captives) arrive at random locations in the chosen world.",
         ) +
+        (g.forge.pile.length
+          ? " " +
+            t(
+              "В кузне останутся предметы — перенесите нужные в хранилище. Всего: ",
+              "Items left in the smithy will be lost — move needed ones to the Vault. Total: ",
+            ) +
+            g.forge.pile.length +
+            "."
+          : "") +
+        "</p>" +
+        '<div class="wg-list">' +
+        rows +
+        "</div>" +
+        (!info.canOpenNew
+          ? '<p class="reason">' +
+            t(
+              "Достигнут предел открытых миров (" + info.max + "/" + info.max + "). Выберите любой из сохранённых миров выше.",
+              "Maximum discovered worlds reached (" + info.max + "/" + info.max + "). Choose any saved world above.",
+            ) +
+            "</p>"
+          : "") +
+        '<div class="dialog-actions confirm-actions">' +
+        (g.forge.pile.length && !W.can(g, "forge")
+          ? btn("world:forge", t("Кузня", "Smithy"), "hammer", "soft")
+          : "") +
+        (info.canOpenNew
+          ? btn(
+              "doJump:new",
+              t(
+                "Открыть новый Мир #" + info.nextNumber + " (" + info.nextNumber + "/" + info.max + ")",
+                "Open new World #" + info.nextNumber + " (" + info.nextNumber + "/" + info.max + ")",
+              ),
+              "portal",
+              "primary",
+            )
+          : "") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +
         "</div>";
       break;
     }
     case "win":
-      title = t("Пелена остановлена", "The Veil is silenced");
+      title = t("Стадия зачистки мира", "World cleansing stage");
       body = '<div class="chapter-art win-art"><b>' + t("Все 3 волны закрыты", "All 3 waves sealed") + '</b></div>' +
-        labelLine(t("Спасённый мир","World saved"), "#" + W.worldNumber(g) + t(" · день "," · day ") + (g.victoryDay ?? g.day)) +
+        labelLine(t("Текущий мир","Current world"), "#" + W.worldNumber(g) + t(" · день "," · day ") + (g.victoryDay ?? g.day)) +
         labelLine(t("Сила Пелены (остаток)","Remaining Veil strength"), W.veilTotal(g)) +
         labelLine(t("Сила монстров в мире","World monster strength"), W.monsterTotal(g)) +
-        labelLine(t("Открытых миров в круге","Worlds in ring"), W.savedWorldIndices(g).length) +
+        labelLine(t("Открыто миров","Discovered worlds"), W.worldChoices(g).total + " / " + W.MAX_WORLDS) +
         "<p>" + t(
-          "Мир Пелены больше не создаёт монстров ни в одном мире. Врата исхода теперь вращают экспедицию по кругу уже открытых миров, ставя покинутый мир на паузу.",
-          "The Veil no longer spawns monsters in any world. The Waygate now cycles your expedition through previously visited worlds, pausing each world when you leave it.",
+          "Рост Пелены в этом мире остановлен — новые монстры внутри Пелены больше не рождаются. Оставшаяся Пелена продолжит выпускать стаи в мир, пока полностью не истощится. В других мирах Пелена очищается отдельно.",
+          "Veil growth in this world has stopped — no new monsters grow inside it. The remaining Veil pool will keep releasing packs until completely drained. Other worlds must be cleansed separately.",
         ) + "</p>" +
         btn("close", t("Вернуться к миру","Return to the world"),"map","primary");
       break;
@@ -1594,10 +1636,25 @@ function action(value) {
       ui.buildMenu = arg === "1";
       updateMap();
       return;
-    case "doJump":
+    case "doJump": {
       close();
-      act("exit", true);
+      const target = arg === "new" ? "new" : arg !== undefined && arg !== "" ? Number(arg) : "auto";
+      const r = W.jumpWorld(g, target);
+      if (!showResult(r)) return;
+      disposeMap();
+      setCell(W.party(g), true);
+      ui.cityId = null;
+      ui.view = "map";
+      const off = g.journey?.off;
+      g.journey = { off };
+      g.tutorial = 0;
+      delete g.dawn;
+      persist();
+      render();
+      worldFeedback(screen, "exit", true);
+      modal("arrival");
       return;
+    }
     case "map":
       if (arg === "dock") {
         ui.full = false;

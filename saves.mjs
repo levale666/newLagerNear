@@ -123,8 +123,13 @@ export function decode(text, external = false) {
     g.forge.work ??= 0;
     if (!Array.isArray(g.roads)) g.roads = [];
     if (!Array.isArray(g.worldSnapshots)) g.worldSnapshots = [];
-    g.worldIndex ??= g.jumps ?? 0;
-    g.veilSealed ??= !!g.finished;
+    if (!g.worldSnapshots.some(Boolean)) {
+      g.worldSnapshots = [];
+      g.worldIndex = 0;
+    } else {
+      g.worldIndex ??= 0;
+    }
+    delete g.veilSealed;
     ensureExit(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));

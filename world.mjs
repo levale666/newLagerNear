@@ -14,11 +14,11 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10ea";
+export const VERSION = "0.10eb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
-export const MAX_WORLDS = 10;
+export const MAX_WORLDS = 8;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
   terrain: [
@@ -314,7 +314,72 @@ export function unpackRle(str, fallbackLen = 0) {
   }
   return out;
 }
-export const worldNumber = (g) => ((g?.worldIndex ?? g?.jumps ?? 0) + 1);
+export function savedWorldIndices(g) {
+  const cur = g?.worldIndex ?? 0;
+  const set = new Set([cur]);
+  if (Array.isArray(g?.worldSnapshots)) {
+    g.worldSnapshots.forEach((snap, i) => {
+      if (snap) set.add(i);
+    });
+  }
+  return [...set].sort((a, b) => a - b);
+}
+export function worldChoices(g) {
+  const cur = g?.worldIndex ?? 0;
+  const indices = savedWorldIndices(g);
+  const worlds = indices.map((i) => {
+    if (i === cur) {
+      return {
+        index: i,
+        number: i + 1,
+        current: true,
+        day: g.day,
+        size: g.size,
+        cities: cities(g).length,
+        closed: g.closed || 0,
+        finished: !!g.finished,
+        veil: veilTotal(g),
+        monsters: monsterTotal(g),
+      };
+    }
+    const snap = g.worldSnapshots?.[i];
+    const snapVeil = snap ? unpackRle(snap.veil, snap.size * snap.size).reduce((a, b) => a + b, 0) : 0;
+    const snapMonsters = (snap?.enemies || []).reduce((a, e) => a + Math.max(0, e.level || 0), 0);
+    return {
+      index: i,
+      number: i + 1,
+      current: false,
+      day: snap?.day ?? 0,
+      size: snap?.size ?? SIZE,
+      cities: (snap?.sites || []).filter((s) => s.type === "city").length,
+      closed: snap?.closed ?? 0,
+      finished: !!snap?.finished,
+      veil: snapVeil,
+      monsters: snapMonsters,
+    };
+  });
+  return {
+    worlds,
+    canOpenNew: indices.length < MAX_WORLDS,
+    nextNumber: indices.length + 1,
+    total: indices.length,
+    max: MAX_WORLDS,
+  };
+}
+export function waygateDestination(g) {
+  const info = worldChoices(g);
+  const others = info.worlds.filter((w) => !w.current);
+  if (info.canOpenNew) {
+    return {
+      mode: others.length ? "choice" : "new",
+      nextNumber: info.nextNumber,
+      others: others.length,
+    };
+  }
+  if (!others.length) return { mode: "none", nextNumber: null, others: 0 };
+  return { mode: "choice", nextNumber: null, others: others.length };
+}
+export const worldNumber = (g) => ((g?.worldIndex ?? 0) + 1);
 export const veilTotal = (g) =>
   (g?.veil || []).reduce((a, b) => a + b, 0);
 export const monsterTotal = (g) =>
@@ -352,32 +417,6 @@ export function compassHint(from, to) {
     hints.map((v) => v[0]).join(", ") + " (" + distance(from, to) + " кл.)",
     hints.map((v) => v[1]).join(", ") + " (" + distance(from, to) + " tiles)",
   );
-}
-export function savedWorldIndices(g) {
-  const cur = g?.worldIndex ?? g?.jumps ?? 0;
-  const set = new Set([cur]);
-  if (Array.isArray(g?.worldSnapshots)) {
-    g.worldSnapshots.forEach((snap, i) => {
-      if (snap) set.add(i);
-    });
-  }
-  return [...set].sort((a, b) => a - b);
-}
-export function waygateDestination(g) {
-  const cur = g?.worldIndex ?? g?.jumps ?? 0;
-  const saved = savedWorldIndices(g);
-  const looping = !!g?.veilSealed || saved.length >= MAX_WORLDS;
-  if (!looping) return { mode: "new", nextNumber: saved.length + 1 };
-  if (saved.length <= 1) return { mode: "none", nextNumber: null };
-  const pos = saved.indexOf(cur);
-  const nextIdx = saved[(pos + 1) % saved.length];
-  const snap = g.worldSnapshots?.[nextIdx];
-  return {
-    mode: "loop",
-    nextIndex: nextIdx,
-    nextNumber: nextIdx + 1,
-    day: snap?.day ?? 0,
-  };
 }
 export function ensureExit(g) {
   if (!g || !Array.isArray(g.sites)) return null;
@@ -698,7 +737,6 @@ export function can(g, action, target) {
       break;
     case "scry":
       if (s && s.type !== "tower") return "scrySite";
-      if (g.finished || g.veilSealed) return "stage";
       hours = 2;
       maxFatigue = 23;
       break;
@@ -709,7 +747,7 @@ export function can(g, action, target) {
       maxFatigue = 20;
       break;
     case "seal":
-      if (g.stage !== 0 || g.finished || g.veilSealed) return "stage";
+      if (g.stage !== 0 || g.finished) return "stage";
       hours = 4;
       break;
     case "offer":
@@ -798,8 +836,18 @@ function build(g, p) {
 }
 export const spawnPower = (g, c) => Math.min(g.veil[idx(c.x, c.y, g)], Math.max(1, g.day));
 export function spawnEnemy(g, origin, range = 0, guardian = false) {
-  if (g.finished || g.veilSealed) return null;
-  const c = origin || { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+  let c = origin;
+  if (!c) {
+    if (g.finished) {
+      const active = [];
+      for (let i = 0; i < g.veil.length; i++) if (g.veil[i] > 0) active.push(i);
+      if (!active.length) return null;
+      const pick = active[roll(g, 0, active.length - 1)];
+      c = { x: (pick % g.size) + 1, y: Math.floor(pick / g.size) + 1 };
+    } else {
+      c = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+    }
+  }
   let options = [];
   for (let r = range; r < g.size && !options.length; r++) {
     options = STEPS.map(([dx, dy]) => ({
@@ -815,6 +863,7 @@ export function spawnEnemy(g, origin, range = 0, guardian = false) {
   if (!options.length) return null;
   const pos = options[roll(g, 0, options.length - 1)];
   const power = spawnPower(g, c);
+  if (!guardian && power <= 0) return null;
   g.veil[idx(c.x, c.y, g)] -= power;
   const strength = guardian ? Math.max(1, g.day) * (g.closed ? 2 : 1) : power;
   const old = enemyAt(g, pos);
@@ -949,7 +998,7 @@ function spawnCrisisWave(g, wave) {
   g.crisis.bossAlive = true;
 }
 function snapshotCurrentWorld(g) {
-  const curIdx = g.worldIndex ?? g.jumps ?? 0;
+  const curIdx = g.worldIndex ?? 0;
   return {
     index: curIdx,
     day: g.day,
@@ -984,7 +1033,7 @@ function restoreWorldSnapshot(g, snap) {
   g.biomeRegion = snap.biomeRegion ?? null;
   g.closed = snap.closed ?? 0;
   g.stage = snap.stage ?? 0;
-  g.finished = !!snap.finished || !!g.veilSealed;
+  g.finished = !!snap.finished;
   if (snap.victoryDay != null) g.victoryDay = snap.victoryDay;
   else delete g.victoryDay;
   g.crisis = snap.crisis ? structuredClone(snap.crisis) : null;
@@ -1115,7 +1164,6 @@ function magic(g, p, action) {
     }
     g.stage = 0;
     g.finished = true;
-    g.veilSealed = true;
     g.victoryDay = g.day;
     g.crisis = null;
     for (const e of g.enemies) {
@@ -1124,8 +1172,8 @@ function magic(g, p, action) {
     }
     return done(
       g,
-      "Все 3 волны закрыты! Мир Пелены больше не создаёт монстров.",
-      "All 3 waves sealed! The Veil no longer creates new monsters.",
+      "Все 3 волны закрыты! Рост Пелены в этом мире остановлен — началась стадия зачистки оставшихся монстров.",
+      "All 3 waves sealed! Veil growth in this world has stopped — the cleansing stage begins.",
       { kind: "veil" },
     );
   }
@@ -1134,9 +1182,36 @@ function magic(g, p, action) {
   if (distance(s, p) !== 0) {
     return direction(g, p, s);
   }
-  const dest = waygateDestination(g);
-  if (dest.mode === "none") return refusal("noOtherWorlds");
-  const curIdx = g.worldIndex ?? g.jumps ?? 0;
+  return jumpWorld(g, "auto", true);
+}
+export function jumpWorld(g, target = "auto", alreadySpent = false) {
+  const err = alreadySpent ? null : can(g, "exit");
+  if (err) return refusal(err);
+  const p = party(g);
+  const s = siteAt(g, p);
+  if (s?.type !== "exit") return refusal("stage");
+  const info = worldChoices(g);
+  const curIdx = g.worldIndex ?? 0;
+  let mode = "new",
+    targetIdx = null;
+  if (target === "new") {
+    if (!info.canOpenNew) return refusal("stage");
+    mode = "new";
+  } else if (Number.isInteger(target)) {
+    if (target === curIdx || !g.worldSnapshots?.[target]) return refusal("stage");
+    mode = "loop";
+    targetIdx = target;
+  } else {
+    if (info.canOpenNew) mode = "new";
+    else {
+      const others = info.worlds.filter((w) => !w.current);
+      if (!others.length) return refusal("noOtherWorlds");
+      const pos = info.worlds.findIndex((w) => w.current);
+      targetIdx = info.worlds[(pos + 1) % info.worlds.length].index;
+      mode = "loop";
+    }
+  }
+  if (!alreadySpent) spend(p, 4);
   g.worldSnapshots ??= [];
   g.worldSnapshots[curIdx] = snapshotCurrentWorld(g);
   g.worlds[curIdx] = {
@@ -1151,8 +1226,8 @@ function magic(g, p, action) {
   g.forge.work = 0;
   delete g.dawn;
   clearGroupBattle(g);
-  if (dest.mode === "loop") {
-    const snap = g.worldSnapshots[dest.nextIndex];
+  if (mode === "loop") {
+    const snap = g.worldSnapshots[targetIdx];
     restoreWorldSnapshot(g, snap);
     for (const q of g.parties) {
       Object.assign(q, freeLand(g));
@@ -1162,18 +1237,21 @@ function magic(g, p, action) {
     return done(
       g,
       "Отряды вернулись в Мир " +
-        dest.nextNumber +
+        (targetIdx + 1) +
         " (день " +
         g.day +
         "). Предыдущий мир поставлен на паузу.",
       "Companies returned to World " +
-        dest.nextNumber +
+        (targetIdx + 1) +
         " (day " +
         g.day +
         "). The previous world is paused until you return.",
       { jump: true, looped: true },
     );
   }
+  const used = new Set(savedWorldIndices(g));
+  let newIdx = 0;
+  while (used.has(newIdx)) newIdx++;
   g.militia = [];
   g.sites = [];
   g.roads = [];
@@ -1186,11 +1264,10 @@ function magic(g, p, action) {
   delete g.scry;
   g.day = 0;
   g.size = roll(g, 50, 150);
-  // The jump count is incremented after generation. Preserve world 3's draw.
-  const unlocked = Math.min(5, g.jumps - 1);
-  landscape(g, g.jumps ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
-  g.jumps++;
-  g.worldIndex = g.worldSnapshots.length;
+  const unlocked = Math.min(5, Math.max(0, newIdx - 1));
+  landscape(g, newIdx ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
+  g.jumps = Math.max(g.jumps + 1, newIdx);
+  g.worldIndex = newIdx;
   for (const q of g.parties) {
     Object.assign(q, freeLand(g));
     q.blood = 0;
@@ -1700,7 +1777,7 @@ function invaders(g) {
   });
 }
 function spawnerTurn(g) {
-  if (g.stage !== 2 || !g.crisis || g.finished || g.veilSealed) return;
+  if (g.stage !== 2 || !g.crisis || g.finished) return;
   const anchor = crisisCity(g);
   if (!anchor) return;
   const able = new Set(
@@ -1800,7 +1877,9 @@ function veilTurn(g) {
       g.veil[i] = 0;
       flag[j] = 1;
     }
-  for (let i = 0; i < g.veil.length; i++) g.veil[i]++;
+  if (!g.finished) {
+    for (let i = 0; i < g.veil.length; i++) g.veil[i]++;
+  }
   spawnEnemy(g);
 }
 // Kingdom-wide forge runs once per dawn using Top-3 unbesieged smithies.
@@ -1881,10 +1960,8 @@ function endDay(g) {
   invaders(g);
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));
   musterMilitia(g);
-  if (!g.finished && !g.veilSealed) {
-    veilTurn(g);
-    spawnerTurn(g);
-  }
+  veilTurn(g);
+  if (!g.finished) spawnerTurn(g);
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
@@ -2032,7 +2109,6 @@ export function portalResetAvailable(g) {
     g.closed > 0 ||
     g.stage > 0 ||
     !!g.finished ||
-    !!g.veilSealed ||
     !!g.crisis ||
     g.sites.some(
       (s) =>
@@ -2057,7 +2133,7 @@ export function resetPortals(g) {
   g.closed = 0;
   g.stage = 0;
   g.finished = false;
-  g.veilSealed = false;
+  delete g.veilSealed;
   g.crisis = null;
   delete g.victoryDay;
   g.sites = g.sites.filter((s) => s.type !== "seal" && s.type !== "rift");

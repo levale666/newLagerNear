@@ -420,17 +420,27 @@ function field(g, ui) {
           )
         : s?.type === "exit"
           ? (() => {
-              const dest = W.waygateDestination(g);
-              const sub =
-                dest.mode === "loop"
-                  ? t("Вернуться в Мир ", "Return to World ") +
-                    dest.nextNumber +
-                    t(" (день ", " (day ") +
-                    dest.day +
-                    ")"
-                  : dest.mode === "none"
-                    ? t("Других открытых миров нет", "No other discovered worlds")
-                    : t("Новый мир · текущий встанет на паузу", "New world · current one pauses");
+              const info = W.worldChoices(g);
+              const others = info.worlds.filter((w) => !w.current).length;
+              const sub = others
+                ? t(
+                    "Выбор мира (" +
+                      info.total +
+                      "/" +
+                      info.max +
+                      ")" +
+                      (info.canOpenNew ? " или открыть новый" : ""),
+                    "Choose a world (" +
+                      info.total +
+                      "/" +
+                      info.max +
+                      ")" +
+                      (info.canOpenNew ? " or open a new one" : ""),
+                  )
+                : t(
+                    "Открыть новый мир · текущий встанет на паузу",
+                    "Open a new world · current one pauses",
+                  );
               return action(
                 g,
                 "exit",
@@ -1236,18 +1246,18 @@ export function cityDetail(g, c) {
 export function magicView(g) {
   const p = W.party(g),
     phase = g.stage,
-    sealed = !!(g.veilSealed || g.finished),
+    sealed = !!g.finished,
     anchor = W.crisisCity(g),
     boss = W.activeBoss(g),
     spawners = W.activeSpawners(g),
     atCity = W.siteAt(g, p)?.type === "city" ? W.siteAt(g, p) : null,
     atRift = W.siteAt(g, p)?.type === "rift" ? W.siteAt(g, p) : null,
-    dest = W.waygateDestination(g),
-    savedCount = W.savedWorldIndices(g).length,
+    wInfo = W.worldChoices(g),
+    savedCount = wInfo.total,
     bloodCarriers = g.parties.filter((q) => q.blood > 0);
 
   const objectiveLabel = sealed
-    ? t("Пелена остановлена", "Veil silenced")
+    ? t("Стадия зачистки · рост Пелены остановлен", "Cleansing stage · Veil growth halted")
     : phase === 0
       ? t("Начать битву с Пеленой", "Begin Veil battle")
       : phase === 1
@@ -1258,48 +1268,35 @@ export function magicView(g) {
           ? t("Волна ", "Wave ") + (g.closed + 1) + "/3 · " + t("Убить Стража врат", "Slay the Guardian")
           : t("Волна ", "Wave ") + (g.closed + 1) + "/3 · " + t("Уничтожить порталы", "Destroy portals");
 
-  const exitDesc =
-    dest.mode === "loop"
-      ? t(
-          "Врата перенесут все отряды в сохранённый Мир " +
-            dest.nextNumber +
-            " (день " +
-            dest.day +
-            "). Текущий мир встанет на паузу.",
-          "Carries all companies to saved World " +
-            dest.nextNumber +
-            " (day " +
-            dest.day +
-            "). The current world pauses.",
-        )
-      : dest.mode === "none"
-        ? t(
-            "Пелена закрыта, а других посещённых миров нет — сейчас Врата никуда не ведут.",
-            "The Veil is sealed and no other visited worlds exist — the Waygate currently leads nowhere.",
-          )
-        : t(
-            "К Вратам достаточно привести один отряд. Текущий мир встанет на паузу, а отряды откроют новый мир (макс. " +
-              W.MAX_WORLDS +
-              " миров).",
-            "Bring one company to the gate. This world pauses and all companies enter a new world (max " +
-              W.MAX_WORLDS +
-              " worlds).",
-          );
+  const exitDesc = t(
+    "Открыто миров: " +
+      savedCount +
+      " / " +
+      W.MAX_WORLDS +
+      ". На клетке Врат можно вернуться в любой сохранённый мир на паузе" +
+      (wInfo.canOpenNew ? " или открыть новый мир." : "."),
+    "Discovered worlds: " +
+      savedCount +
+      " / " +
+      W.MAX_WORLDS +
+      ". At the Waygate you can return to any paused world" +
+      (wInfo.canOpenNew ? " or open a new world." : "."),
+  );
 
   let stageBlock = "";
   if (sealed) {
     stageBlock =
       '<div class="veil-stage-head"><h3>' +
-      t("Мир Пелены больше не создаёт монстров", "The Veil no longer creates monsters") +
+      t("Стадия зачистки · Рост Пелены в этом мире остановлен", "Cleansing stage · Veil growth halted in this world") +
       "</h3></div><p>" +
       t(
-        "Все 3 волны разрыва закрыты. Постоянный спаунер Пелены остановлен во всех мирах. Врата исхода теперь вращают отряды по кругу уже открытых миров с сохранением таймера каждого мира на паузе.",
-        "All 3 rift waves are sealed. The Veil's continuous spawner is halted across all worlds. The Waygate now cycles your companies through previously visited worlds, pausing each world's timer while you are away.",
+        "Все 3 волны разрыва этого мира закрыты. Внутри Пелены больше не рождаются новые монстры, но уже накопленная Пелена продолжает выпускать стаи в мир, пока её запас не иссякнет до нуля. Остальные миры чистятся отдельно.",
+        "All 3 rift waves in this world are sealed. No new monsters grow inside the Veil here, but the remaining Veil pool keeps releasing packs until it drains to zero. Other worlds must be cleansed separately.",
       ) +
       "</p><div class=\"veil-metrics\">" +
       labelLine(t("Сила Пелены (остаток в клетках)", "Remaining Veil strength"), W.veilTotal(g)) +
       labelLine(t("Сила монстров в этом мире", "Monster strength in this world"), W.monsterTotal(g)) +
-      labelLine(t("Открытых миров в круге", "Worlds in the ring"), savedCount) +
+      labelLine(t("Открыто миров", "Discovered worlds"), savedCount + " / " + W.MAX_WORLDS) +
       "</div>";
   } else if (phase === 0) {
     stageBlock =
@@ -1536,9 +1533,7 @@ export function magicView(g) {
       g,
       "exit",
       W.siteAt(g)?.type === "exit"
-        ? dest.mode === "loop"
-          ? t("Вернуться в Мир ", "Return to World ") + dest.nextNumber
-          : t("Пройти через Врата", "Cross the waygate")
+        ? t("Открыть Врата исхода", "Open the Waygate")
         : t("Искать Врата исхода", "Seek the waygate"),
       "portal",
       exitDesc,
