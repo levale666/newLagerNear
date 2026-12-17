@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12d";
+export const VERSION = "0.12e";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -143,17 +143,42 @@ export const blockingEnemy = (g, p = party(g)) =>
 export const allCities = (g) => g.sites.filter((s) => s.type === "city");
 export const cities = (g) =>
   g.sites.filter((s) => s.type === "city" && !(s.factionId > 0));
+export const ASSAULT_HOURS = 6;
+export const hostileCityAt = (g, pos) => {
+  if (!pos || pos.plane === 1) return null;
+  const s = siteAt(g, { x: pos.x, y: pos.y, plane: 0 });
+  return s?.type === "city" && (s.factionId || 0) > 0 && isAtWar(g, s.factionId, 0)
+    ? s
+    : null;
+};
 export const hostileCityNear = (g, p = party(g)) => {
   if (!p || isShadow(p)) return null;
+  const list = allCities(g).filter(
+    (c) => (c.factionId || 0) > 0 && isAtWar(g, c.factionId, 0),
+  );
   return (
-    allCities(g).find(
-      (c) =>
-        (c.factionId || 0) > 0 &&
-        isAtWar(g, c.factionId, 0) &&
-        distance(c, p) <= 1,
-    ) || null
+    list.find((c) => distance(c, p) === 1) ||
+    list.find((c) => distance(c, p) === 0) ||
+    null
   );
 };
+export function hostileCityDefense(g, hc) {
+  if (!hc) return { walls: 0, garrison: 0, total: 0, pct: 0 };
+  const walls = hc.resourseLevel?.gems || 0;
+  const garrison = (g.armies || [])
+    .filter(
+      (a) =>
+        a.level > 0 &&
+        a.factionId === hc.factionId &&
+        a.x === hc.x &&
+        a.y === hc.y,
+    )
+    .reduce((acc, a) => acc + a.level, 0);
+  const total = walls + garrison;
+  const pct =
+    total > 0 ? Math.min(0.45, 0.03 + 0.42 * (total / (total + 120))) : 0;
+  return { walls, garrison, total, pct };
+}
 export const tile = (g, p) => g.terrain[idx(p.x, p.y, g)];
 export const sum = (bag) => Object.values(bag).reduce((a, b) => a + b, 0);
 export const bag = () => Object.fromEntries(RES.map((k) => [k, 0]));
@@ -857,15 +882,23 @@ export function can(g, action, target) {
     if (!hc) return "stage";
     if (!crew(g, p.id).some((h) => h.groupId === 1 && heroAlive(h))) return "stage";
     if (p.fatigue > 23) return "fatigue";
-    if (p.move < 6) return "time";
+    if (p.move < ASSAULT_HOURS) return "time";
     return null;
   }
   let hours = 0,
     maxFatigue = Infinity;
   switch (action) {
-    case "move":
+    case "move": {
       if (!target || !valid(target.x, target.y, g) || distance(p, target) !== 1)
         return "adjacent";
+      const hc = !shadow ? hostileCityAt(g, target) : null;
+      if (hc) {
+        if (!crew(g, p.id).some((h) => h.groupId === 1 && heroAlive(h)))
+          return "stage";
+        hours = ASSAULT_HOURS;
+        maxFatigue = 23;
+        break;
+      }
       if (
         !shadow &&
         tile(g, p) === 5 &&
@@ -877,6 +910,7 @@ export function can(g, action, target) {
       hours = moveCost(g, p, target);
       maxFatigue = 23;
       break;
+    }
     case "gather":
       if (sum(p.res) + team.length * 10 > team.length * 100) return "capacity";
       hours = 12;
@@ -983,12 +1017,80 @@ export function can(g, action, target) {
   if (p.move < hours) return "time";
   return null;
 }
+function assaultCity(g, p, hc) {
+  if (!hc) return refusal("stage");
+  const fk = kingdomById(g, hc.factionId);
+  const dmg = Math.max(1, partyLineLevel(g, p));
+  const popLoss = Math.min(dmg, hc.humans);
+  hc.humans -= popLoss;
+  const def = hostileCityDefense(g, hc);
+  const line = crew(g, p.id).filter(
+    (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
+  );
+  if (def.pct > 0 && line.length) {
+    for (const h of line) {
+      const hit = Math.max(1, Math.round(maxHealth(h, crew(g, p.id)) * def.pct));
+      h.health.damage = Math.min(
+        h.health.mainStat * 100,
+        h.health.damage + hit,
+      );
+    }
+    syncHealth(crew(g, p.id));
+  }
+  spend(p, ASSAULT_HOURS);
+  let plunder = 0;
+  const fell = hc.humans <= 0;
+  if (fell) {
+    plunder = Math.max(50, townLevel(hc) * 20);
+    g.gold += plunder;
+    g.sites = g.sites.filter((o) => o !== hc);
+    if (fk && !factionCities(g, fk.id).length) {
+      g.armies = (g.armies || []).filter((a) => a.factionId !== fk.id);
+      for (const other of g.kingdoms || []) {
+        other.wars = (other.wars || []).filter((w) => w !== fk.id);
+      }
+      g.kingdoms = (g.kingdoms || []).filter((q) => q.id !== fk.id);
+    }
+  }
+  const defNoteRu =
+    def.pct > 0
+      ? " · Ответка" +
+        (def.garrison > 0 ? " (стены + гарнизон)" : " стен") +
+        " ~" +
+        Math.round(def.pct * 100) +
+        "%."
+      : ".";
+  const defNoteEn =
+    def.pct > 0
+      ? " · Counter" +
+        (def.garrison > 0 ? " (walls + garrison)" : " walls") +
+        " ~" +
+        Math.round(def.pct * 100) +
+        "%."
+      : ".";
+  return done(
+    g,
+    "Штурм " +
+      hc.name.ru +
+      (fell
+        ? " · Город пал! Трофей +" + plunder + " золота."
+        : " · Жителей −" + popLoss + " (ост. " + hc.humans + ")" + defNoteRu),
+    "Assault on " +
+      hc.name.en +
+      (fell
+        ? " · City fell! Plunder +" + plunder + " gold."
+        : " · Pop −" + popLoss + " (" + hc.humans + " left)" + defNoteEn),
+    { kind: "battle", assault: true, fell, target: { x: hc.x, y: hc.y } },
+  );
+}
 export function move(g, x, y) {
   const to = { x, y },
     err = can(g, "move", to);
   if (err) return refusal(err);
-  const p = party(g),
-    cost = moveCost(g, p, to);
+  const p = party(g);
+  const hc = !isShadow(p) ? hostileCityAt(g, to) : null;
+  if (hc) return assaultCity(g, p, hc);
+  const cost = moveCost(g, p, to);
   spend(p, cost);
   Object.assign(p, to);
   if (isShadow(p)) {
@@ -2109,66 +2211,7 @@ export function act(g, key) {
       );
     }
     case "assault": {
-      const hc = hostileCityNear(g, p);
-      if (!hc) return refusal("stage");
-      const fk = kingdomById(g, hc.factionId);
-      const dmg = Math.max(1, partyLineLevel(g, p));
-      const popLoss = Math.min(dmg, hc.humans);
-      hc.humans -= popLoss;
-      const def = hc.resourseLevel?.gems || 0;
-      const pct = def > 0 ? Math.min(0.35, 0.03 + 0.32 * (def / (def + 120))) : 0;
-      const line = crew(g, p.id).filter(
-        (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
-      );
-      if (pct > 0 && line.length) {
-        for (const h of line) {
-          const hit = Math.max(1, Math.round(maxHealth(h, crew(g, p.id)) * pct));
-          h.health.damage = Math.min(
-            h.health.mainStat * 100,
-            h.health.damage + hit,
-          );
-        }
-        syncHealth(crew(g, p.id));
-      }
-      spend(p, 6);
-      let plunder = 0;
-      const fell = hc.humans <= 0;
-      if (fell) {
-        plunder = Math.max(50, townLevel(hc) * 20);
-        g.gold += plunder;
-        g.sites = g.sites.filter((o) => o !== hc);
-        if (fk && !factionCities(g, fk.id).length) {
-          g.armies = (g.armies || []).filter((a) => a.factionId !== fk.id);
-          for (const other of g.kingdoms || []) {
-            other.wars = (other.wars || []).filter((w) => w !== fk.id);
-          }
-          g.kingdoms = (g.kingdoms || []).filter((q) => q.id !== fk.id);
-        }
-      }
-      return done(
-        g,
-        "Штурм " +
-          hc.name.ru +
-          (fell
-            ? " · Город пал! Трофей +" + plunder + " золота."
-            : " · Жителей −" +
-              popLoss +
-              " (ост. " +
-              hc.humans +
-              ")" +
-              (pct > 0 ? " · Урон от стен ~" + Math.round(pct * 100) + "%." : ".")),
-        "Assault on " +
-          hc.name.en +
-          (fell
-            ? " · City fell! Plunder +" + plunder + " gold."
-            : " · Pop −" +
-              popLoss +
-              " (" +
-              hc.humans +
-              " left)" +
-              (pct > 0 ? " · Wall dmg ~" + Math.round(pct * 100) + "%." : ".")),
-        { kind: "battle" },
-      );
+      return assaultCity(g, p, hostileCityNear(g, p));
     }
     case "recruit": {
       const cost = recruitmentCost(g.heroes, p.id);
@@ -2225,6 +2268,26 @@ export function declareWarOn(g, kingdomId) {
   if (!k) return refusal("stage");
   k.manualWar = true;
   setWar(g, 0, k.id, true);
+  // Push any surface company standing inside this kingdom's city outside the gates
+  for (const q of g.parties) {
+    if (q.plane) continue;
+    const s = siteAt(g, q);
+    if (s?.type === "city" && s.factionId === k.id) {
+      const exitSpot = STEPS.map(([dx, dy]) => ({ x: q.x + dx, y: q.y + dy })).find(
+        (pt) =>
+          valid(pt.x, pt.y, g) &&
+          tile(g, pt) !== 5 &&
+          !hostileCityAt(g, pt) &&
+          !enemyAt(g, pt) &&
+          !hostileArmyAt(g, pt),
+      );
+      if (exitSpot) {
+        q.x = exitSpot.x;
+        q.y = exitSpot.y;
+        reveal(g, q);
+      }
+    }
+  }
   return done(
     g,
     "Вы объявили войну державе «" + kingdomTitle(g, k, "ru") + "»!",

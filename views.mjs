@@ -566,8 +566,8 @@ function field(g, ui) {
   const hostileTarget = !shadow ? W.hostileCityNear(g, p) : null;
   const assaultBtn = hostileTarget
     ? (() => {
-        const def = hostileTarget.resourseLevel?.gems || 0;
-        const pct = def > 0 ? Math.round(Math.min(35, 3 + 32 * (def / (def + 120)))) : 0;
+        const def = W.hostileCityDefense(g, hostileTarget);
+        const pct = Math.round(def.pct * 100);
         return action(
           g,
           "assault",
@@ -578,8 +578,19 @@ function field(g, ui) {
             t(" (ост. ", " (left ") +
             hostileTarget.humans +
             ")" +
-            (pct > 0 ? t(" · ответка стен ~", " · wall dmg ~") + pct + "%" : t(" · без стен", " · no walls")),
-          hr(6),
+            (pct > 0
+              ? t(
+                  def.garrison > 0
+                    ? " · ответка стен + гарнизона ~"
+                    : " · ответка стен ~",
+                  def.garrison > 0
+                    ? " · walls + garrison dmg ~"
+                    : " · wall dmg ~",
+                ) +
+                pct +
+                "%"
+              : t(" · без стен", " · no walls")),
+          hr(W.ASSAULT_HOURS),
           "priority",
         );
       })()
@@ -1064,13 +1075,24 @@ export function mapView(g, ui, overlay = "", plan) {
         )
       : "") +
     (!local && W.distance(p, sel) === 1
-      ? btn(
-          "step:" + sel.x + ":" + sel.y,
-          t("Перейти · ", "Move · ") + hr(W.moveCost(g, p, sel)),
-          "shoe",
-          "soft full",
-          canMove ? 'aria-disabled="true"' : "",
-        )
+      ? (() => {
+          const selHc = !shadow ? W.hostileCityAt(g, sel) : null;
+          return selHc
+            ? btn(
+                "step:" + sel.x + ":" + sel.y,
+                t("Штурмовать · ", "Assault · ") + hr(W.ASSAULT_HOURS),
+                "swords",
+                "primary full",
+                canMove ? 'aria-disabled="true"' : "",
+              )
+            : btn(
+                "step:" + sel.x + ":" + sel.y,
+                t("Перейти · ", "Move · ") + hr(W.moveCost(g, p, sel)),
+                "shoe",
+                "soft full",
+                canMove ? 'aria-disabled="true"' : "",
+              );
+        })()
       : "") +
     (!en ? field(g, ui) : "") +
     (local && !en && (p.move < 3 || p.fatigue >= 24)

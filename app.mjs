@@ -620,12 +620,16 @@ function walk(c) {
   const r = W.move(g, c.x, c.y);
   if (r.ok) {
     ui.buildMenu = false;
-    setCell(W.party(g));
-    stepTutorial("move");
+    if (r.assault) {
+      setCell(r.fell ? W.party(g) : c);
+    } else {
+      setCell(W.party(g));
+      stepTutorial("move");
+    }
     persist();
   } else setCell(c);
   if (r[lang]) msg(r[lang]);
-  updateMap(r.ok ? "move" : null);
+  updateMap(r.ok ? (r.assault ? "assault" : "move") : null);
 }
 function showResult(r) {
   if (!r) return false;

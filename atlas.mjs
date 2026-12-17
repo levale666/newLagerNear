@@ -33,6 +33,8 @@ import {
   drawFlag,
   armyAt,
   allCities,
+  hostileCityAt,
+  ASSAULT_HOURS,
   NAMES,
 } from "./world.mjs";
 import { renderLand, miniature, loadArt, groundReady, scenery, dice } from "./landscape.mjs";
@@ -751,13 +753,15 @@ export function mountMap(canvas, g, events) {
       );
     else if (known && distance(cell, p) === 1) {
       const reason = can(g, "move", cell);
+      const hc = !inShadow ? hostileCityAt(g, cell) : null;
       info.push(
         reason
           ? refusal(reason)[lang]
-          : (enemy
-              ? t("Атаковать за ", "Attack for ")
-              : t("Перейти за ", "Move for ")) +
-              moveCost(g, p, cell) +
+          : (hc
+              ? t("Штурмовать за ", "Assault for ") + ASSAULT_HOURS
+              : (enemy
+                  ? t("Атаковать за ", "Attack for ")
+                  : t("Перейти за ", "Move for ")) + moveCost(g, p, cell)) +
               t(" ч", " h"),
       );
     }
@@ -1675,8 +1679,9 @@ export function mountMap(canvas, g, events) {
         const blocked = can(g, "move", next);
         const x = sx(next.x),
           y = sy(next.y);
+        const hc = !inShadow ? hostileCityAt(g, next) : null;
         if (
-          (!soulsP && enemyAt(g, next)) ||
+          (!hc && !soulsP && enemyAt(g, next)) ||
           g.parties.some((q) => (q.plane ? 1 : 0) === next.plane && distance(q, next) === 0)
         )
           continue;
@@ -1685,13 +1690,38 @@ export function mountMap(canvas, g, events) {
         const hot =
           (over && distance(over, next) === 0) ||
           (path?.length && distance(path[0], next) === 0);
-        const ink = hot ? "#fff8e0" : blocked ? "#dbc4ae" : inShadow ? "#d4f7ff" : "#ffe9a3";
+        const ink = hc
+          ? hot
+            ? "#ffffff"
+            : blocked
+              ? "#dfb8bf"
+              : "#ffd8de"
+          : hot
+            ? "#fff8e0"
+            : blocked
+              ? "#dbc4ae"
+              : inShadow
+                ? "#d4f7ff"
+                : "#ffe9a3";
         badge(
           x,
           y + (occupied ? -0.08 : inShadow || mode === "veil" ? 0.22 : 0) * z,
-          moveCost(g, p, next) + (z < 43 ? "" : t(" ч", " h")),
+          (hc ? "⚔ " + ASSAULT_HOURS : moveCost(g, p, next)) +
+            (z < 43 ? "" : t(" ч", " h")),
           ink,
-          hot ? "#925526" : blocked ? "#473133e6" : inShadow ? "#2d144ee8" : "#182338e8",
+          hc
+            ? hot
+              ? "#a82438"
+              : blocked
+                ? "#4a242be6"
+                : "#7c1a2be8"
+            : hot
+              ? "#925526"
+              : blocked
+                ? "#473133e6"
+                : inShadow
+                  ? "#2d144ee8"
+                  : "#182338e8",
           clamp(z * 0.2, 11, 15),
         );
       }
