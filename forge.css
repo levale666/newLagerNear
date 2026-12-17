@@ -335,3 +335,39 @@
   background: #07121fe0;
   border: 1px solid color-mix(in srgb, var(--rarity) 48%, transparent);
 }
+
+/* Equipped item highlight in Workshop (Full, Compact & Icons) */
+.ig-item.ig-is-worn > .ig-origin {
+  color: #6df0b1;
+  font-weight: 700;
+}
+.ig-item.ig-is-worn .ig-card {
+  border: 1.5px solid #49d494;
+  border-left: 4px solid #49d494;
+  box-shadow: inset 0 0 18px #26b87724;
+}
+.ig-item.ig-is-worn:hover .ig-card,
+.ig-item.ig-is-worn[aria-pressed=true] .ig-card {
+  box-shadow: 0 0 0 2px #6df0b1, inset 0 0 18px #26b87733;
+}
+.ig-grid.ig-view-icons .ig-item.ig-is-worn .ig-card {
+  border: 2px solid #49d494;
+  box-shadow: 0 0 0 1px #49d49455, inset 0 0 16px #28c77f36;
+}
+.ig-grid.ig-view-icons .ig-item.ig-is-worn .ig-card::before {
+  content: "✓";
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  z-index: 2;
+  font-size: .72em;
+  font-weight: 800;
+  line-height: 15px;
+  width: 15px;
+  height: 15px;
+  text-align: center;
+  border-radius: 50%;
+  background: #17694e;
+  color: #8fffc8;
+  border: 1px solid #59e3a3;
+}

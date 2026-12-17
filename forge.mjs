@@ -127,6 +127,7 @@ function find(g, id) {
 
 function filtered(g, u, h) {
   if (u.tab === "work" && u.workMode === "reforge") return [];
+  const wornIds = new Set(h ? I.slots.map(s => h[s]?.id).filter(Boolean) : []);
   const list = u.tab === "work"
     ? [...g.forge.pile, ...g.forge.store, ...(h ? I.slots.map(s => h[s]).filter(i => i.id) : [])]
     : g.forge[u.tab];
@@ -137,7 +138,7 @@ function filtered(g, u, h) {
       (fit
         ? i.equipmentClass === cls
         : (!u.kind || u.kind === "fit" || i.slot === u.kind || I.type(i) === Number(u.kind))))
-    .sort(I.order);
+    .sort((a, b) => (u.tab === "work" ? Number(wornIds.has(b.id)) - Number(wornIds.has(a.id)) : 0) || I.order(a, b));
 }
 
 function reforgeGroups(g, kindFilter = "") {
@@ -325,7 +326,9 @@ function mergePanel(g, u, i) {
   return `<div class="ig-work">
     <div>${card(i, wearer, i.slot, true)}
       <div class="ig-line">${lock(i)}${button("back", t("Другой предмет", "Change item"))}</div>
-      <small>${t("Выберите донора того же вида и тира справа, чтобы оставить нужные свойства и выжечь лишние.", "Pick a donor of the same type and tier on the right to keep the bonuses you want.")}</small>
+      <small>${wearer
+        ? t("Предмет останется на герое — выберите донора справа, чтобы перенести нужные свойства.", "Stays equipped on the hero — pick a donor on the right to transfer desired bonuses.")
+        : t("Выберите донора того же вида и тира справа, чтобы оставить нужные свойства и выжечь лишние.", "Pick a donor of the same type and tier on the right to keep the bonuses you want.")}</small>
     </div><div><h3>${t("Слияние статов (2 → 1)", "Stat merge (2 → 1)")}</h3>
     ${!candidates.length
       ? t("Нет донора. Нужен незаблокированный предмет того же вида и тира в кузне или хранилище.",
@@ -346,8 +349,9 @@ function mergePanel(g, u, i) {
 }
 
 function itemButton(g, i, on, source, action = "item") {
+  const isWorn = source && !g.forge.store.includes(i) && !g.forge.pile.includes(i);
   const origin = source ? (g.forge.store.includes(i) ? t("Хранилище", "Storage") : g.forge.pile.includes(i) ? t("Кузня", "Smithy") : t("Надето", "Equipped")) : "";
-  return `<button class="ig-item" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null)}</button>`;
+  return `<button class="ig-item${isWorn ? " ig-is-worn" : ""}" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}${isWorn ? "\n" + t("Надето на герое (останется надетым)", "Equipped on hero (stays equipped)") : ""}">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null)}</button>`;
 }
 
 function storageBatch(list, rule) {
