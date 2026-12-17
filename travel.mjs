@@ -33,7 +33,7 @@ function pose(g, unit, sites, enemies) {
     x: unit.x,
     y: unit.y,
     offset: overlap ? 1 : 0,
-    visible: !!g.seen[k],
+    visible: unit.plane === 1 || !!g.seen[k],
   };
 }
 export function createTravel(g, camera, draw) {

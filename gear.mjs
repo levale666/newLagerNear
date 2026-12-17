@@ -82,7 +82,7 @@ export const smiths = g => g.sites.filter(c => c.type === "city" && c.resourseLe
 export const maximum = g => smiths(g).reduce((n, c) => Math.max(n, c.resourseLevel.ore), 0);
 export const inTown = g => {
   const p = g.parties.find(q => q.id === g.selected);
-  return !g.battle && !!p && g.sites.some(c => c.type === "city" && c.x === p.x && c.y === p.y);
+  return !g.battle && !!p && !p.plane && g.sites.some(c => c.type === "city" && c.x === p.x && c.y === p.y);
 };
 
 export function kingdomPower(g) {
@@ -90,7 +90,7 @@ export function kingdomPower(g) {
     .map(c => ({
       c,
       level: c.resourseLevel.ore,
-      blocked: g.enemies.some(e => Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= 1),
+      blocked: g.enemies.some(e => !e.plane && Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= 1),
     }))
     .sort((a, b) => b.level - a.level || a.c.id - b.c.id);
   const active = list.filter(x => !x.blocked);

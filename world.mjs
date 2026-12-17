@@ -14,7 +14,7 @@ import {
 
 import * as Gear from "./gear.mjs";
 import { townName } from "./town-names.mjs";
-export const VERSION = "0.10ei";
+export const VERSION = "0.11";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -65,10 +65,36 @@ export const distance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 export const party = (g) => g.parties.find((p) => p.id === g.selected);
 export const crew = (g, id = g.selected) =>
   g.heroes.filter((h) => h.partyId === id);
+export const isShadow = (p) => !!(p && p.plane === 1);
+export const isSouls = (g, p = party(g)) =>
+  isShadow(p) &&
+  !crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100);
+export const livingPower = (g, p = party(g)) =>
+  !p
+    ? 0
+    : crew(g, p.id)
+        .filter((h) => h.health.damage < h.health.mainStat * 100)
+        .reduce((a, h) => a + h.level, 0);
+export const activeTear = (g) =>
+  (g?.sites || []).find((s) => s.type === "tear") || null;
+export const tearUnstable = (s) =>
+  !!(s && s.type === "tear" && (s.ttl ?? 99) <= 3);
+export const shadowMonsters = (g) =>
+  (g?.enemies || []).filter((e) => e.plane === 1);
+export const shadowBosses = (g) =>
+  (g?.enemies || []).filter((e) => e.plane === 1 && e.shadowBoss);
 export const siteAt = (g, p = party(g)) =>
-  g.sites.find((s) => s.x === p.x && s.y === p.y);
-export const enemyAt = (g, p = party(g)) =>
-  g.enemies.find((e) => e.x === p.x && e.y === p.y);
+  p?.plane === 1
+    ? g.sites.find((s) => s.type === "tear" && s.x === p.x && s.y === p.y)
+    : g.sites.find((s) => s.x === p.x && s.y === p.y);
+export const enemyAt = (g, p = party(g)) => {
+  const plane = p?.plane === 1 ? 1 : 0;
+  return g.enemies.find(
+    (e) => e.x === p.x && e.y === p.y && (e.plane ? 1 : 0) === plane,
+  );
+};
+export const blockingEnemy = (g, p = party(g)) =>
+  isSouls(g, p) ? null : enemyAt(g, p);
 export const cities = (g) => g.sites.filter((s) => s.type === "city");
 export const tile = (g, p) => g.terrain[idx(p.x, p.y, g)];
 export const sum = (bag) => Object.values(bag).reduce((a, b) => a + b, 0);
@@ -99,6 +125,8 @@ export function siteName(s, lang) {
   if (s.type === "exit") return lang === "ru" ? "Врата исхода" : "Waygate";
   if (s.type === "seal")
     return lang === "ru" ? "Древняя печать" : "Ancient seal";
+  if (s.type === "tear")
+    return lang === "ru" ? "Разрыв Пелены" : "Veil Tear";
   return lang === "ru" ? "Портал вторжения" : "Invasion rift";
 }
 export const vision = 8;
@@ -116,9 +144,15 @@ export const towerVision = (g, s) =>
   !s || s.type !== "tower" || enemyAt(g, s)
     ? 0
     : (s.level >= 2 ? TOWER_VISION_2 : TOWER_VISION)[tile(g, s)] || 4;
-export function visionSources(g) {
+export function visionSources(g, plane = 0) {
   const out = [];
-  for (const p of g.parties) out.push({ x: p.x, y: p.y, r: vision });
+  if (plane === 1) {
+    for (const p of g.parties)
+      if (p.plane === 1) out.push({ x: p.x, y: p.y, r: vision });
+    return out;
+  }
+  for (const p of g.parties)
+    if (!p.plane) out.push({ x: p.x, y: p.y, r: vision });
   for (const s of g.sites) {
     if (s.type === "city") out.push({ x: s.x, y: s.y, r: cityVision(s) });
     else if (s.type === "tower") {
@@ -128,17 +162,17 @@ export function visionSources(g) {
   }
   return out;
 }
-export function isVisible(g, pos) {
-  for (const src of visionSources(g)) {
+export function isVisible(g, pos, plane = pos?.plane === 1 ? 1 : 0) {
+  for (const src of visionSources(g, plane)) {
     const dx = pos.x - src.x, dy = pos.y - src.y;
     if (dx * dx + dy * dy <= src.r * src.r) return true;
   }
   return false;
 }
-export function computeVisible(g) {
+export function computeVisible(g, plane = 0) {
   const n = g.size;
   const vis = new Uint8Array(n * n);
-  for (const { x: cx, y: cy, r } of visionSources(g)) {
+  for (const { x: cx, y: cy, r } of visionSources(g, plane)) {
     const r2 = r * r;
     const y0 = Math.max(1, cy - r), y1 = Math.min(n, cy + r);
     const x0 = Math.max(1, cx - r), x1 = Math.min(n, cx + r);
@@ -153,13 +187,14 @@ export function computeVisible(g) {
   return vis;
 }
 export function reveal(g, p, r = vision) {
+  if (p?.plane === 1) return;
   const r2 = r * r;
   for (let y = Math.max(1, p.y - r); y <= Math.min(g.size, p.y + r); y++)
     for (let x = Math.max(1, p.x - r); x <= Math.min(g.size, p.x + r); x++)
       if ((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) <= r2)
         g.seen[idx(x, y, g)] = 1;
   for (const s of g.sites || []) {
-    if (s.type === "rift" && !s.discovered) {
+    if ((s.type === "rift" || s.type === "tear") && !s.discovered) {
       const dx = s.x - p.x, dy = s.y - p.y;
       if (dx * dx + dy * dy <= r2) s.discovered = true;
     }
@@ -167,11 +202,12 @@ export function reveal(g, p, r = vision) {
 }
 export function siteVisible(g, s) {
   if (!s) return false;
-  if (s.type === "rift") return !!(s.discovered || isVisible(g, s));
+  if (s.type === "rift" || s.type === "tear")
+    return !!(s.discovered || isVisible(g, s, 0));
   return !!g.seen[idx(s.x, s.y, g)];
 }
 export function revealAll(g) {
-  for (const src of visionSources(g)) reveal(g, src, src.r);
+  for (const src of visionSources(g, 0)) reveal(g, src, src.r);
 }
 export const hasRoad = (g, p) =>
   Array.isArray(g.roads) && g.roads.includes(idx(p.x, p.y, g));
@@ -250,7 +286,7 @@ function freeLand(g, first = false) {
     if (
       tile(g, p) === 5 ||
       siteAt(g, p) ||
-      g.parties.some((q) => distance(p, q) === 0)
+      g.parties.some((q) => !q.plane && distance(p, q) === 0)
     )
       continue;
     if (
@@ -394,9 +430,17 @@ export const worldNumber = (g) => ((g?.worldIndex ?? 0) + 1);
 export const veilTotal = (g) =>
   (g?.veil || []).reduce((a, b) => a + b, 0);
 export const monsterTotal = (g) =>
-  (g?.enemies || []).reduce((a, e) => a + Math.max(0, e.level || 0), 0);
+  (g?.enemies || []).reduce(
+    (a, e) => a + (!e.plane ? Math.max(0, e.level || 0) : 0),
+    0,
+  );
+export const shadowMonsterTotal = (g) =>
+  (g?.enemies || []).reduce(
+    (a, e) => a + (e.plane === 1 ? Math.max(0, e.level || 0) : 0),
+    0,
+  );
 export const activeBoss = (g) =>
-  (g?.enemies || []).find((e) => e.boss) || null;
+  (g?.enemies || []).find((e) => !e.plane && e.boss) || null;
 export const activeSpawners = (g) =>
   (g?.sites || []).filter((s) => s.type === "rift");
 export const crisisCity = (g) =>
@@ -441,8 +485,8 @@ export function ensureExit(g) {
 export function nearbyVisibleExit(g) {
   if (!g || g.exitSeen) return null;
   const s = g.sites.find((o) => o.type === "exit");
-  if (!s || !isVisible(g, s)) return null;
-  return g.parties.some((p) => distance(p, s) <= 6) ? s : null;
+  if (!s || !isVisible(g, s, 0)) return null;
+  return g.parties.some((p) => !p.plane && distance(p, s) <= 6) ? s : null;
 }
 export function newGame(
   seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
@@ -456,6 +500,7 @@ export function newGame(
     worldIndex: 0,
     veilSealed: false,
     crisis: null,
+    shadow: null,
     militia: [],
     nextMilitia: 1,
     seed,
@@ -504,6 +549,7 @@ export function buildCost(g, p = party(g)) {
   );
 }
 export function moveCost(g, a, b) {
+  if (a?.plane === 1) return 2;
   const cost = (p) => {
     const v = FIELDS[tile(g, p)];
     if (siteAt(g, p)?.type === "city") return Math.max(1, Math.floor(v / 2));
@@ -513,6 +559,7 @@ export function moveCost(g, a, b) {
   return Math.max(1, Math.round(cost(a) + cost(b)));
 }
 function restore(g, p, hours) {
+  if (p?.plane === 1) return;
   if (enemyAt(g, p)) return;
   const mult = 1 + (siteAt(g, p)?.resourseLevel?.herbs || 0);
   const team = crew(g, p.id);
@@ -635,6 +682,18 @@ const FAIL = {
     "Других открытых миров нет — Врата исхода сейчас никуда не ведут.",
     "No other discovered worlds exist — the Waygate leads nowhere.",
   ),
+  shadow: pair(
+    "В мире за Пеленой это действие недоступно.",
+    "This action is unavailable inside the Shadow World.",
+  ),
+  souls: pair(
+    "Поверженные души не могут проводить освящение — найдите Разрыв и вернитесь в мир.",
+    "Fallen souls cannot consecrate — find a Tear and return to the surface.",
+  ),
+  noTear: pair(
+    "Встаньте на открытый Разрыв Пелены.",
+    "Move onto an open Veil Tear.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -644,8 +703,8 @@ const done = (g, ru, en, extra = {}) => ({
 });
 export const usableHours = (p) =>
   p.move <= 0 || p.fatigue > 23 ? p.move - p.fatigue : p.move;
-export const idle = (g,p) => !p.acted && usableHours(p) > 0 && !enemyAt(g,p);
-export const available = (g,p) => usableHours(p) > 0 && !enemyAt(g,p);
+export const idle = (g,p) => !p.acted && usableHours(p) > 0 && !blockingEnemy(g,p);
+export const available = (g,p) => usableHours(p) > 0 && !blockingEnemy(g,p);
 function spend(p, h, f = h) {
   p.acted = true;
   p.move -= h;
@@ -653,10 +712,11 @@ function spend(p, h, f = h) {
 }
 export function can(g, action, target) {
   const p = party(g),
+    shadow = isShadow(p),
     s = siteAt(g, p),
-    atCity = s?.type === "city",
+    atCity = !shadow && s?.type === "city",
     team = crew(g),
-    enemy = enemyAt(g, p);
+    enemy = blockingEnemy(g, p);
   if (g.battle) return "active";
   if (action === "forge") return Gear.maximum(g) ? null : "forge";
   if (action === "end" && captured(g)) return "defeated";
@@ -664,6 +724,11 @@ export function can(g, action, target) {
   if (action === "end") return blockedParty(g) ? "lockDay" : null;
   if (enemy && !["fight", "capital", "hub"].includes(action))
     return "occupied";
+  if (
+    shadow &&
+    !["move", "recover", "consecrate", "leaveVeil", "fight"].includes(action)
+  )
+    return "shadow";
   if (
     [
       "deliver",
@@ -683,6 +748,7 @@ export function can(g, action, target) {
       if (!target || !valid(target.x, target.y, g) || distance(p, target) !== 1)
         return "adjacent";
       if (
+        !shadow &&
         tile(g, p) === 5 &&
         tile(g, target) === 5 &&
         !atCity &&
@@ -699,7 +765,7 @@ export function can(g, action, target) {
       break;
     case "build":
       if (s && s.type !== "tower") return "site";
-      if (g.enemies.some((e) => distance(e, p) === 1)) return "near";
+      if (g.enemies.some((e) => !e.plane && distance(e, p) === 1)) return "near";
       hours = Math.min(24, buildCost(g));
       maxFatigue = 23;
       break;
@@ -730,6 +796,24 @@ export function can(g, action, target) {
     case "recover":
       if (p.fatigue <= 0) return "rested";
       hours = 1;
+      break;
+    case "enterVeil":
+      if (shadow) return "stage";
+      if (s?.type !== "tear") return "noTear";
+      hours = 2;
+      maxFatigue = 23;
+      break;
+    case "leaveVeil":
+      if (!shadow) return "stage";
+      if (s?.type !== "tear") return "noTear";
+      hours = 2;
+      maxFatigue = 23;
+      break;
+    case "consecrate":
+      if (!shadow) return "stage";
+      if (isSouls(g, p) || livingPower(g, p) <= 0) return "souls";
+      hours = 24;
+      maxFatigue = 23;
       break;
     case "deliver":
       if (!sum(p.res)) return "empty";
@@ -785,12 +869,17 @@ export function move(g, x, y) {
     cost = moveCost(g, p, to);
   spend(p, cost);
   Object.assign(p, to);
-  reveal(g, p);
-  if (enemyAt(g, p))
+  if (isShadow(p)) {
+    cleanseStep(g, p);
+  } else {
+    reveal(g, p);
+  }
+  const foe = blockingEnemy(g, p);
+  if (foe)
     return done(
       g,
-      partyName(p,"ru")+" · Столкновение · Сила врага "+enemyAt(g,p).level+". Подготовьте строй.",
-      partyName(p,"en")+" · Encounter · Enemy strength "+enemyAt(g,p).level+". Prepare your formation.",
+      partyName(p,"ru")+" · Столкновение · Сила врага "+foe.level+". Подготовьте строй.",
+      partyName(p,"en")+" · Encounter · Enemy strength "+foe.level+". Prepare your formation.",
       {kind:"contact"},
     );
   return { ok: true };
@@ -868,7 +957,7 @@ export function spawnEnemy(g, origin, range = 0, guardian = false) {
       (v) =>
         valid(v.x, v.y, g) &&
         !siteAt(g, v) &&
-        !g.parties.some((p) => distance(p, v) === 0),
+        !g.parties.some((p) => !p.plane && distance(p, v) === 0),
     );
   }
   if (!options.length) return null;
@@ -905,7 +994,7 @@ export function blockedParty(g) {
   }
   return g.parties.find(
     (p) =>
-      enemyAt(g, p) &&
+      blockingEnemy(g, p) &&
       crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100),
   );
 }
@@ -915,12 +1004,365 @@ export function captured(g) {
     g.parties.length > 0 &&
     g.parties.every(
       (p) =>
+        !p.plane &&
         enemyAt(g, p) &&
         crew(g, p.id).every(
           (hero) => hero.health.damage >= hero.health.mainStat * 100,
         ),
     )
   );
+}
+export function ensureShadowState(g) {
+  if (!g.shadow) {
+    const total = veilTotal(g);
+    g.shadow = {
+      startVeil: total,
+      nextBossAt: total > 0 ? Math.floor(total / 2) : 0,
+      bossesSpawned: 0,
+      cleansed: 0,
+    };
+  }
+  return g.shadow;
+}
+function checkShadowSuperboss(g) {
+  if (!g.shadow) return [];
+  const spawned = [];
+  while (g.shadow.nextBossAt > 0) {
+    const total = veilTotal(g);
+    if (total > g.shadow.nextBossAt) break;
+    if (total <= 0) {
+      g.shadow.nextBossAt = 0;
+      break;
+    }
+    let bestIdx = -1,
+      bestVal = 0;
+    for (let i = 0; i < g.veil.length; i++) {
+      if (g.veil[i] > bestVal) {
+        bestVal = g.veil[i];
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0 || bestVal <= 0) {
+      g.shadow.nextBossAt = 0;
+      break;
+    }
+    g.veil[bestIdx] = 0;
+    const x = (bestIdx % g.size) + 1,
+      y = Math.floor(bestIdx / g.size) + 1;
+    const old = enemyAt(g, { x, y, plane: 1 });
+    let mob;
+    if (old) {
+      old.level += bestVal;
+      old.boss = true;
+      old.shadowBoss = true;
+      old.hold = false;
+      old.ai = roll(g, 1, 3);
+      mob = old;
+    } else {
+      mob = {
+        id: g.nextEnemy++,
+        x,
+        y,
+        plane: 1,
+        level: bestVal,
+        ai: roll(g, 1, 3),
+        target: 2,
+        blood: 0,
+        boss: true,
+        shadowBoss: true,
+        hold: false,
+      };
+      g.enemies.push(mob);
+    }
+    g.shadow.bossesSpawned++;
+    const rem = veilTotal(g);
+    g.shadow.nextBossAt = rem > 0 ? Math.floor(rem / 2) : 0;
+    spawned.push(mob);
+    note(
+      g,
+      "Пелена содрогнулась! В Изнанке воплотился Сверхбосс силы " +
+        bestVal +
+        (g.shadow.nextBossAt > 0
+          ? " · следующий рубеж: " + g.shadow.nextBossAt + "."
+          : "."),
+      "The Veil trembles! A Shadow Superboss of strength " +
+        bestVal +
+        " manifested inside the Veil" +
+        (g.shadow.nextBossAt > 0
+          ? " · next threshold: " + g.shadow.nextBossAt + "."
+          : "."),
+      "veil",
+    );
+  }
+  return spawned;
+}
+function cleanseStep(g, p) {
+  if (!isShadow(p) || isSouls(g, p)) return { cleared: 0, tiles: 0 };
+  ensureShadowState(g);
+  let cleared = 0,
+    tiles = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = p.x + dx,
+        ny = p.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const k = idx(nx, ny, g);
+      if (g.veil[k] > 0) {
+        cleared += g.veil[k];
+        g.veil[k] = 0;
+        tiles++;
+      }
+    }
+  }
+  if (cleared > 0) {
+    g.shadow.cleansed += cleared;
+    checkShadowSuperboss(g);
+  }
+  return { cleared, tiles };
+}
+function consecrateArea(g, p) {
+  ensureShadowState(g);
+  const power = livingPower(g, p);
+  const R = Math.min(g.size, Math.ceil(Math.sqrt(power / Math.PI)) + 3);
+  const cells = [];
+  for (let dy = -R; dy <= R; dy++) {
+    const ny = p.y + dy;
+    if (ny < 1 || ny > g.size) continue;
+    for (let dx = -R; dx <= R; dx++) {
+      const nx = p.x + dx;
+      if (nx < 1 || nx > g.size) continue;
+      cells.push({
+        x: nx,
+        y: ny,
+        d2: dx * dx + dy * dy,
+        dm: Math.abs(dx) + Math.abs(dy),
+      });
+    }
+  }
+  cells.sort((a, b) => a.d2 - b.d2 || a.dm - b.dm || a.y - b.y || a.x - b.x);
+  const chosen = cells.slice(0, power);
+  let cleared = 0,
+    dirtyCleared = 0;
+  for (const c of chosen) {
+    const k = idx(c.x, c.y, g);
+    if (g.veil[k] > 0) {
+      cleared += g.veil[k];
+      g.veil[k] = 0;
+      dirtyCleared++;
+    }
+  }
+  if (cleared > 0) g.shadow.cleansed += cleared;
+  // Consecration counter-spawn: 1 Shadow monster on a random non-zero Veil tile, capped at living power
+  let spawned = null;
+  const active = [];
+  for (let i = 0; i < g.veil.length; i++) if (g.veil[i] > 0) active.push(i);
+  if (active.length > 0 && power > 0) {
+    const pick = active[roll(g, 0, active.length - 1)];
+    const mobPower = Math.min(g.veil[pick], power);
+    if (mobPower > 0) {
+      g.veil[pick] -= mobPower;
+      const sx = (pick % g.size) + 1,
+        sy = Math.floor(pick / g.size) + 1;
+      let pos = { x: sx, y: sy };
+      if (g.parties.some((q) => q.plane === 1 && q.x === sx && q.y === sy)) {
+        const alt = STEPS.map(([dx, dy]) => ({ x: sx + dx, y: sy + dy })).filter(
+          (v) =>
+            valid(v.x, v.y, g) &&
+            !g.parties.some((q) => q.plane === 1 && q.x === v.x && q.y === v.y),
+        );
+        if (alt.length) pos = alt[roll(g, 0, alt.length - 1)];
+      }
+      const old = enemyAt(g, { ...pos, plane: 1 });
+      if (old) {
+        old.level += mobPower;
+        spawned = old;
+      } else {
+        spawned = {
+          id: g.nextEnemy++,
+          ...pos,
+          plane: 1,
+          level: mobPower,
+          ai: roll(g, 1, 3),
+          target: 2,
+          blood: 0,
+          hold: false,
+        };
+        g.enemies.push(spawned);
+      }
+    }
+  }
+  const bosses = checkShadowSuperboss(g);
+  return { power, tiles: chosen.length, dirtyCleared, cleared, spawned, bosses };
+}
+function spawnTear(g) {
+  const towns = cities(g);
+  const okTile = (pt) =>
+    valid(pt.x, pt.y, g) &&
+    tile(g, pt) !== 5 &&
+    !siteAt(g, pt) &&
+    !g.parties.some((q) => !q.plane && distance(q, pt) === 0) &&
+    towns.every((c) => distance(c, pt) >= 3);
+  let pos = null;
+  for (let i = 0; i < 6000; i++) {
+    const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+    if (okTile(pt)) {
+      pos = pt;
+      break;
+    }
+  }
+  if (!pos) {
+    for (let y = 1; y <= g.size && !pos; y++)
+      for (let x = 1; x <= g.size && !pos; x++)
+        if (okTile({ x, y })) pos = { x, y };
+  }
+  if (!pos) return null;
+  const ttl = roll(g, 8, 12);
+  const tear = {
+    id: g.nextSite++,
+    type: "tear",
+    ttl,
+    discovered: isVisible(g, pos, 0),
+    ...pos,
+  };
+  g.sites.push(tear);
+  note(
+    g,
+    "В мире открылся нестабильный Разрыв Пелены! Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены.",
+    "An unstable Veil Tear has opened in the world! It releases monsters, yet a company can step through it into the Shadow World.",
+    "veil",
+  );
+  return tear;
+}
+function tearTurn(g) {
+  if (!g.finished) return;
+  let tear = activeTear(g);
+  if (tear) {
+    tear.ttl = (tear.ttl ?? 1) - 1;
+    if (tear.ttl <= 0) {
+      g.sites = g.sites.filter((s) => s !== tear);
+      const trapped = g.parties.filter((q) => q.plane === 1).length;
+      note(
+        g,
+        "Разрыв Пелены схлопнулся!" +
+          (trapped
+            ? " Внутри Пелены остались отряды (" +
+              trapped +
+              ") — дождитесь следующего Разрыва."
+            : ""),
+        "The Veil Tear collapsed!" +
+          (trapped
+            ? " Companies remain trapped inside the Veil (" +
+              trapped +
+              ") — wait for the next Tear."
+            : ""),
+        "veil",
+      );
+      tear = null;
+    } else {
+      // Active Tear spits out monsters onto the surface using the 3x3 Veil spawner algorithm
+      let bestIdx = -1,
+        bestVal = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = tear.x + dx,
+            y = tear.y + dy;
+          if (!valid(x, y, g)) continue;
+          const k = idx(x, y, g);
+          if (g.veil[k] > bestVal) {
+            bestVal = g.veil[k];
+            bestIdx = k;
+          }
+        }
+      }
+      if (bestIdx >= 0 && bestVal > 0) {
+        const power = Math.min(bestVal, Math.max(1, g.day));
+        if (power > 0) {
+          g.veil[bestIdx] -= power;
+          const able = new Set(
+            g.heroes
+              .filter((h) => h.health.damage < h.health.mainStat * 100)
+              .map((h) => h.partyId),
+          );
+          const healthyParties = g.parties.filter(
+            (q) => !q.plane && able.has(q.id),
+          );
+          let nearParty = null,
+            bestDist = 9;
+          for (const q of healthyParties) {
+            const d = distance(tear, q);
+            if (d <= 8 && d < bestDist) {
+              bestDist = d;
+              nearParty = q;
+            }
+          }
+          const towns = cities(g);
+          const nearCity = towns.reduce(
+            (a, b) => (!a || distance(tear, b) < distance(tear, a) ? b : a),
+            null,
+          );
+          const goal = nearParty || nearCity;
+          const canSpawnAt = (q) =>
+            valid(q.x, q.y, g) &&
+            siteAt(g, q)?.type !== "city" &&
+            !g.parties.some((p) => !p.plane && distance(p, q) === 0);
+          let validDirs = [];
+          if (goal) {
+            const dx = Math.sign(goal.x - tear.x),
+              dy = Math.sign(goal.y - tear.y);
+            if (dx) validDirs.push({ x: tear.x + dx, y: tear.y });
+            if (dy) validDirs.push({ x: tear.x, y: tear.y + dy });
+            validDirs = validDirs.filter(canSpawnAt);
+          }
+          if (!validDirs.length) {
+            validDirs = STEPS.map(([ax, ay]) => ({
+              x: tear.x + ax,
+              y: tear.y + ay,
+            })).filter(canSpawnAt);
+          }
+          if (validDirs.length) {
+            const pos = validDirs[roll(g, 0, validDirs.length - 1)];
+            const old = enemyAt(g, pos);
+            if (old) {
+              old.level += power;
+              if (!old.boss) {
+                if (nearParty) {
+                  old.target = 2;
+                  old.huntPartyId = nearParty.id;
+                  delete old.targetCityId;
+                } else if (nearCity) {
+                  old.target = 1;
+                  old.targetCityId = nearCity.id;
+                  delete old.huntPartyId;
+                }
+                old.ai = roll(g, 1, 3);
+              }
+            } else {
+              const mob = {
+                id: g.nextEnemy++,
+                ...pos,
+                level: power,
+                ai: roll(g, 1, 3),
+                target: nearParty ? 2 : nearCity ? 1 : 2,
+                blood: 0,
+                hold: false,
+              };
+              if (nearParty) mob.huntPartyId = nearParty.id;
+              else if (nearCity) mob.targetCityId = nearCity.id;
+              g.enemies.push(mob);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (
+    !activeTear(g) &&
+    g.day % 10 === 0 &&
+    (veilTotal(g) > 0 || g.parties.some((q) => q.plane === 1))
+  ) {
+    spawnTear(g);
+  }
+  if (g.shadow) checkShadowSuperboss(g);
 }
 function direction(g, p, s) {
   const dx = s.x - p.x,
@@ -1027,6 +1469,7 @@ function snapshotCurrentWorld(g) {
     finished: !!g.finished,
     victoryDay: g.victoryDay ?? null,
     crisis: g.crisis ? structuredClone(g.crisis) : null,
+    shadow: g.shadow ? structuredClone(g.shadow) : null,
     terrain: packRle(g.terrain),
     rich: packRle(g.rich),
     seen: packRle(g.seen),
@@ -1054,6 +1497,7 @@ function restoreWorldSnapshot(g, snap) {
   if (snap.victoryDay != null) g.victoryDay = snap.victoryDay;
   else delete g.victoryDay;
   g.crisis = snap.crisis ? structuredClone(snap.crisis) : null;
+  g.shadow = snap.shadow ? structuredClone(snap.shadow) : null;
   g.terrain = unpackRle(snap.terrain, n);
   g.rich = unpackRle(snap.rich, n);
   g.seen = unpackRle(snap.seen, n);
@@ -1251,6 +1695,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
     restoreWorldSnapshot(g, snap);
     const gate = landing === "gate" ? ensureExit(g) : null;
     for (const q of g.parties) {
+      q.plane = 0;
       if (gate) {
         q.x = gate.x;
         q.y = gate.y;
@@ -1288,6 +1733,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
   g.stage = 0;
   g.finished = false;
   g.crisis = null;
+  g.shadow = null;
   delete g.victoryDay;
   delete g.scry;
   g.day = 0;
@@ -1297,6 +1743,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, landing = "r
   g.jumps = Math.max(g.jumps + 1, newIdx);
   g.worldIndex = newIdx;
   for (const q of g.parties) {
+    q.plane = 0;
     Object.assign(q, freeLand(g));
     q.blood = 0;
     reveal(g, q);
@@ -1367,11 +1814,84 @@ export function act(g, key) {
       p.move -= h;
       p.fatigue = Math.max(0, p.fatigue - h);
       restore(g, p, h);
+      if (isShadow(p)) {
+        return done(
+          g,
+          partyName(p, "ru") + " · Снятие усталости (без лечения) · " + h + " ч.",
+          partyName(p, "en") + " · Fatigue recovery (no healing) · " + h + " h.",
+        );
+      }
       return done(
         g,
         partyName(p,"ru")+" · Отдых и лечение · " + h + " ч.",
         partyName(p,"en")+" · Rest and healing · " + h + " h.",
         {kind:"heal"},
+      );
+    }
+    case "enterVeil": {
+      spend(p, 2);
+      p.plane = 1;
+      ensureShadowState(g);
+      const stepRes = cleanseStep(g, p);
+      return done(
+        g,
+        partyName(p, "ru") +
+          " шагнул в Разрыв — в мир за Пеленой!" +
+          (stepRes.cleared > 0
+            ? " Очищено силы Пелены: " + stepRes.cleared + "."
+            : ""),
+        partyName(p, "en") +
+          " stepped through the Tear into the Shadow World!" +
+          (stepRes.cleared > 0
+            ? " Cleansed Veil strength: " + stepRes.cleared + "."
+            : ""),
+        { kind: "veil", planeSwitch: true },
+      );
+    }
+    case "leaveVeil": {
+      spend(p, 2);
+      p.plane = 0;
+      reveal(g, p);
+      const foe = enemyAt(g, p);
+      return done(
+        g,
+        partyName(p, "ru") +
+          " вышел из Пелены обратно в мир." +
+          (foe ? " Столкновение с врагом силы " + foe.level + "!" : ""),
+        partyName(p, "en") +
+          " emerged from the Shadow World back to the surface." +
+          (foe ? " Encounter with enemy strength " + foe.level + "!" : ""),
+        { kind: foe ? "contact" : "veil", planeSwitch: true },
+      );
+    }
+    case "consecrate": {
+      spend(p, 24);
+      const res = consecrateArea(g, p);
+      return done(
+        g,
+        partyName(p, "ru") +
+          " провёл Освящение (" +
+          res.tiles +
+          " кл., очищено силы " +
+          res.cleared +
+          ")." +
+          (res.spawned
+            ? " Пелена откликнулась: в Изнанке порождён монстр силы " +
+              res.spawned.level +
+              "."
+            : ""),
+        partyName(p, "en") +
+          " performed Consecration (" +
+          res.tiles +
+          " tiles, cleared " +
+          res.cleared +
+          " Veil)." +
+          (res.spawned
+            ? " The Veil retaliated: spawned a Shadow monster of strength " +
+              res.spawned.level +
+              "."
+            : ""),
+        { kind: "veil" },
       );
     }
     case "build":
@@ -1490,7 +2010,7 @@ export function roadLinks(g, s) {
   );
 }
 function updateCity(g, s, report) {
-  if (g.enemies.some((e) => distance(e, s) <= 1)) return;
+  if (g.enemies.some((e) => !e.plane && distance(e, s) <= 1)) return;
   const stock = s.resourseCurrent,
     lv = s.resourseLevel,
     t = tile(g, s);
@@ -1600,7 +2120,14 @@ function enemyStep(g, e, target) {
   else if (dy) e.y += dy;
 }
 export function guardianFell(g, e) {
-  if (e?.boss) {
+  if (e?.shadowBoss) {
+    note(
+      g,
+      "Сверхбосс Изнанки повержен!",
+      "A Shadow Superboss has been slain!",
+      "contact",
+    );
+  } else if (e?.boss) {
     if (g.crisis) g.crisis.bossAlive = false;
     note(
       g,
@@ -1614,7 +2141,7 @@ export function guardianFell(g, e) {
 }
 
 export function garrison(g, c) {
-  return g.parties.filter(p => distance(p, c) === 0).flatMap(p => crew(g, p.id));
+  return g.parties.filter(p => !p.plane && distance(p, c) === 0).flatMap(p => crew(g, p.id));
 }
 export const defence = (g, c) => c.resourseLevel.gems +
   garrison(g, c).reduce((n, h) => n + h.level, 0);
@@ -1623,7 +2150,7 @@ function recallMilitia(g) {
   g.militia = g.militia.filter(m => {
     const c = cities(g).find(s => s.id === m.cityId);
     if (!c) return false;
-    if (g.enemies.some(e => !e.hold && distance(e, m) <= 1)) return true;
+    if (g.enemies.some(e => !e.plane && !e.hold && distance(e, m) <= 1)) return true;
     c.humans += m.level * 10;
     note(g, c.name.ru + " · Вернулись ополченцы · " + m.level * 10,
       c.name.en + " · Militia returned · " + m.level * 10);
@@ -1632,6 +2159,7 @@ function recallMilitia(g) {
 }
 
 function intercept(g, e) {
+  if (e?.plane === 1) return false;
   let fought = false;
   for (const m of g.militia) {
     if (!m.level || distance(m, e)) continue;
@@ -1656,20 +2184,20 @@ function musterMilitia(g) {
   const towns = cities(g);
   g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
   for (const c of towns) {
-    if (!c.resourseLevel.ore || g.parties.some(p => distance(p, c) === 0) ||
-        g.enemies.some(e => distance(e, c) <= 1)) continue;
+    if (!c.resourseLevel.ore || g.parties.some(p => !p.plane && distance(p, c) === 0) ||
+        g.enemies.some(e => !e.plane && distance(e, c) <= 1)) continue;
     const guards = g.militia.filter(m => m.cityId === c.id);
     const deployed = guards.reduce((n, m) => n + m.level, 0);
     // Every point represents ten people. All four posts share the town's budget.
     let budget = Math.min(c.resourseLevel.ore, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
     if (budget <= 0) continue;
     const posts = [];
-    const approaches = g.enemies.filter(e => !e.hold && distance(e, c) === 2)
+    const approaches = g.enemies.filter(e => !e.plane && !e.hold && distance(e, c) === 2)
       .sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
     for (const e of approaches) {
       if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
       const options = STEPS.map(([dx,dy]) => ({x:c.x+dx, y:c.y+dy}))
-        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1 && !g.parties.some(p => distance(p, q) === 0));
+        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1 && !g.parties.some(p => !p.plane && distance(p, q) === 0));
       if (options.length) posts.push(options.length === 1 ? options[0] : options[roll(g,0,1)]);
     }
     for (const [i, post] of posts.entries()) {
@@ -1688,7 +2216,8 @@ function invaders(g) {
   // Eligible companies do not move during the invasion. Retain party order
   // for equal distances and keep city losses visible to subsequent enemies.
   const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
-  const targets = g.parties.filter(p => able.has(p.id));
+  const targets = g.parties.filter(p => !p.plane && able.has(p.id));
+  const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id));
   const towns = cities(g);
   const nearest = (e, items) =>
     items.reduce(
@@ -1696,6 +2225,23 @@ function invaders(g) {
       null,
     );
   for (const e of g.enemies) {
+    if (e.plane === 1) {
+      e.hold = false;
+      if (shadowTargets.length) {
+        const st = nearest(e, shadowTargets);
+        if (st && distance(e, st) > 0) {
+          const prevAi = e.ai;
+          e.ai = prevAi >= 1 && prevAi <= 3 ? prevAi : roll(g, 1, 3);
+          enemyStep(g, e, st);
+        }
+      } else {
+        const opts = STEPS.map(([dx, dy]) => ({ x: e.x + dx, y: e.y + dy })).filter(
+          (q) => valid(q.x, q.y, g),
+        );
+        if (opts.length) Object.assign(e, opts[roll(g, 0, opts.length - 1)]);
+      }
+      continue;
+    }
     if (e.hold && !e.boss) continue;
     if (intercept(g, e)) continue;
     const livingTowns = towns.filter((s) => s.humans > 0);
@@ -1769,11 +2315,12 @@ function invaders(g) {
     }
   }
   for (const e of g.enemies)
-    if (!e.gone && (!e.hold || e.boss)) intercept(g, e);
+    if (!e.gone && !e.plane && (!e.hold || e.boss)) intercept(g, e);
   const groups = new Map();
   g.enemies = g.enemies.filter((e) => {
     if (e.gone) return false;
-    const k = idx(e.x, e.y, g) + "/" + (e.boss ? "boss" : e.hold),
+    const planeKey = e.plane === 1 ? 1 : 0;
+    const k = idx(e.x, e.y, g) + "/" + planeKey + "/" + (e.boss ? "boss" : e.hold),
       host = groups.get(k);
     if (!host) {
       groups.set(k, e);
@@ -1781,6 +2328,16 @@ function invaders(g) {
     }
     host.level += e.level;
     host.blood = Math.max(host.blood, e.blood);
+    if (planeKey === 1) {
+      host.plane = 1;
+      host.hold = false;
+      if (e.shadowBoss || host.shadowBoss) {
+        host.shadowBoss = true;
+        host.boss = true;
+      }
+      host.ai = roll(g, 1, 3);
+      return false;
+    }
     if (e.boss || host.boss) {
       const b = host.boss ? host : e;
       host.boss = true;
@@ -1813,7 +2370,7 @@ function spawnerTurn(g) {
       .filter((h) => h.health.damage < h.health.mainStat * 100)
       .map((h) => h.partyId),
   );
-  const healthyParties = g.parties.filter((q) => able.has(q.id));
+  const healthyParties = g.parties.filter((q) => !q.plane && able.has(q.id));
   for (const sp of activeSpawners(g)) {
     let bestIdx = -1,
       bestVal = 0;
@@ -1853,7 +2410,7 @@ function spawnerTurn(g) {
     const canSpawnAt = (q) =>
       valid(q.x, q.y, g) &&
       siteAt(g, q)?.type !== "city" &&
-      !g.parties.some((p) => distance(p, q) === 0);
+      !g.parties.some((p) => !p.plane && distance(p, q) === 0);
     let validDirs = dirOpts.filter(canSpawnAt);
     if (!validDirs.length) {
       validDirs = STEPS.map(([ax, ay]) => ({ x: sp.x + ax, y: sp.y + ay })).filter(
@@ -1956,7 +2513,7 @@ function endDay(g) {
   }));
   const injuries = new Map(g.heroes.map((h) => [h.id, missingHp(h)]));
   const known = new Set(
-    g.enemies.filter((e) => isVisible(g, e)).map((e) => e.id),
+    g.enemies.filter((e) => !e.plane && isVisible(g, e, 0)).map((e) => e.id),
   );
   const report = {
     battles: g.log.filter(e => e.world === g.jumps+1 && e.day === g.day && e.kind === "battle"),
@@ -1991,11 +2548,12 @@ function endDay(g) {
   musterMilitia(g);
   veilTurn(g);
   if (!g.finished) spawnerTurn(g);
+  else tearTurn(g);
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
   report.threats = g.enemies
-    .filter((e) => isVisible(g, e) && !known.has(e.id))
+    .filter((e) => !e.plane && isVisible(g, e, 0) && !known.has(e.id))
     .map((e) => ({ x: e.x, y: e.y }));
   const remaining = new Map(cities(g).map(c => [c.id, c]));
   const producing = new Set(report.output.map(v => v.id));
@@ -2038,14 +2596,21 @@ export function transfer(g, ids, targetId) {
   const src = party(g),
     own = crew(g),
     chosen = own.filter((h) => ids.includes(h.id));
-  if (enemyAt(g, src)) return refusal("occupied");
+  if (blockingEnemy(g, src)) return refusal("occupied");
   if (!chosen.length || (!targetId && chosen.length === own.length))
     return refusal("members");
   let target = targetId ? g.parties.find((p) => p.id === targetId) : null;
-  if (targetId && (!target || target === src || distance(src, target) !== 0))
+  if (
+    targetId &&
+    (!target ||
+      target === src ||
+      distance(src, target) !== 0 ||
+      (target.plane || 0) !== (src.plane || 0))
+  )
     return refusal("company");
   if (!target) {
     target = newParty(g, { x: src.x, y: src.y });
+    if (src.plane === 1) target.plane = 1;
     target.move = src.move;
     target.fatigue = src.fatigue;
   }
@@ -2139,14 +2704,16 @@ export function portalResetAvailable(g) {
     g.stage > 0 ||
     !!g.finished ||
     !!g.crisis ||
+    !!g.shadow ||
     g.sites.some(
       (s) =>
         s.type === "seal" ||
         s.type === "rift" ||
+        s.type === "tear" ||
         (s.type === "city" && s.altar > 0),
     ) ||
-    g.parties.some((p) => p.blood > 0) ||
-    g.enemies.some((e) => e.blood > 0 || e.boss) ||
+    g.parties.some((p) => p.blood > 0 || p.plane === 1) ||
+    g.enemies.some((e) => e.blood > 0 || e.boss || e.plane === 1) ||
     !!(
       g.journey &&
       (g.journey.seal ||
@@ -2164,11 +2731,20 @@ export function resetPortals(g) {
   g.finished = false;
   delete g.veilSealed;
   g.crisis = null;
+  g.shadow = null;
   delete g.victoryDay;
-  g.sites = g.sites.filter((s) => s.type !== "seal" && s.type !== "rift");
+  g.sites = g.sites.filter(
+    (s) => s.type !== "seal" && s.type !== "rift" && s.type !== "tear",
+  );
   for (const c of cities(g)) c.altar = 0;
-  for (const p of g.parties) p.blood = 0;
-  g.enemies = g.enemies.filter((e) => !e.blood && !e.boss);
+  for (const p of g.parties) {
+    p.blood = 0;
+    if (p.plane === 1) {
+      p.plane = 0;
+      reveal(g, p);
+    }
+  }
+  g.enemies = g.enemies.filter((e) => !e.blood && !e.boss && !e.plane);
   for (const e of g.enemies) {
     delete e.targetCityId;
     delete e.huntPartyId;
@@ -2199,9 +2775,16 @@ function partyHealthyLevel(g, p) {
     .filter(heroAlive)
     .reduce((a, h) => a + h.level, 0);
 }
-export function healthyOnTile(g, x, y) {
+export function healthyOnTile(g, x, y, plane = 0) {
+  const pl = plane === 1 ? 1 : 0;
   return g.parties
-    .filter((p) => p.x === x && p.y === y && crew(g, p.id).some(heroAlive))
+    .filter(
+      (p) =>
+        p.x === x &&
+        p.y === y &&
+        (p.plane ? 1 : 0) === pl &&
+        crew(g, p.id).some(heroAlive),
+    )
     .sort(
       (a, b) =>
         partyLineLevel(g, b) - partyLineLevel(g, a) ||
@@ -2321,7 +2904,8 @@ export function syncGroupBattle(g, enemy) {
     if (!oldEnemy) clearGroupBattle(g);
     else return null;
   }
-  const healthy = healthyOnTile(g, enemy.x, enemy.y);
+  const plane = enemy.plane === 1 ? 1 : 0;
+  const healthy = healthyOnTile(g, enemy.x, enemy.y, plane);
   const existing = g.groupBattle?.enemyId === enemy.id ? g.groupBattle : null;
   if (!existing) {
     if (healthy.length < 2 || enemy.level < 2) return null;
@@ -2351,7 +2935,13 @@ export function syncGroupBattle(g, enemy) {
     return gb;
   }
   existing.members = existing.members.filter((m) =>
-    g.parties.some((p) => p.id === m.partyId && p.x === enemy.x && p.y === enemy.y),
+    g.parties.some(
+      (p) =>
+        p.id === m.partyId &&
+        p.x === enemy.x &&
+        p.y === enemy.y &&
+        (p.plane ? 1 : 0) === plane,
+    ),
   );
   let joined = false;
   for (const p of healthy) {
@@ -2452,7 +3042,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.checkpointEnemy = gb.remaining;
     if (enemy) {
       enemy.level = gb.remaining;
-      if (!enemy.boss) enemy.hold = true;
+      if (!enemy.boss && !enemy.plane) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {
@@ -2490,7 +3080,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.wonGold = 0;
     if (enemy) {
       enemy.level = gb.remaining;
-      if (!enemy.boss) enemy.hold = true;
+      if (!enemy.boss && !enemy.plane) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {

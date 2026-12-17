@@ -502,19 +502,26 @@ function selectParty(id) {
     screen.querySelector("#company-choice").scrollTop = top;
 }
 function pickCell(c, inspect) {
-  const p = W.party(g);
-  if (!g.seen[W.idx(c.x, c.y, g)]) {
+  const p = W.party(g),
+    shadow = W.isShadow(p);
+  if (!shadow && !g.seen[W.idx(c.x, c.y, g)]) {
     setCell(c);
     updateMap();
     return;
   }
-  if (W.enemyAt(g, c) && (ui.pane || ui.full)) {
+  if (
+    W.enemyAt(g, { x: c.x, y: c.y, plane: shadow ? 1 : 0 }) &&
+    (ui.pane || ui.full)
+  ) {
     ui.pane = null;
     ui.full = false;
   }
   if (!inspect) {
     const other = g.parties.find(
-      (q) => q.id !== p.id && W.distance(q, c) === 0,
+      (q) =>
+        q.id !== p.id &&
+        (q.plane ? 1 : 0) === (shadow ? 1 : 0) &&
+        W.distance(q, c) === 0,
     );
     if (other) {
       if (W.distance(p, c) === 1) {
@@ -621,8 +628,8 @@ function act(key, confirmed = false) {
           : key,
     );
     if (key === "end" && g.dawn) msg(J.dayHeadline(g));
-    if (key === "build" || key === "deliver" || key === "end")
-      setCell(W.party(g));
+    if (key === "build" || key === "deliver" || key === "end" || r.planeSwitch)
+      setCell(W.party(g), !!r.planeSwitch);
   }
   persist();
   if (r.jump || ui.view === "magic") render();
@@ -772,11 +779,21 @@ function finishBattle() {
       g.enemies = g.enemies.filter((q) => q !== e);
     } else {
       e.level = r.enemyRemaining;
-      if (!e.boss) e.hold = true;
+      if (!e.boss && !e.plane) e.hold = true;
     }
   }
   const won = r.status === "victory";
   if (won) stepTutorial("victory");
+  if (!won && W.isSouls(g, p)) {
+    W.note(
+      g,
+      W.partyName(p, "ru") +
+        " обратился в Души! Монстры Изнанки не задерживают отряд — найдите Разрыв, чтобы вернуться в мир и восстановить героев.",
+      W.partyName(p, "en") +
+        " became Souls! Shadow monsters cannot pin them — find a Tear to return to the surface and heal.",
+      "veil",
+    );
+  }
   W.note(
     g,
     W.partyName(p,"ru")+" · Сила врага "+b.monsterLevel+" · "+(won ? "Победа" : "Поражение") +
@@ -1124,8 +1141,8 @@ function drawDialog() {
         labelLine(t("Сила монстров в мире","World monster strength"), W.monsterTotal(g)) +
         labelLine(t("Открыто миров","Discovered worlds"), W.worldChoices(g).total + " / " + W.MAX_WORLDS) +
         "<p>" + t(
-          "Рост Пелены в этом мире остановлен — новые монстры внутри Пелены больше не рождаются. Оставшаяся Пелена продолжит выпускать стаи в мир, пока полностью не истощится. В других мирах Пелена очищается отдельно.",
-          "Veil growth in this world has stopped — no new monsters grow inside it. The remaining Veil pool will keep releasing packs until completely drained. Other worlds must be cleansed separately.",
+          "Рост Пелены в этом мире остановлен — новые монстры внутри Пелены больше не рождаются. В дни, кратные 10, начнут открываться временные Разрывы Пелены (8–12 ходов): через них можно войти в Изнанку и очищать миазмы. В других мирах Пелена очищается отдельно.",
+          "Veil growth in this world has stopped — no new monsters grow inside it. On days divisible by 10, temporary Veil Tears (8–12 turns) will open: companies can step inside the Shadow World to cleanse miasma. Other worlds must be cleansed separately.",
         ) + "</p>" +
         btn("close", t("Вернуться к миру","Return to the world"),"map","primary");
       break;
@@ -1184,7 +1201,7 @@ function drawDialog() {
     case "cross": {
       const c = ui.cross,
         err = W.can(g, "move", c),
-        s = W.siteAt(g, c);
+        s = W.siteAt(g, { ...c, plane: p.plane ? 1 : 0 });
       title =
         (s?.type === "city" ? esc(W.siteName(s, lang)) + " · " : "") +
         c.x +
@@ -1205,7 +1222,10 @@ function drawDialog() {
         ) +
         (err ? "<small>" + esc(W.refusal(err)[lang]) + "</small>" : "") +
         g.parties
-          .filter((q) => !W.distance(q, c))
+          .filter(
+            (q) =>
+              (q.plane ? 1 : 0) === (p.plane ? 1 : 0) && !W.distance(q, c),
+          )
           .map((q) =>
             btn(
               "selectAlly:" + q.id,

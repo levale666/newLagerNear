@@ -21,6 +21,10 @@ import {
   moveCost,
   siteName,
   activeBoss,
+  isShadow,
+  isSouls,
+  tearUnstable,
+  blockingEnemy,
   NAMES,
 } from "./world.mjs";
 import { renderLand, miniature, loadArt, groundReady, scenery } from "./landscape.mjs";
@@ -182,6 +186,51 @@ function drawRiftSpawner(ctx, g, x, y, z) {
   );
   return true;
 }
+function drawTear(ctx, s, x, y, z, inShadow) {
+  const unstable = tearUnstable(s);
+  const now = performance.now();
+  const pulse = unstable
+    ? 0.42 + 0.58 * Math.abs(Math.sin(now * 0.012))
+    : 0.84 + 0.16 * Math.sin(now * 0.004);
+  const cy = y - z * 0.04;
+  const rx = z * (unstable ? 0.36 + 0.08 * pulse : 0.34);
+  const ry = z * (unstable ? 0.48 + 0.08 * pulse : 0.46);
+  ctx.save();
+  ctx.globalAlpha = unstable ? 0.55 + 0.45 * pulse : 0.96;
+  const glow = ctx.createRadialGradient(x, cy, rx * 0.12, x, cy, ry * 1.45);
+  glow.addColorStop(0, unstable ? "#fff6d6" : "#e7faff");
+  glow.addColorStop(0.32, unstable ? "#ff5ea8ee" : inShadow ? "#52f0ffdd" : "#c85cffdd");
+  glow.addColorStop(0.68, unstable ? "#ff7b2a66" : "#6b1fa888");
+  glow.addColorStop(1, "rgba(32, 8, 56, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, cy, ry * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x, cy, rx * 0.72, ry * 0.92, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#160726";
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.8, z * 0.055);
+  ctx.strokeStyle = unstable ? "#ff98d2" : inShadow ? "#6bf5ff" : "#e38cff";
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(x, cy, rx * 0.32, ry * 0.68, 0, 0, Math.PI * 2);
+  ctx.fillStyle = unstable ? "#ffdf99" : inShadow ? "#b8fdff" : "#f0baff";
+  ctx.fill();
+  if (unstable) {
+    ctx.strokeStyle = "#ffd977";
+    ctx.lineWidth = Math.max(1.2, z * 0.03);
+    for (let k = 0; k < 4; k++) {
+      const a = now * 0.006 + (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * rx * 0.85, cy + Math.sin(a) * ry * 0.85);
+      ctx.lineTo(x + Math.cos(a + 0.25) * rx * 1.35, cy + Math.sin(a + 0.25) * ry * 1.25);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  return true;
+}
 function drawPatrol(ctx, x, y, scale, direction) {
   const image = sheets[2];
   if (!image.naturalWidth) return false;
@@ -284,8 +333,10 @@ export function mountMap(canvas, g, events) {
   fogCanvas.width = fogCanvas.height = SIZE;
   const fogCtx = fogCanvas.getContext("2d");
   let vis = new Uint8Array(SIZE * SIZE);
+  let shadowVis = new Uint8Array(SIZE * SIZE);
   function rebuildVisibility() {
-    vis = computeVisible(g);
+    vis = computeVisible(g, 0);
+    shadowVis = computeVisible(g, 1);
     fogCtx.clearRect(0, 0, SIZE, SIZE);
     fogCtx.fillStyle = "rgba(10, 17, 29, 0.54)";
     for (let y = 0; y < SIZE; y++) {
@@ -341,35 +392,70 @@ export function mountMap(canvas, g, events) {
     if (!inset.clientWidth) return;
     const mini = inset.getContext("2d");
     const ratio = 200 / SIZE;
-    mini.fillStyle = "#0c182b";
-    mini.fillRect(0, 0, 200, 200);
-    mini.imageSmoothingEnabled = false;
-    mini.drawImage(base, 0, 0, 200, 200);
-    mini.drawImage(fogCanvas, 0, 0, 200, 200);
-    for (const v of [...g.sites, ...g.parties]) {
-      const mk = idx(v.x, v.y, g);
-      if (!g.seen[mk]) continue;
-      if (v.type === "rift" && !v.discovered && !vis[mk]) continue;
-      mini.fillStyle = g.parties.includes(v)
-        ? "#ffce64"
-        : v.type === "city"
-          ? "#c9faff"
-          : v.type === "tower"
-            ? "#8df2b8"
-            : "#ff95ef";
-      mini.beginPath();
-      const marker = g.parties.includes(v) ? travel.sample(v) : v;
-      mini.arc(
-        (marker.x - .5) * ratio,
-        (marker.y - .5) * ratio,
-        v === party(g) ? 5 : 3,
-        0,
-        Math.PI * 2,
-      );
-      mini.fill();
+    const inShadow = isShadow(party(g));
+    if (inShadow) {
+      mini.fillStyle = "#110620";
+      mini.fillRect(0, 0, 200, 200);
+      const step = Math.max(1, Math.floor(SIZE / 100));
+      for (let y = 0; y < SIZE; y += step) {
+        const row = y * SIZE;
+        for (let x = 0; x < SIZE; x += step) {
+          const val = g.veil[row + x];
+          if (val <= 0) continue;
+          const a = Math.min(0.9, 0.28 + Math.log1p(val) * 0.12);
+          mini.fillStyle = "rgba(166, 62, 232, " + a.toFixed(2) + ")";
+          mini.fillRect(x * ratio, y * ratio, Math.max(1.4, step * ratio), Math.max(1.4, step * ratio));
+        }
+      }
+      for (const s of g.sites) {
+        if (s.type !== "tear") continue;
+        mini.fillStyle = tearUnstable(s) ? "#ff95d5" : "#5ef4ff";
+        mini.beginPath();
+        mini.arc((s.x - 0.5) * ratio, (s.y - 0.5) * ratio, 5, 0, Math.PI * 2);
+        mini.fill();
+      }
+      for (const v of g.parties) {
+        if (v.plane !== 1) continue;
+        mini.fillStyle = isSouls(g, v) ? "#8ef6ff" : "#ffce64";
+        mini.beginPath();
+        const marker = travel.sample(v);
+        mini.arc((marker.x - 0.5) * ratio, (marker.y - 0.5) * ratio, v === party(g) ? 5 : 3.2, 0, Math.PI * 2);
+        mini.fill();
+      }
+    } else {
+      mini.fillStyle = "#0c182b";
+      mini.fillRect(0, 0, 200, 200);
+      mini.imageSmoothingEnabled = false;
+      mini.drawImage(base, 0, 0, 200, 200);
+      mini.drawImage(fogCanvas, 0, 0, 200, 200);
+      for (const v of [...g.sites, ...g.parties]) {
+        if (g.parties.includes(v) && v.plane === 1) continue;
+        const mk = idx(v.x, v.y, g);
+        if (!g.seen[mk]) continue;
+        if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk]) continue;
+        mini.fillStyle = g.parties.includes(v)
+          ? "#ffce64"
+          : v.type === "city"
+            ? "#c9faff"
+            : v.type === "tower"
+              ? "#8df2b8"
+              : v.type === "tear"
+                ? "#5ef4ff"
+                : "#ff95ef";
+        mini.beginPath();
+        const marker = g.parties.includes(v) ? travel.sample(v) : v;
+        mini.arc(
+          (marker.x - .5) * ratio,
+          (marker.y - .5) * ratio,
+          v === party(g) ? 5 : 3,
+          0,
+          Math.PI * 2,
+        );
+        mini.fill();
+      }
     }
     mini.lineWidth = 2;
-    mini.strokeStyle = "#ffefd0";
+    mini.strokeStyle = inShadow ? "#d4a6ff" : "#ffefd0";
     mini.strokeRect(
       (camera.x - 0.5 - w / 2 / camera.z) * ratio,
       (camera.y - 0.5 - h / 2 / camera.z) * ratio,
@@ -416,16 +502,69 @@ export function mountMap(canvas, g, events) {
   readyRider(repaint);
   function describe(point) {
     const cell = cellAt(point.x, point.y),
-      p = party(g);
+      p = party(g),
+      inShadow = isShadow(p);
     if (!valid(cell.x, cell.y, g)) {
       readout.hidden = true;
       return;
     }
-    const k = idx(cell.x, cell.y, g),
-      known = g.seen[k],
+    const k = idx(cell.x, cell.y, g);
+    if (inShadow) {
+      const liveVis = !!shadowVis[k],
+        tear = g.sites.find((s) => s.type === "tear" && s.x === cell.x && s.y === cell.y),
+        enemy = liveVis ? enemyAt(g, { x: cell.x, y: cell.y, plane: 1 }) : null,
+        density = g.veil[k] || 0;
+      const info = [
+        tear ? siteName(tear, lang) : t("Мир за Пеленой", "Shadow World"),
+        cell.x + ", " + cell.y,
+        density > 0
+          ? t("Миазмы: ", "Miasma: ") + density
+          : t("Очищено", "Cleansed"),
+      ];
+      if (tear) {
+        info.push(
+          tearUnstable(tear)
+            ? t("Разрыв нестабилен — скоро закроется!", "Tear unstable — closing soon!")
+            : t("Выход в мир", "Exit to surface"),
+        );
+      }
+      if (!liveVis) info.push(t("Вне обзора отряда", "Out of sight"));
+      if (enemy?.shadowBoss) info.push(t("Сверхбосс Изнанки", "Shadow Superboss"));
+      if (enemy) info.push(t("Сила врага ", "Enemy strength ") + enemy.level);
+      const levels = g.parties
+        .filter((q) => q.plane === 1 && !distance(q, cell))
+        .map((q) => (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)));
+      if (levels.length)
+        info.push(t("⚑ Отряды · ", "⚑ Companies · ") + levels.join("+"));
+      if (distance(cell, p) === 1) {
+        const reason = can(g, "move", cell);
+        info.push(
+          reason
+            ? refusal(reason)[lang]
+            : t("Перейти · 2 ч", "Move · 2 h"),
+        );
+      }
+      readout.textContent = info.join(" · ");
+      readout.hidden = false;
+      const box = readout.getBoundingClientRect();
+      readout.style.left =
+        clamp(point.x + 14, 8, Math.max(8, w - box.width - 8)) + "px";
+      readout.style.top =
+        clamp(point.y - box.height - 12, 8, Math.max(8, h - box.height - 8)) +
+        "px";
+      canvas.style.cursor = distance(cell, p) === 1 ? "pointer" : "grab";
+      return;
+    }
+    const known = g.seen[k],
       liveVis = !!vis[k],
       rawSpot = siteAt(g, cell),
-      spot = rawSpot && (rawSpot.type !== "rift" || rawSpot.discovered || liveVis) ? rawSpot : null,
+      spot =
+        rawSpot &&
+        ((rawSpot.type !== "rift" && rawSpot.type !== "tear") ||
+          rawSpot.discovered ||
+          liveVis)
+          ? rawSpot
+          : null,
       enemy = liveVis ? enemyAt(g, cell) : null;
     const title = known
       ? spot
@@ -446,6 +585,12 @@ export function mountMap(canvas, g, events) {
       info.push(t("Очаг разрыва Пелены", "Veil rift anchor"));
     if (known && spot?.type === "rift")
       info.push(t("Портал-спаунер", "Portal spawner"));
+    if (known && spot?.type === "tear")
+      info.push(
+        tearUnstable(spot)
+          ? t("Нестабилен — скоро закроется!", "Unstable — closing soon!")
+          : t("Вход в Пелену (выпускает монстров)", "Entry to Shadow World (spawns monsters)"),
+      );
     if (known && enemy?.boss)
       info.push(
         t(
@@ -459,15 +604,16 @@ export function mountMap(canvas, g, events) {
         if (!distance(m, cell))
           info.push(t("Ополчение · ", "Militia · ") + m.level);
       const levels = g.parties
-        .filter((q) => !distance(q, cell))
-        .map((q) => level(g, q));
+        .filter((q) => !q.plane && !distance(q, cell))
+        .map((q) => lineLevel(g, q));
       if (levels.length)
         info.push(t("⚑ Отряды · ", "⚑ Companies · ") + levels.join("+"));
     }
     if (known && enemy)
       info.push(t("Сила врага ", "Enemy strength ") + enemy.level);
     const ally =
-      known && g.parties.find((q) => q.id !== p.id && !distance(q, cell));
+      known &&
+      g.parties.find((q) => !q.plane && q.id !== p.id && !distance(q, cell));
     if (known && events.rich?.())
       info.push("×" + (g.rich[idx(cell.x, cell.y, g)] / 5).toFixed(1));
     if (ally)
@@ -681,31 +827,45 @@ export function mountMap(canvas, g, events) {
       right = clamp(Math.ceil(camera.x + w / (2 * z) + 0.8), 1, SIZE);
     const top = clamp(Math.floor(camera.y - h / (2 * z) - 0.8), 1, SIZE),
       bottom = clamp(Math.ceil(camera.y + h / (2 * z) + 0.8), 1, SIZE);
-    terrain(z, d);
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(fogCanvas, sx(0.5), sy(0.5), SIZE * z, SIZE * z);
-    ctx.restore();
-    if (Array.isArray(g.roads) && g.roads.length && z >= 22) {
-      ctx.save();
-      ctx.strokeStyle = "#e8d2a29e";
-      ctx.fillStyle = "#c9b07d6e";
-      ctx.lineWidth = clamp(z * 0.04, 1.2, 3);
-      for (const k of g.roads) {
-        if (!g.seen[k]) continue;
-        const rx = (k % SIZE) + 1, ry = Math.floor(k / SIZE) + 1;
-        if (rx < left || rx > right || ry < top || ry > bottom) continue;
-        const px = sx(rx), py = sy(ry);
-        ctx.beginPath();
-        ctx.roundRect(px - z * 0.16, py - z * 0.09, z * 0.32, z * 0.18, z * 0.07);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
     const p = party(g),
+      inShadow = isShadow(p),
       step = travel.sample(p);
     const phase = step.phase ?? 1;
+    if (inShadow) {
+      ctx.save();
+      ctx.fillStyle = "#120722";
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 0.24;
+      terrain(z, d);
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 6, 36, 0.56)";
+      ctx.fillRect(sx(0.5), sy(0.5), SIZE * z, SIZE * z);
+      ctx.restore();
+    } else {
+      terrain(z, d);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(fogCanvas, sx(0.5), sy(0.5), SIZE * z, SIZE * z);
+      ctx.restore();
+      if (Array.isArray(g.roads) && g.roads.length && z >= 22) {
+        ctx.save();
+        ctx.strokeStyle = "#e8d2a29e";
+        ctx.fillStyle = "#c9b07d6e";
+        ctx.lineWidth = clamp(z * 0.04, 1.2, 3);
+        for (const k of g.roads) {
+          if (!g.seen[k]) continue;
+          const rx = (k % SIZE) + 1, ry = Math.floor(k / SIZE) + 1;
+          if (rx < left || rx > right || ry < top || ry > bottom) continue;
+          const px = sx(rx), py = sy(ry);
+          ctx.beginPath();
+          ctx.roundRect(px - z * 0.16, py - z * 0.09, z * 0.32, z * 0.18, z * 0.07);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
     const ring = (x, y, r, color, bg, aspect = 1) => {
       ctx.beginPath();
       ctx.ellipse(x, y, r, r * aspect, 0, 0, 2 * Math.PI);
@@ -744,7 +904,7 @@ export function mountMap(canvas, g, events) {
       ctx.fillText(text, x, y + 0.5);
       ctx.restore();
     };
-    if (events.roads?.()) {
+    if (!inShadow && events.roads?.()) {
       ctx.save();
       if (!routes) {
         const towns = cities(g);
@@ -793,7 +953,39 @@ export function mountMap(canvas, g, events) {
       }
       ctx.restore();
     }
-    if (mode === "veil") {
+    if (inShadow) {
+      for (let y = top; y <= bottom; y++)
+        for (let x = left; x <= right; x++) {
+          const i = idx(x, y, g);
+          const v = g.veil[i];
+          const inVis = !!shadowVis[i];
+          if (v > 0) {
+            const alpha = Math.min(0.84, 0.24 + Math.log1p(v) * 0.11);
+            ctx.fillStyle = inVis
+              ? "rgba(136, 42, 206, " + alpha.toFixed(2) + ")"
+              : "rgba(74, 22, 118, " + (alpha * 0.78).toFixed(2) + ")";
+            ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+            if (z > 23) {
+              ctx.save();
+              ctx.textAlign = "center";
+              ctx.shadowColor = "#0a0314";
+              ctx.shadowBlur = 4;
+              ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
+              ctx.font =
+                "600 " +
+                factor * Math.min(18, Math.round(z * 0.32)) +
+                'px "Source Sans 3", sans-serif';
+              ctx.fillText(v, sx(x), sy(y) - z * 0.16, z * 0.92);
+              ctx.restore();
+            }
+          } else {
+            ctx.fillStyle = inVis
+              ? "rgba(42, 68, 92, 0.28)"
+              : "rgba(12, 6, 24, 0.44)";
+            ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+          }
+        }
+    } else if (mode === "veil") {
       for (let y = top; y <= bottom; y++)
         for (let x = left; x <= right; x++) {
           const i = idx(x, y, g);
@@ -823,7 +1015,7 @@ export function mountMap(canvas, g, events) {
         if (
           !cell ||
           !valid(cell.x, cell.y, g) ||
-          !g.seen[idx(cell.x, cell.y, g)] ||
+          (!inShadow && !g.seen[idx(cell.x, cell.y, g)]) ||
           distance(cell, p) === 0
         )
           continue;
@@ -831,14 +1023,16 @@ export function mountMap(canvas, g, events) {
           sx(cell.x),
           sy(cell.y),
           z * 0.44,
-          cell === over ? "#fff2c8" : "#f3c878",
-          "#ffde801e",
+          cell === over
+            ? inShadow ? "#8ef6ff" : "#fff2c8"
+            : inShadow ? "#d48cff" : "#f3c878",
+          inShadow ? "#b05eff22" : "#ffde801e",
           0.88,
         );
       }
     }
     const path = events.path?.();
-    if (path?.length && phase > 0.72 && mode === "land") {
+    if (!inShadow && path?.length && phase > 0.72 && mode === "land") {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (phase - 0.72) / 0.28);
       ctx.strokeStyle = "#ffeb9a";
@@ -872,16 +1066,30 @@ export function mountMap(canvas, g, events) {
     function place(v, kind) {
       const pos = travel.sample(v),
         key = idx(v.x, v.y, g);
-      if (
-        !g.seen[key] ||
-        (kind === "enemy" && !vis[key]) ||
-        (kind === "site" && v.type === "rift" && !v.discovered && !vis[key]) ||
-        pos.x < left ||
-        pos.x > right ||
-        pos.y < top ||
-        pos.y > bottom
-      )
-        return;
+      if (inShadow) {
+        if (kind === "militia") return;
+        if (kind === "site" && v.type !== "tear") return;
+        if (kind === "ally" && v.plane !== 1) return;
+        if (kind === "enemy" && (v.plane !== 1 || !shadowVis[key])) return;
+        if (pos.x < left || pos.x > right || pos.y < top || pos.y > bottom)
+          return;
+      } else {
+        if (kind === "ally" && v.plane === 1) return;
+        if (kind === "enemy" && v.plane === 1) return;
+        if (
+          !g.seen[key] ||
+          (kind === "enemy" && !vis[key]) ||
+          (kind === "site" &&
+            (v.type === "rift" || v.type === "tear") &&
+            !v.discovered &&
+            !vis[key]) ||
+          pos.x < left ||
+          pos.x > right ||
+          pos.y < top ||
+          pos.y > bottom
+        )
+          return;
+      }
       const cell = pos.leg ? {} : cells.get(key) || {};
       if (!pos.leg) cells.set(key, cell);
       if (cell[kind]) {
@@ -897,35 +1105,45 @@ export function mountMap(canvas, g, events) {
     for (const v of g.enemies) place(v, "enemy");
     for (const v of g.militia || []) place(v, "militia");
     for (const v of g.parties) place(v, "ally");
-    let lit = false;
+    let lit = false,
+      flickerTear = false;
     for (const { v, pos, kind, cell, units } of objects) {
       const ally = kind === "ally",
+        souls = ally && isSouls(g, v),
         enemy = kind === "enemy",
         patrol = kind === "militia",
-        boss = enemy && units.some((q) => q.boss),
+        boss = enemy && units.some((q) => q.boss || q.shadowBoss),
         guardian = enemy && (boss || units.some((q) => q.blood === 1)),
+        isTear = kind === "site" && v.type === "tear",
         anchor = v.type === "city" && g.crisis?.cityId === v.id;
+      if (isTear && tearUnstable(v)) flickerTear = true;
       const color = patrol
         ? "#8affcc"
         : boss
           ? "#ff4fb8"
           : guardian
             ? "#fa9cff"
-            : anchor
-              ? "#ff7a59"
-              : v.capital
-                ? "#ffcf50"
-                : ally
-                  ? "#ffdf90"
-                  : enemy
-                    ? "#fc8c78"
-                    : v.type === "city"
-                      ? "#a6e3fe"
-                      : v.type === "tower"
-                        ? "#8df2b8"
-                        : v.type === "rift" && !activeBoss(g)
-                          ? "#ff7b47"
-                          : "#eeb2ff";
+            : isTear
+              ? tearUnstable(v)
+                ? "#ff84c8"
+                : "#5ef4ff"
+              : anchor
+                ? "#ff7a59"
+                : v.capital
+                  ? "#ffcf50"
+                  : souls
+                    ? "#8ef6ff"
+                    : ally
+                      ? "#ffdf90"
+                      : enemy
+                        ? "#fc8c78"
+                        : v.type === "city"
+                          ? "#a6e3fe"
+                          : v.type === "tower"
+                            ? "#8df2b8"
+                            : v.type === "rift" && !activeBoss(g)
+                              ? "#ff7b47"
+                              : "#eeb2ff";
       const groups = ["enemy", "ally", "militia"].filter((k) => cell[k]);
       const shared = groups.length > 1 && kind !== "site";
       const conflict = pos.offset ?? 0,
@@ -944,9 +1162,17 @@ export function mountMap(canvas, g, events) {
         ring(
           x,
           y,
-          clamp(z * 0.3, 2.8, 7),
+          clamp(z * (isTear ? 0.42 : 0.3), 2.8, isTear ? 9 : 7),
           color,
-          ally ? "#f69d32" : enemy ? "#9d292c" : "#3f5884",
+          souls
+            ? "#2d7c8a"
+            : ally
+              ? "#f69d32"
+              : enemy
+                ? "#9d292c"
+                : isTear
+                  ? "#6a1b9a"
+                  : "#3f5884",
         );
         continue;
       }
@@ -966,18 +1192,25 @@ export function mountMap(canvas, g, events) {
               ? 14
               : 11;
       ctx.save();
-      ctx.shadowColor = v === p ? "#ffefaa" : enemy ? "#ad2116" : "#00102a";
+      if (souls) ctx.globalAlpha = 0.72;
+      ctx.shadowColor = v === p ? (souls ? "#8ef6ff" : "#ffefaa") : enemy ? "#ad2116" : isTear ? "#c85cff" : "#00102a";
       ctx.shadowBlur = scale * 0.14;
       ring(
         x,
         y + scale * 0.26,
         scale * 0.44,
         color,
-        v === p ? "#ffca4b99" : enemy ? "#661c1cbb" : "#152741a6",
+        v === p
+          ? souls
+            ? "#3494a899"
+            : "#ffca4b99"
+          : enemy
+            ? "#661c1cbb"
+            : "#152741a6",
         0.4,
       );
       if (v === p)
-        ring(x, y + scale * 0.26, scale * 0.53, "#fff1b7", "#ffdf7511", 0.4);
+        ring(x, y + scale * 0.26, scale * 0.53, souls ? "#b8fdff" : "#fff1b7", "#ffdf7511", 0.4);
       if (boss)
         ring(x, y + scale * 0.26, scale * 0.56, "#ff68cc", "#7a114955", 0.5);
       if (anchor)
@@ -991,6 +1224,7 @@ export function mountMap(canvas, g, events) {
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
         !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
         !(v.type === "rift" && drawRiftSpawner(ctx, g, x, y, scale)) &&
+        !(isTear && drawTear(ctx, v, x, y, scale, inShadow)) &&
         !(boss && drawRiftBoss(ctx, x, y, scale, bob)) &&
         !(
           patrol &&
@@ -1007,14 +1241,22 @@ export function mountMap(canvas, g, events) {
       )
         ring(x, y, scale * 0.23, color, "#101c32");
       ctx.restore();
-      if (events.rich?.()) continue;
+      if (!inShadow && events.rich?.()) continue;
       if ((enemy || ally || patrol) && z >= 32) {
         const levels = units
-          .map((q) => (ally ? lineLevel(g, q) : q.level))
+          .map((q) => (ally ? (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)) : q.level))
           .join("+");
-        const tag = boss ? "☠" : enemy ? "⚔" : ally ? "⚑" : "⛨";
-        const ink = boss ? "#ffd9f2" : enemy ? "#ffffff" : ally ? "#c3faff" : "#a6ffdd";
-        const bg = boss ? "#7a1149" : enemy ? colors[forecast(v)?.n ?? 4] : ally ? "#123e5e" : "#164739";
+        const tag = boss ? "☠" : enemy ? "⚔" : souls ? "✦" : ally ? "⚑" : "⛨";
+        const ink = boss ? "#ffd9f2" : enemy ? "#ffffff" : souls ? "#c6fbff" : ally ? "#c3faff" : "#a6ffdd";
+        const bg = boss
+          ? "#7a1149"
+          : enemy
+            ? colors[forecast(v)?.n ?? 4]
+            : souls
+              ? "#1b4459"
+              : ally
+                ? "#123e5e"
+                : "#164739";
         const font = z < 58 ? 12 : 14;
         const label = [cx, cy + z * 0.34, tag + " " + levels, ink, bg, font];
         labels.push(label);
@@ -1032,6 +1274,19 @@ export function mountMap(canvas, g, events) {
             label[0] += shift;
           } else first[1] -= font * factor * 1.52 + 2;
         } else cell.firstLabel = label;
+      } else if (isTear && z >= 32 && !groups.length) {
+        labels.push([
+          cx,
+          cy + z * 0.39,
+          tearUnstable(v)
+            ? t("⚠ Разрыв нестабилен", "⚠ Tear unstable")
+            : inShadow
+              ? t("✦ Выход (Разрыв)", "✦ Exit (Tear)")
+              : t("Разрыв Пелены", "Veil Tear"),
+          tearUnstable(v) ? "#ffd99a" : "#9cfaff",
+          tearUnstable(v) ? "#6e1746ee" : "#25144ae8",
+          13,
+        ]);
       } else if (
         v.type === "city" &&
         events.roads?.() &&
@@ -1059,17 +1314,18 @@ export function mountMap(canvas, g, events) {
           14,
         ]);
     }
-    if (!glint() && glintTimer) {
+    const wantAnim = flickerTear || (glint() && lit && z >= 48);
+    if (!wantAnim && glintTimer) {
       clearTimeout(glintTimer);
       glintTimer = 0;
     }
-    if (glint() && lit && z >= 48 && !glintTimer && !reduced.matches && !document.hidden)
+    if (wantAnim && !glintTimer && !reduced.matches && !document.hidden)
       glintTimer = setTimeout(() => {
         glintTimer = 0;
         if (!travel.moving && !document.hidden) draw();
       }, 90);
     for (const args of labels) badge(...args);
-    if (!events.rich?.() && z >= 52)
+    if (!inShadow && !events.rich?.() && z >= 52)
       for (const c of cities(g)) {
         if (c.x < left || c.x > right || c.y < top || c.y > bottom) continue;
         const x = sx(c.x),
@@ -1129,7 +1385,7 @@ export function mountMap(canvas, g, events) {
       ctx.fill();
       ctx.restore();
     }
-    if (events.rich?.()) {
+    if (!inShadow && events.rich?.()) {
       const key = [camera.x, camera.y, z, d, factor].join("/");
       if (yieldLayer?.key !== key) {
         const surface = yieldLayer?.surface ?? document.createElement("canvas");
@@ -1180,34 +1436,38 @@ export function mountMap(canvas, g, events) {
         }
       ctx.restore();
     }
-    if (!events.rich?.() && z > 28 && !step.pending && phase > 0.64) {
+    if ((!inShadow ? !events.rich?.() : true) && z > 28 && !step.pending && phase > 0.64) {
       ctx.save();
       ctx.globalAlpha = clamp((phase - 0.64) / 0.36, 0, 1);
+      const soulsP = isSouls(g, p);
       for (const [dx, dy] of [
         [1, 0],
         [-1, 0],
         [0, 1],
         [0, -1],
       ]) {
-        const next = { x: p.x + dx, y: p.y + dy };
+        const next = { x: p.x + dx, y: p.y + dy, plane: inShadow ? 1 : 0 };
         if (!valid(next.x, next.y, g)) continue;
         const blocked = can(g, "move", next);
         const x = sx(next.x),
           y = sy(next.y);
-        if (enemyAt(g, next) || g.parties.some((q) => distance(q, next) === 0))
+        if (
+          (!soulsP && enemyAt(g, next)) ||
+          g.parties.some((q) => (q.plane ? 1 : 0) === next.plane && distance(q, next) === 0)
+        )
           continue;
         const occupied =
-          siteAt(g, next) || cells.get(idx(next.x, next.y, g))?.militia;
+          siteAt(g, next) || (!inShadow && cells.get(idx(next.x, next.y, g))?.militia);
         const hot =
           (over && distance(over, next) === 0) ||
           (path?.length && distance(path[0], next) === 0);
-        const ink = hot ? "#fff8e0" : blocked ? "#dbc4ae" : "#ffe9a3";
+        const ink = hot ? "#fff8e0" : blocked ? "#dbc4ae" : inShadow ? "#d4f7ff" : "#ffe9a3";
         badge(
           x,
-          y + (occupied ? -0.08 : mode === "veil" ? 0.22 : 0) * z,
+          y + (occupied ? -0.08 : inShadow || mode === "veil" ? 0.22 : 0) * z,
           moveCost(g, p, next) + (z < 43 ? "" : t(" ч", " h")),
           ink,
-          hot ? "#925526" : blocked ? "#473133e6" : "#182338e8",
+          hot ? "#925526" : blocked ? "#473133e6" : inShadow ? "#2d144ee8" : "#182338e8",
           clamp(z * 0.2, 11, 15),
         );
       }

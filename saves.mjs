@@ -175,8 +175,8 @@ function validImport(g) {
       !g.parties.every(p => pos(p) && bag(p.res) && number(p.blood) && number(p.fatigue) &&
         Number.isSafeInteger(p.move) && crew(g,p.id).length) ||
       !g.heroes.every(h => unit(h) && [0,1].includes(h.groupId)) ||
-      !g.enemies.every(e=>pos(e) && number(e.level,1000000)) ||
-      !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift"].includes(s.type) &&
+      !g.enemies.every(e=>pos(e) && number(e.level,1e9)) ||
+      !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift","tear"].includes(s.type) &&
       (s.type !== "tower" || s.level === 1 || s.level === 2)) ||
     (g.roads !== undefined && (!Array.isArray(g.roads) || !g.roads.every(k => Number.isInteger(k) && k >= 0 && k < g.seen.length)))) return false;
   for (const c of cities(g)) {

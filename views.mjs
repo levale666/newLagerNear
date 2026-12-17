@@ -319,12 +319,14 @@ function exitPingResult(g) {
 }
 function field(g, ui) {
   const p = W.party(g),
+    shadow = W.isShadow(p),
+    souls = W.isSouls(g, p),
     crew = W.crew(g),
     c = cityAt(g),
     k = W.RES[W.tile(g, p)],
-    s = W.siteAt(g),
+    s = W.siteAt(g, p),
     bag = W.sum(p.res),
-    enemy = W.enemyAt(g);
+    enemy = W.blockingEnemy(g, p);
   const fresh = J.replacement(g),
     n = crew.filter((h) => h.groupId === 1 && !J.severe(h)).length,
     hasHealthy = crew.some((h) => !J.severe(h));
@@ -356,10 +358,11 @@ function field(g, ui) {
         ) +
         "</div>"
       );
+    const plane = shadow ? 1 : 0;
     const isGroup =
-      (W.healthyOnTile(g, p.x, p.y).length > 1 && enemy.level >= 2) ||
+      (W.healthyOnTile(g, p.x, p.y, plane).length > 1 && enemy.level >= 2) ||
       g.groupBattle?.enemyId === enemy.id;
-    const healthyCount = W.healthyOnTile(g, p.x, p.y).length;
+    const healthyCount = W.healthyOnTile(g, p.x, p.y, plane).length;
     return (
       '<div class="encounter' +
       (enemy.hold ? " captured" : "") +
@@ -402,8 +405,100 @@ function field(g, ui) {
     );
   }
   const here = !ui.cell || !W.distance(ui.cell, p);
+  if (shadow) {
+    if (!here)
+      return btn(
+        "here",
+        t("К отряду", "Return to company") + " · " + p.x + ", " + p.y,
+        "focus",
+        "soft full",
+      );
+    const livePow = W.livingPower(g, p);
+    const banner = souls
+      ? '<div class="shadow-banner souls"><b>' +
+        t("Души за Пеленой", "Souls in the Shadow World") +
+        "</b><small>" +
+        t(
+          "Все герои повержены: шаги не чистят клетки, Освящение недоступно, но монстры Изнанки вас не задерживают. Найдите Разрыв, чтобы вернуться в мир и вылечиться.",
+          "All heroes are down: stepping does not cleanse and Consecration is disabled, but Shadow monsters cannot pin you. Find a Tear to return to the surface and heal.",
+        ) +
+        "</small></div>"
+      : '<div class="shadow-banner"><b>' +
+        t("Мир за Пеленой (Изнанка)", "Shadow World (Beyond the Veil)") +
+        "</b><small>" +
+        t(
+          "Ход по любой клетке — 2 ч · Шаг очищает 3×3 · Лечение и стройка недоступны.",
+          "Any tile costs 2 h · Stepping cleanses 3×3 · Healing and building disabled.",
+        ) +
+        "</small></div>";
+    const exitTearBtn =
+      s?.type === "tear"
+        ? action(
+            g,
+            "leaveVeil",
+            t("Выйти из Пелены", "Exit Shadow World"),
+            "portal",
+            W.tearUnstable(s)
+              ? t("⚠ Разрыв нестабилен — успейте выйти!", "⚠ Tear unstable — exit before it closes!")
+              : t("Вернуть отряд на поверхность через Разрыв.", "Return the company to the surface through the Tear."),
+            hr(2),
+            "priority",
+          )
+        : "";
+    const consecrateBtn = !souls
+      ? action(
+          g,
+          "consecrate",
+          t("Освящение", "Consecrate"),
+          "spark",
+          t(
+            "Очистит " +
+              livePow +
+              " ближайших клеток (сумма уровней живых) · породит в Изнанке 1 монстра до силы " +
+              livePow +
+              ".",
+            "Cleanses " +
+              livePow +
+              " nearest tiles (living hero levels) · spawns 1 Shadow monster up to strength " +
+              livePow +
+              ".",
+          ),
+          hr(24),
+        )
+      : "";
+    const recBtn =
+      p.fatigue > 0
+        ? action(
+            g,
+            "recover",
+            t("Снять усталость", "Recover fatigue"),
+            "moon",
+            t("Без восстановления HP", "No HP healing"),
+            hr(Math.max(0, Math.min(p.fatigue, p.move))),
+          )
+        : "";
+    return banner + exitTearBtn + alert + consecrateBtn + recBtn;
+  }
   const magic =
-    g.stage === 1 && p.blood && c
+    s?.type === "tear"
+      ? action(
+          g,
+          "enterVeil",
+          t("Войти в Пелену", "Enter Shadow World"),
+          "portal",
+          W.tearUnstable(s)
+            ? t(
+                "⚠ Разрыв нестабилен и скоро закроется! Внутри Пелены нельзя лечиться.",
+                "⚠ Tear is unstable and closing soon! No HP healing inside.",
+              )
+            : t(
+                "Шагнуть в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
+                "Step inside the Veil to cleanse miasma. No healing inside; exit only through an open Tear.",
+              ),
+          hr(2),
+          "priority",
+        )
+      : g.stage === 1 && p.blood && c
       ? action(
           g,
           "offer",
@@ -652,23 +747,45 @@ function field(g, ui) {
 }
 export function mapView(g, ui, overlay = "", plan) {
   const p = W.party(g),
+    shadow = W.isShadow(p),
     team = W.crew(g),
     sel = ui.cell || p,
-    seen = g.seen[W.idx(sel.x, sel.y, g)],
-    liveVis = seen && W.isVisible(g, sel),
+    selKey = W.idx(sel.x, sel.y, g),
+    seen = shadow ? true : g.seen[selKey],
+    liveVis = shadow ? W.isVisible(g, sel, 1) : seen && W.isVisible(g, sel, 0),
     local = W.distance(sel, p) === 0,
-    en = W.enemyAt(g),
-    rawS = W.siteAt(g, sel),
-    s = rawS && (rawS.type !== "rift" || rawS.discovered || liveVis) ? rawS : null,
+    en = W.blockingEnemy(g, p),
+    rawS = shadow
+      ? g.sites.find((o) => o.type === "tear" && o.x === sel.x && o.y === sel.y) || null
+      : W.siteAt(g, sel),
+    s = shadow
+      ? rawS
+      : rawS &&
+          ((rawS.type !== "rift" && rawS.type !== "tear") ||
+            rawS.discovered ||
+            liveVis)
+        ? rawS
+        : null,
     tr = W.tile(g, sel),
-    e = liveVis ? W.enemyAt(g, sel) : null,
-    other = g.parties.find((q) => q.id !== p.id && W.distance(q, sel) === 0);
+    e = liveVis
+      ? W.enemyAt(g, { x: sel.x, y: sel.y, plane: shadow ? 1 : 0 })
+      : null,
+    other = g.parties.find(
+      (q) =>
+        q.id !== p.id &&
+        (q.plane ? 1 : 0) === (shadow ? 1 : 0) &&
+        W.distance(q, sel) === 0,
+    );
   const canMove = W.distance(sel, p) === 1 ? W.can(g, "move", sel) : "adjacent";
-  const name = seen
+  const name = shadow
     ? s
       ? W.siteName(s, lang)
-      : terrainName(tr)
-    : t("Туман войны", "Fog of war");
+      : t("За Пеленой", "Beyond the Veil")
+    : seen
+      ? s
+        ? W.siteName(s, lang)
+        : terrainName(tr)
+      : t("Туман войны", "Fog of war");
   return (
     '<main class="map-main"><section class="map-pane" aria-label="' +
     t("Интерактивная карта", "Interactive map") +
@@ -722,29 +839,37 @@ export function mapView(g, ui, overlay = "", plan) {
     overlay +
     "</section>" +
     '<aside class="map-side">' +
-    '<section class="tile-card">' +
-    (seen
-      ? '<img src="assets/' +
-        (s?.type === "city" ? "citadel" : "terrain-" + tr) +
-        '.webp" alt="">'
-      : "") +
+    '<section class="tile-card' +
+    (shadow ? " shadow-tile" : "") +
+    '">' +
+    (shadow
+      ? '<img src="assets/veil.webp" alt="">'
+      : seen
+        ? '<img src="assets/' +
+          (s?.type === "city" ? "citadel" : "terrain-" + tr) +
+          '.webp" alt="">'
+        : "") +
     '<div><span class="eyebrow">' +
-    (seen && s?.type === "city"
-      ? [
-          t("Лагерь", "Camp"),
-          t("Деревня", "Village"),
-          t("Городок", "Town"),
-          t("Крепость", "Fortified town"),
-          t("Великий город", "Great city"),
-          t("Цитадель", "Imperial citadel"),
-        ][W.townStage(s)] +
-        t(" · ур. ", " · Lv. ") +
-        W.townLevel(s)
-      : seen && s?.type === "tower"
-        ? t("Дозорная башня · ур. ", "Watchtower · Lv. ") + (s.level || 1)
-        : local
-          ? t("Клетка отряда", "Company tile")
-          : t("Выбранная клетка", "Selected tile")) +
+    (shadow
+      ? (local
+          ? t("Изнанка · отряд", "Shadow World · company")
+          : t("Изнанка · клетка", "Shadow World · tile"))
+      : seen && s?.type === "city"
+        ? [
+            t("Лагерь", "Camp"),
+            t("Деревня", "Village"),
+            t("Городок", "Town"),
+            t("Крепость", "Fortified town"),
+            t("Великий город", "Great city"),
+            t("Цитадель", "Imperial citadel"),
+          ][W.townStage(s)] +
+          t(" · ур. ", " · Lv. ") +
+          W.townLevel(s)
+        : seen && s?.type === "tower"
+          ? t("Дозорная башня · ур. ", "Watchtower · Lv. ") + (s.level || 1)
+          : local
+            ? t("Клетка отряда", "Company tile")
+            : t("Выбранная клетка", "Selected tile")) +
     " · " +
     sel.x +
     ", " +
@@ -752,32 +877,48 @@ export function mapView(g, ui, overlay = "", plan) {
     "</span><h3>" +
     esc(name) +
     "</h3>" +
-    (seen
+    (shadow
       ? "<small>" +
-        (s?.type === "city"
-          ? t("Ежедневно · ", "Daily · ") +
-            resName(W.RES[tr]) +
-            " ×" +
-            g.rich[W.idx(sel.x, sel.y, g)] / 5 +
-            t(" · дороги ", " · roads ") +
-            s.resourseLevel.stones +
-            t(" · обзор ", " · vision ") +
-            W.cityVision(s)
-          : s?.type === "tower"
-            ? (W.towerVision(g, s)
-                ? t("Обзор ", "Vision ") + W.towerVision(g, s)
-                : t("Ослеплена врагом", "Blinded by enemy")) +
-              " · " +
-              terrainName(tr) +
-              (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "")
-            : resName(W.RES[tr]) +
-              " · " +
-              t("для поселения ×", "town yield ×") +
-              (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang) +
-              (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "") +
-              (!liveVis ? t(" · туман", " · shroud") : "")) +
+        (g.veil[selKey] > 0
+          ? t("Миазмы: ", "Miasma: ") + g.veil[selKey]
+          : t("Клетка очищена", "Tile cleansed")) +
+        (s?.type === "tear"
+          ? W.tearUnstable(s)
+            ? t(" · ⚠ скоро закроется!", " · ⚠ closing soon!")
+            : t(" · выход в мир", " · exit to surface")
+          : "") +
+        (!liveVis ? t(" · вне обзора", " · out of sight") : "") +
         "</small>"
-      : "") +
+      : seen
+        ? "<small>" +
+          (s?.type === "city"
+            ? t("Ежедневно · ", "Daily · ") +
+              resName(W.RES[tr]) +
+              " ×" +
+              g.rich[W.idx(sel.x, sel.y, g)] / 5 +
+              t(" · дороги ", " · roads ") +
+              s.resourseLevel.stones +
+              t(" · обзор ", " · vision ") +
+              W.cityVision(s)
+            : s?.type === "tower"
+              ? (W.towerVision(g, s)
+                  ? t("Обзор ", "Vision ") + W.towerVision(g, s)
+                  : t("Ослеплена врагом", "Blinded by enemy")) +
+                " · " +
+                terrainName(tr) +
+                (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "")
+              : s?.type === "tear"
+                ? W.tearUnstable(s)
+                  ? t("⚠ Разрыв нестабилен — скоро закроется!", "⚠ Tear unstable — closing soon!")
+                  : t("Вход в Пелену · выпускает монстров", "Entry to Shadow World · spawns monsters")
+                : resName(W.RES[tr]) +
+                  " · " +
+                  t("для поселения ×", "town yield ×") +
+                  (g.rich[W.idx(sel.x, sel.y, g)] / 5).toLocaleString(lang) +
+                  (W.hasRoad(g, sel) ? t(" · Дорога", " · Road") : "") +
+                  (!liveVis ? t(" · туман", " · shroud") : "")) +
+          "</small>"
+        : "") +
     "</div></section>" +
     '<button class="party-preview" data-act="nav:heroes"><span class="portrait-stack">' +
     team
@@ -847,32 +988,34 @@ export function mapView(g, ui, overlay = "", plan) {
             )) +
         "</div>"
       : "") +
-    '<div class="side-links">' +
-    btn(
-      "cargo",
-      t("Груз ", "Cargo ") + W.sum(p.res) + "/" + team.length * 100,
-      "bag",
-      "soft",
-    ) +
-    (g.parties.length > 1 || W.cities(g).length > 1
-      ? btn(
-          "split",
-          t("Отряды", "Companies"),
-          "split",
+    (shadow
+      ? ""
+      : '<div class="side-links">' +
+        btn(
+          "cargo",
+          t("Груз ", "Cargo ") + W.sum(p.res) + "/" + team.length * 100,
+          "bag",
           "soft",
-          W.enemyAt(g)
-            ? 'disabled title="' +
-                esc(
-                  t(
-                    "Нельзя делить или объединять отряды во время столкновения",
-                    "Cannot split or merge companies during an encounter",
-                  ),
-                ) +
-                '"'
-            : "",
-        )
-      : "") +
-    "</div>" +
+        ) +
+        (g.parties.length > 1 || W.cities(g).length > 1
+          ? btn(
+              "split",
+              t("Отряды", "Companies"),
+              "split",
+              "soft",
+              W.blockingEnemy(g, p)
+                ? 'disabled title="' +
+                    esc(
+                      t(
+                        "Нельзя делить или объединять отряды во время столкновения",
+                        "Cannot split or merge companies during an encounter",
+                      ),
+                    ) +
+                    '"'
+                : "",
+            )
+          : "") +
+        "</div>") +
     (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
     "</aside></main>"
   );
@@ -1297,17 +1440,60 @@ export function magicView(g) {
 
   let stageBlock = "";
   if (sealed) {
+    const tear = W.activeTear(g);
+    const remVeil = W.veilTotal(g);
+    const nextBoss = g.shadow
+      ? g.shadow.nextBossAt > 0
+        ? g.shadow.nextBossAt
+        : "—"
+      : remVeil > 0
+        ? Math.floor(remVeil / 2)
+        : "—";
+    const inVeil = g.parties.filter((q) => W.isShadow(q));
+    const inVeilText = inVeil.length
+      ? inVeil
+          .map(
+            (q) =>
+              esc(W.partyName(q, lang)) +
+              (W.isSouls(g, q) ? t(" (Души)", " (Souls)") : ""),
+          )
+          .join(", ")
+      : t("нет", "none");
+    const nextTearDay = Math.ceil((g.day + 1) / 10) * 10;
+    const tearStatus = tear
+      ? W.tearUnstable(tear)
+        ? '<span class="veil-pill danger">' +
+          t("Разрыв нестабилен — скоро закроется!", "Tear unstable — closing soon!") +
+          "</span>"
+        : '<span class="veil-pill shadow">' +
+          (W.isShadow(p)
+            ? t("Разрыв открыт · виден в Изнанке", "Tear open · visible in Shadow World")
+            : W.siteVisible(g, tear)
+              ? t("Разрыв открыт · обнаружен на карте", "Tear open · spotted on map")
+              : t("Разрыв открыт · скрыт в тумане", "Tear open · hidden in fog")) +
+          "</span>"
+      : '<span class="veil-pill">' +
+        t("Ожидание Разрыва · день ", "Next Tear · day ") +
+        nextTearDay +
+        "</span>";
+    const bossesInShadow = W.shadowBosses(g);
     stageBlock =
       '<div class="veil-stage-head"><h3>' +
-      t("Стадия зачистки · Рост Пелены в этом мире остановлен", "Cleansing stage · Veil growth halted in this world") +
-      "</h3></div><p>" +
+      t("Стадия зачистки · Изнанка и Разрывы Пелены", "Cleansing stage · Shadow World & Veil Tears") +
+      "</h3>" +
+      tearStatus +
+      "</div><p>" +
       t(
-        "Все 3 волны разрыва этого мира закрыты. Внутри Пелены больше не рождаются новые монстры, но уже накопленная Пелена продолжает выпускать стаи в мир, пока её запас не иссякнет до нуля. Остальные миры чистятся отдельно.",
-        "All 3 rift waves in this world are sealed. No new monsters grow inside the Veil here, but the remaining Veil pool keeps releasing packs until it drains to zero. Other worlds must be cleansed separately.",
+        "Все 3 волны закрыты: рост Пелены в этом мире остановлен. В дни, кратные 10, в мире открывается временный Разрыв Пелены (8–12 ходов). Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены, чтобы чистить миазмы шагом (3×3) и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) воплощает в Изнанке Сверхбосса из самого крупного сгустка.",
+        "All 3 waves are sealed: Veil growth in this world has stopped. On days divisible by 10, a temporary Veil Tear opens (8–12 turns). It releases monsters, yet companies can step inside to cleanse miasma by moving (3×3) and Consecration (24 h). Every 50% drop in remaining Veil manifests a Shadow Superboss from the densest cell.",
       ) +
-      "</p><div class=\"veil-metrics\">" +
-      labelLine(t("Сила Пелены (остаток в клетках)", "Remaining Veil strength"), W.veilTotal(g)) +
-      labelLine(t("Сила монстров в этом мире", "Monster strength in this world"), W.monsterTotal(g)) +
+      '</p><div class="veil-metrics">' +
+      labelLine(t("Сила Пелены (остаток)", "Remaining Veil strength"), remVeil) +
+      labelLine(t("Очищено в Изнанке", "Cleansed in Shadow World"), g.shadow?.cleansed || 0) +
+      labelLine(t("Рубеж следующего Сверхбосса (50%)", "Next Superboss threshold (50%)"), nextBoss) +
+      labelLine(t("Сверхбоссов в Изнанке", "Superbosses in Shadow World"), bossesInShadow.length + " (" + t("всего ", "total ") + (g.shadow?.bossesSpawned || 0) + ")") +
+      labelLine(t("Монстры (мир / Изнанка)", "Monsters (surface / Shadow)"), W.monsterTotal(g) + " / " + W.shadowMonsterTotal(g)) +
+      labelLine(t("Отряды в Изнанке", "Companies in Shadow World"), inVeilText) +
       labelLine(t("Открыто миров", "Discovered worlds"), savedCount + " / " + W.MAX_WORLDS) +
       "</div>";
   } else if (phase === 0) {
