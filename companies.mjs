@@ -29,15 +29,52 @@ const profiles = [[],[1],[1,2],[2,3],[3]];
 function profile(pos) {
   return pos===5 ? t("Лидер","Leader") : profiles[pos].map(n=>n===3?t("Магия","Magic"):H.weaponName(n,lang)).join(" / ");
 }
-function talentLamp(g,h,a) {
+function talentState(g, h, a) {
   const live = h.groupId === 1 && h.health.damage < H.baseHp(h);
-  const conditional = a.talentType === 2 || (a.bonusType===3 && a.secondCondition);
-  const team = W.crew(g).map(q=>({...q,currentHp:q.health.damage < H.baseHp(q)?1:0}));
-  const match = live && H.compatibleTalent(a,h,team,null);
-  const pending = conditional && live && (a.talentType===2 || H.compatibleTalent({...a,secondCondition:0},h,team,null));
-  const hint = match ? t("Активен в строю","Active in this formation") : pending ?
-    t("Зависит от противника","Depends on the opponent") : t("Неактивен","Inactive");
-  return '<i class="talent-lamp '+(match?'on':pending?'conditional':'')+'" title="'+hint+'" aria-label="'+hint+'"></i>';
+  if (!live) {
+    return {
+      state: "off",
+      hint: t("Неактивен (герой не в боевом строю)", "Inactive (hero not in active line)"),
+    };
+  }
+  if (a.talentType === 2) {
+    return {
+      state: "cond",
+      hint: t(
+        "Условный в бою · срабатывает при атаке по позиции " + a.firstCondition,
+        "Combat condition · triggers when attacking position " + a.firstCondition,
+      ),
+    };
+  }
+  const team = W.crew(g).map((q) => ({
+    ...q,
+    currentHp: q.health.damage < H.baseHp(q) ? 1 : 0,
+  }));
+  const match = H.compatibleTalent({ ...a, secondCondition: 0 }, h, team, null);
+  return match
+    ? {
+        state: "on",
+        hint: t("Постоянно активен в этом строю", "Always active in this formation"),
+      }
+    : {
+        state: "off",
+        hint: t(
+          "Неактивен (не выполнено условие строя или снаряжения)",
+          "Inactive (formation or gear condition not met)",
+        ),
+      };
+}
+function talentLamp(st) {
+  const cls = st.state === "on" ? "on" : st.state === "cond" ? "conditional" : "";
+  return (
+    '<i class="talent-lamp ' +
+    cls +
+    '" title="' +
+    esc(st.hint) +
+    '" aria-label="' +
+    esc(st.hint) +
+    '"></i>'
+  );
 }
 export function formationSlots(g, ui) {
   const team = W.crew(g);
@@ -193,24 +230,67 @@ function heroDetail(g, h, ui) {
   const openAttr = (key, fallback = false) =>
     (sections[key] ?? fallback) ? " open" : "";
   const talentCount = h.talentList.filter(Boolean).length;
-  const talents = h.talentList
-    .map((a, i) =>
-      a
-        ? '<div class="talent"><span>' +
-          talentLamp(g,h,a) +
-          esc(H.talentText(a, lang)) +
-          "</span>" +
-          btn(
-            "reroll:" + i,
-            t("Сменить", "Reroll"),
-            "undo",
-            "tiny-btn",
-            a.bonusLevel < 2 ? "disabled" : "",
-          ) +
-          "</div>"
-        : "",
-    )
+  const talentRows = h.talentList
+    .map((a, i) => {
+      if (!a) return "";
+      const unlockLv = i === 1 ? 1 : (i - 1) * 5;
+      const st = talentState(g, h, a);
+      const canReroll = a.bonusLevel >= 2;
+      const tip = canReroll
+        ? t(
+            "Сотрёт старый талант, сгенерировав новый, но на 1 тир ниже",
+            "Erases the old talent and rolls a new one, 1 tier lower",
+          )
+        : t(
+            "Для сброса нужен тир 2 или выше",
+            "Requires tier 2 or higher to reroll",
+          );
+      return (
+        '<tr class="t-' +
+        st.state +
+        '">' +
+        '<td class="t-lv">' +
+        unlockLv +
+        "</td>" +
+        '<td class="t-desc" title="' +
+        esc(st.hint) +
+        '">' +
+        talentLamp(st) +
+        esc(H.talentText(a, lang)) +
+        "</td>" +
+        '<td class="t-tier-cell"><span class="t-tier' +
+        (a.bonusLevel >= 5 ? " t-max" : "") +
+        '">(' +
+        t("т", "T") +
+        a.bonusLevel +
+        ")</span></td>" +
+        '<td class="t-act">' +
+        btn(
+          "askReroll:" + i,
+          t("Сменить", "Reroll"),
+          "undo",
+          "tiny-btn",
+          (canReroll ? "" : "disabled ") + 'title="' + esc(tip) + '"',
+        ) +
+        "</td></tr>"
+      );
+    })
+    .filter(Boolean)
     .join("");
+  const talents = talentRows
+    ? '<div class="talent-table-wrap"><table class="talent-table"><thead><tr>' +
+      '<th class="t-lv">' +
+      t("Ур.", "Lv.") +
+      "</th><th>" +
+      t("Талант", "Talent") +
+      '</th><th class="t-tier-cell">' +
+      t("Тир", "Tier") +
+      '</th><th class="t-act">' +
+      t("Сброс", "Reset") +
+      "</th></tr></thead><tbody>" +
+      talentRows +
+      "</tbody></table></div>"
+    : "";
   const fam = H.relatives(h, g.heroes);
   const list = (a) => (a.length ? a.map(nm).join(", ") : "—");
   return (
@@ -400,7 +480,7 @@ export function rebirthDialog(g, ui) {
     labelLine(t("Уровень", "Level"), h.level + " → 0") +
     labelLine(
       t("Сумма статов", "Attribute total"),
-      points > 0 ? hSum + " → " + (hSum + points) + "/72 (+" + points + ")" : hSum + "/72 (+0)",
+      points > 0 ? hSum + " → " + (hSum + points) + " (+" + points + ")" : hSum + " (+0)",
     ) +
     labelLine(
       t("Нужен донор", "Donor required"),
@@ -420,7 +500,7 @@ export function rebirthDialog(g, ui) {
     esc(donorPartyName(d)) +
     "</small></div></div>" +
     labelLine(t("Уровень", "Level"), t("ур. ", "Lv. ") + d.level) +
-    labelLine(t("Сумма статов", "Attribute total"), attrSum(d) + "/72") +
+    labelLine(t("Сумма статов", "Attribute total"), attrSum(d)) +
     labelLine(
       t("Судьба", "Fate"),
       t("Покинет экспедицию навсегда", "Leaves permanently"),
@@ -470,9 +550,7 @@ export function rebirthDialog(g, ui) {
       '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
       t("Перерождение недоступно", "Rebirth unavailable") +
       "</span><p>" +
-      (H.ATTRIBUTES.some((k) => h[k] < 18)
-        ? t("Нет прироста. Первый бонус открывается на 10-м уровне.", "No gain yet. First bonus unlocks at level 10.")
-        : t("Все 4 характеристики уже на максимуме (18).", "All 4 attributes are already at the cap (18).")) +
+      t("Нет прироста. Первый бонус открывается на 10-м уровне.", "No gain yet. First bonus unlocks at level 10.") +
       "</p></div>";
   } else if (!others.length) {
     rightCard =
@@ -532,7 +610,7 @@ export function rebirthDialog(g, ui) {
               "</b><small>" +
               t("Статы ", "Stats ") +
               attrSum(d) +
-              "/72</small></span>" +
+              "</small></span>" +
               (active ? '<span class="rb-picked-pill">' + t("Жертва", "Sacrifice") + "</span>" : "") +
               "</button>"
             );
@@ -569,8 +647,8 @@ export function rebirthDialog(g, ui) {
     rightCard +
     '</div><p class="rb-rule">' +
     t(
-      "За каждые 10 уровней +1 случайная характеристика (до 18). Навыки и таланты сохраняются, а при повторной прокачке растут ранги талантов.",
-      "Every 10 levels grant +1 random attribute (up to 18). Skills and talents stay, and talent ranks grow when levelling again.",
+      "За каждые 10 уровней +1 случайная характеристика (без потолка 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
+      "Every 10 levels grant +1 random attribute (no 18 cap). Skills and talents stay, and talent tiers grow when levelling again.",
     ) +
     "</p>" +
     talentPreview(h) +
@@ -651,10 +729,10 @@ export function rebirthWorkshopDialog(g, ui) {
         '</small></span><span class="rw-stats">' +
         statsHtml +
         '</span><span class="rw-score"><b class="rw-sum" title="' +
-        t("Сумма характеристик (макс. 72)", "Attribute total (max 72)") +
+        t("Сумма характеристик", "Attribute total") +
         '">' +
         sum +
-        "<small>/72</small></b><span class=\"rw-lvl\">" +
+        '</b><span class="rw-lvl">' +
         lvlBadge +
         "</span></span></button>"
       );

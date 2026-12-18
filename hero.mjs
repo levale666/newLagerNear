@@ -656,8 +656,7 @@ export function rebirthMinDonorLevel(h) {
 }
 
 export function rebirthGain(h) {
-  return Math.min(Math.floor(h.level / 10),
-    ATTRIBUTES.reduce((n, k) => n + Math.max(0, 18 - h[k]), 0));
+  return Math.floor((h?.level || 0) / 10);
 }
 
 export function reincarnate(survivor, donor, heroes, rng = Math.random) {
@@ -666,14 +665,15 @@ export function reincarnate(survivor, donor, heroes, rng = Math.random) {
   const index = heroes.findIndex((hero) => hero.id === donor.id);
   if (index < 0 || !heroes.some((hero) => hero.id === survivor.id))
     return { ok: false, reason: "losingParty" };
-  if (!rebirthGain(survivor)) return { ok: false, reason: "noGain" };
+  const gain = rebirthGain(survivor);
+  if (!gain) return { ok: false, reason: "noGain" };
   if (donor.level < rebirthMinDonorLevel(survivor))
     return { ok: false, reason: "donorLevel" };
   const initial = ATTRIBUTES.map((key) => survivor[key]);
   distribute(
-    rebirthGain(survivor),
+    gain,
     ATTRIBUTES.map((key) => [survivor, key]),
-    18,
+    Infinity,
     rng,
   );
   survivor.currentExp = 0;
@@ -713,6 +713,10 @@ export function recruitHero(
   else if ((settlement.humans ?? settlement.population ?? 0) < people)
     reason = "people";
   if (reason) return { ok: false, reason, people, hours };
+  if (settlement.humans !== undefined)
+    settlement.humans = Math.max(0, settlement.humans - people);
+  else if (settlement.population !== undefined)
+    settlement.population = Math.max(0, settlement.population - people);
   const hero = createHero({
     ...options, partyId: party.id, level: 1, campaign: options.campaign ?? { heroes },
   }, rng);

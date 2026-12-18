@@ -1368,6 +1368,52 @@ function drawDialog() {
         '"></label>' +
         btn("saveName", t("Сохранить", "Save"), "check", "primary");
       break;
+    case "confirmReroll": {
+      const slot = Number(ui.rerollSlot);
+      const tal = h?.talentList?.[slot];
+      if (!h || !tal || tal.bonusLevel < 2) {
+        close();
+        return;
+      }
+      const unlockLv = slot === 1 ? 1 : (slot - 1) * 5;
+      const oldTier = tal.bonusLevel;
+      const nextTier = oldTier - 1;
+      title = t("Сброс таланта?", "Reroll talent?");
+      body =
+        '<div class="foreign-banner"><div><b>' +
+        esc(H.heroName(h, lang)) +
+        " · " +
+        t("ур. ", "Lv. ") +
+        unlockLv +
+        " (" +
+        t("т", "T") +
+        oldTier +
+        ")</b><small>" +
+        esc(H.talentText(tal, lang)) +
+        "</small></div></div><p>" +
+        t(
+          "Сброс сотрёт старый талант, сгенерировав новый случайный талант, но на 1 тир ниже (т" +
+            oldTier +
+            " → т" +
+            nextTier +
+            ").",
+          "Rerolling will erase the old talent and generate a new random one, 1 tier lower (T" +
+            oldTier +
+            " → T" +
+            nextTier +
+            ").",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn(
+          "reroll:" + slot,
+          t("Сменить (т" + oldTier + " → т" + nextTier + ")", "Reroll (T" + oldTier + " → T" + nextTier + ")"),
+          "undo",
+          "danger",
+        ) +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "rebirth":
       title = t("Перерождение", "Rebirth");
       body = rebirthDialog(g, ui);
@@ -2215,17 +2261,41 @@ function action(value) {
       }
       return;
     }
+    case "askReroll": {
+      const slot = Number(arg);
+      const cur = chosenHero(g, ui);
+      const tal = cur?.talentList?.[slot];
+      if (!tal || tal.bonusLevel < 2) {
+        msg(
+          t(
+            "Для сброса нужен талант 2-го тира или выше.",
+            "A talent must be tier 2 or higher to reroll.",
+          ),
+        );
+        return;
+      }
+      ui.rerollSlot = slot;
+      modal("confirmReroll");
+      return;
+    }
     case "reroll": {
       const r = H.rerollTalent(chosenHero(g, ui), Number(arg), () =>
         W.random(g),
       );
+      if (ui.modal === "confirmReroll") close();
       if (showResult(r)) {
         stepTutorial(key);
         persist();
         if (ui.view === "map" && ui.heroesOpen) {
           updateMap();
         } else render();
-        msg(H.talentText(r.talent, lang));
+        msg(
+          H.talentText(r.talent, lang) +
+            " (" +
+            t("т", "T") +
+            r.talent.bonusLevel +
+            ")",
+        );
       }
       return;
     }

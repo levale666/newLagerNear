@@ -1231,7 +1231,9 @@ function townOrders(g, ui, here, list, cost, rec) {
       "recruit",
       t("Нанять рекрута", "Recruit a hero"),
       "people",
-      t("Новый герой в резерв", "Add a hero to the reserve"),
+      t("Новый герой в резерв · −", "Add a hero to the reserve · −") +
+        rec.people +
+        t(" жит.", " pop"),
       hr(rec.hours),
     ) +
     action(

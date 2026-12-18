@@ -3304,3 +3304,82 @@
   font-size: 0.98em;
   font-variant-numeric: tabular-nums;
 }
+
+/* Passive Talents Table in Hero Detail */
+.talent-table-wrap {
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid #243b57;
+  background: #0c1a2dc9;
+  overflow-x: auto;
+}
+.talent-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(0.88rem * var(--type, 1));
+}
+.talent-table thead th {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 0.78em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8ea9c7;
+  background: #102136;
+  border-bottom: 1px solid #243b57;
+  white-space: nowrap;
+}
+.talent-table tbody tr {
+  border-bottom: 1px solid #1a2e47;
+}
+.talent-table tbody tr:last-child {
+  border-bottom: 0;
+}
+.talent-table tbody td {
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.talent-table .t-lv {
+  width: 38px;
+  text-align: right;
+  color: #93acc7;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.talent-table .t-desc {
+  line-height: 1.32;
+}
+.talent-table tr.t-on .t-desc {
+  color: #dbf5e6;
+}
+.talent-table tr.t-cond .t-desc {
+  color: #f2dfa8;
+}
+.talent-table tr.t-off .t-desc {
+  color: #8196ad;
+}
+.talent-table .t-tier-cell {
+  width: 48px;
+  text-align: center;
+  white-space: nowrap;
+}
+.t-tier {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.84em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: #182d47;
+  color: #b9d3ee;
+}
+.t-tier.t-max {
+  background: #4e3b17;
+  color: #ffe08a;
+  border: 1px solid #8a6b2b;
+}
+.talent-table .t-act {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}

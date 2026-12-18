@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12ga";
+export const VERSION = "0.12h";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2355,13 +2355,14 @@ export function act(g, key) {
     }
     case "recruit": {
       const cost = recruitmentCost(g.heroes, p.id);
+      s.humans = Math.max(0, s.humans - cost.people);
       spend(p, cost.hours);
       addHero(g, p);
       fillRanks(g, p.id);
       return done(
         g,
-        "Новый герой присоединился к отряду.",
-        "A new hero joined the company.",
+        "Новый герой присоединился к отряду (−" + cost.people + " жит.).",
+        "A new hero joined the company (−" + cost.people + " pop).",
       );
     }
     case "capital": {
