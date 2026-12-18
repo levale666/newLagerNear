@@ -3383,3 +3383,28 @@
   text-align: right;
   white-space: nowrap;
 }
+
+/* Quick plane-peek indicator pill on map */
+.plane-peek-pill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #b57bff;
+  background: rgba(24, 12, 46, 0.92);
+  color: #f3e4ff;
+  font-size: calc(0.86rem * var(--type, 1));
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+.plane-peek-pill:hover {
+  background: rgba(44, 20, 82, 0.96);
+  border-color: #d6b2ff;
+}

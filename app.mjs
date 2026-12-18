@@ -413,11 +413,16 @@ function updateMap(key, resetHeroesScroll = false) {
     ...fragment.content.querySelector(".map-side").childNodes,
   );
   side.scrollTop = ["move", "build", "end"].includes(key) ? 0 : scroll;
-  for (const selector of [".status-set", ".map-hud"]) {
-    screen
-      .querySelector(selector)
-      .replaceWith(fragment.content.querySelector(selector));
+  for (const selector of [".status-set", ".map-hud", ".map-tools"]) {
+    const cur = screen.querySelector(selector);
+    const next = fragment.content.querySelector(selector);
+    if (cur && next) cur.replaceWith(next);
   }
+  const curPill = screen.querySelector(".plane-peek-pill");
+  const nextPill = fragment.content.querySelector(".plane-peek-pill");
+  if (curPill && nextPill) curPill.replaceWith(nextPill);
+  else if (curPill) curPill.remove();
+  else if (nextPill) screen.querySelector(".map-pane")?.append(nextPill);
   if (ui.heroesOpen || screen.querySelector(".heroes-backdrop"))
     syncHeroes(resetHeroesScroll);
   placeWindows();
@@ -463,6 +468,7 @@ function render() {
         path: () => ui.path,
         roads: () => ui.roads,
         rich: () => ui.rich,
+        plane: () => ui.peekPlane ?? null,
       });
     } else if (ui.view === "kingdoms" && (ui.kingdomTab || "list") === "map") {
       const polCanvas = document.querySelector("#political-map");
@@ -559,6 +565,7 @@ function selectParty(id) {
   ui.heroId = null;
   ui.cityId = null;
   ui.buildMenu = false;
+  ui.peekPlane = null;
   setCell(p, true);
   persist();
   if (ui.view === "map" && screen.querySelector("#world-map")) {
@@ -573,7 +580,12 @@ function selectParty(id) {
 }
 function pickCell(c, inspect) {
   const p = W.party(g),
-    shadow = W.isShadow(p);
+    actualShadow = W.isShadow(p),
+    shadow =
+      ui.peekPlane === 0 || ui.peekPlane === 1
+        ? ui.peekPlane === 1
+        : actualShadow,
+    peeking = shadow !== actualShadow;
   if (!shadow && !g.seen[W.idx(c.x, c.y, g)]) {
     setCell(c);
     updateMap();
@@ -594,7 +606,7 @@ function pickCell(c, inspect) {
         W.distance(q, c) === 0,
     );
     if (other) {
-      if (W.distance(p, c) === 1) {
+      if (!peeking && W.distance(p, c) === 1) {
         ui.cross = { x: c.x, y: c.y };
         modal("cross");
         return;
@@ -602,7 +614,7 @@ function pickCell(c, inspect) {
       selectParty(other.id);
       return;
     }
-    if (W.distance(p, c) === 1) {
+    if (!peeking && W.distance(p, c) === 1) {
       walk(c);
       return;
     }
@@ -702,8 +714,10 @@ function act(key, confirmed = false) {
           : key,
     );
     if (key === "end" && g.dawn) msg(J.dayHeadline(g));
-    if (key === "build" || key === "deliver" || key === "end" || r.planeSwitch)
+    if (key === "build" || key === "deliver" || key === "end" || r.planeSwitch) {
+      if (r.planeSwitch) ui.peekPlane = null;
       setCell(W.party(g), !!r.planeSwitch);
+    }
   }
   persist();
   if (r.jump || ui.view === "magic") render();
@@ -1940,6 +1954,14 @@ function action(value) {
       }
       if (arg === "roads") {
         ui.roads = !ui.roads;
+        updateMap();
+        return;
+      }
+      if (arg === "plane") {
+        const own = W.isShadow(W.party(g)) ? 1 : 0;
+        const cur = ui.peekPlane ?? own;
+        const next = cur === 1 ? 0 : 1;
+        ui.peekPlane = next === own ? null : next;
         updateMap();
         return;
       }

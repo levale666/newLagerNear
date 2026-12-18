@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12h";
+export const VERSION = "0.12i";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -258,13 +258,28 @@ export const towerVision = (g, s) =>
     : (s.level >= 2 ? TOWER_VISION_2 : TOWER_VISION)[tile(g, s)] || 4;
 export function visionSources(g, plane = 0) {
   const out = [];
+  const tear = activeTear(g);
   if (plane === 1) {
-    for (const p of g.parties)
-      if (p.plane === 1) out.push({ x: p.x, y: p.y, r: vision });
+    for (const p of g.parties) {
+      if (p.plane === 1) {
+        out.push({ x: p.x, y: p.y, r: vision });
+      } else if (tear) {
+        const d = Math.hypot(p.x - tear.x, p.y - tear.y);
+        const cr = Math.floor(vision - d - 1);
+        if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+      }
+    }
     return out;
   }
-  for (const p of g.parties)
-    if (!p.plane) out.push({ x: p.x, y: p.y, r: vision });
+  for (const p of g.parties) {
+    if (!p.plane) {
+      out.push({ x: p.x, y: p.y, r: vision });
+    } else if (tear) {
+      const d = Math.hypot(p.x - tear.x, p.y - tear.y);
+      const cr = Math.floor(vision - d - 1);
+      if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+    }
+  }
   for (const s of g.sites) {
     if (s.type === "city" && !(s.factionId > 0))
       out.push({ x: s.x, y: s.y, r: cityVision(s) });
@@ -1205,6 +1220,11 @@ export function move(g, x, y) {
   Object.assign(p, to);
   if (isShadow(p)) {
     cleanseStep(g, p);
+    const tear = activeTear(g);
+    if (tear) {
+      const cr = Math.floor(vision - Math.hypot(p.x - tear.x, p.y - tear.y) - 1);
+      if (cr >= 0) reveal(g, tear, cr);
+    }
   } else {
     reveal(g, p);
   }

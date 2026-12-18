@@ -407,10 +407,19 @@ export function mountMap(canvas, g, events) {
   let vis = new Uint8Array(SIZE * SIZE);
   let humanVis = new Uint8Array(SIZE * SIZE);
   let shadowVis = new Uint8Array(SIZE * SIZE);
+  let maxVeil = 1;
+  const viewShadow = () => {
+    const pk = events.plane?.();
+    return pk === 0 || pk === 1 ? pk === 1 : isShadow(party(g));
+  };
   function rebuildVisibility() {
     vis = computeVisible(g, 0);
     humanVis = computeHumanVisible(g);
     shadowVis = computeVisible(g, 1);
+    let mv = 0;
+    const arr = g.veil;
+    for (let i = 0; i < arr.length; i++) if (arr[i] > mv) mv = arr[i];
+    maxVeil = Math.max(1, mv);
     fogCtx.clearRect(0, 0, SIZE, SIZE);
     fogCtx.fillStyle = "rgba(10, 17, 29, 0.54)";
     for (let y = 0; y < SIZE; y++) {
@@ -466,7 +475,7 @@ export function mountMap(canvas, g, events) {
     if (!inset.clientWidth) return;
     const mini = inset.getContext("2d");
     const ratio = 200 / SIZE;
-    const inShadow = isShadow(party(g));
+    const inShadow = viewShadow();
     if (inShadow) {
       mini.fillStyle = "#110620";
       mini.fillRect(0, 0, 200, 200);
@@ -476,8 +485,9 @@ export function mountMap(canvas, g, events) {
         for (let x = 0; x < SIZE; x += step) {
           const val = g.veil[row + x];
           if (val <= 0) continue;
-          const a = Math.min(0.9, 0.28 + Math.log1p(val) * 0.12);
-          mini.fillStyle = "rgba(166, 62, 232, " + a.toFixed(2) + ")";
+          const frac = Math.pow(Math.min(1, val / maxVeil), 0.38);
+          const a = 0.25 + 0.72 * frac;
+          mini.fillStyle = "rgba(176, 68, 245, " + a.toFixed(2) + ")";
           mini.fillRect(x * ratio, y * ratio, Math.max(1.4, step * ratio), Math.max(1.4, step * ratio));
         }
       }
@@ -614,7 +624,8 @@ export function mountMap(canvas, g, events) {
   function describe(point) {
     const cell = cellAt(point.x, point.y),
       p = party(g),
-      inShadow = isShadow(p);
+      inShadow = viewShadow(),
+      ownPlane = inShadow === isShadow(p);
     if (!valid(cell.x, cell.y, g)) {
       readout.hidden = true;
       return;
@@ -629,7 +640,7 @@ export function mountMap(canvas, g, events) {
         tear ? siteName(tear, lang) : t("Мир за Пеленой", "Shadow World"),
         cell.x + ", " + cell.y,
         density > 0
-          ? t("Миазмы: ", "Miasma: ") + density
+          ? t("Миазмы: ", "Miasma: ") + density.toLocaleString(lang)
           : t("Очищено", "Cleansed"),
       ];
       if (tear) {
@@ -639,7 +650,7 @@ export function mountMap(canvas, g, events) {
             : t("Выход в мир", "Exit to surface"),
         );
       }
-      if (!liveVis) info.push(t("Вне обзора отряда", "Out of sight"));
+      if (!liveVis) info.push(t("Вне обзора", "Out of sight"));
       if (enemy?.shadowBoss) info.push(t("Сверхбосс Изнанки", "Shadow Superboss"));
       if (enemy) info.push(t("Сила врага ", "Enemy strength ") + enemy.level);
       const levels = g.parties
@@ -647,7 +658,7 @@ export function mountMap(canvas, g, events) {
         .map((q) => (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)));
       if (levels.length)
         info.push(t("⚑ Отряды · ", "⚑ Companies · ") + levels.join("+"));
-      if (distance(cell, p) === 1) {
+      if (ownPlane && distance(cell, p) === 1) {
         const reason = can(g, "move", cell);
         info.push(
           reason
@@ -663,7 +674,7 @@ export function mountMap(canvas, g, events) {
       readout.style.top =
         clamp(point.y - box.height - 12, 8, Math.max(8, h - box.height - 8)) +
         "px";
-      canvas.style.cursor = distance(cell, p) === 1 ? "pointer" : "grab";
+      canvas.style.cursor = ownPlane && distance(cell, p) === 1 ? "pointer" : "grab";
       return;
     }
     const known = g.seen[k],
@@ -759,11 +770,11 @@ export function mountMap(canvas, g, events) {
       info.push("×" + (g.rich[idx(cell.x, cell.y, g)] / 5).toFixed(1));
     if (ally)
       info.push(
-        distance(cell, p) === 1
+        ownPlane && distance(cell, p) === 1
           ? t("Перейти или выбрать отряд", "Move or select company")
           : t("Выбрать отряд", "Select company"),
       );
-    else if (known && distance(cell, p) === 1) {
+    else if (ownPlane && known && distance(cell, p) === 1) {
       const reason = can(g, "move", cell);
       const hc = !inShadow ? hostileCityAt(g, cell) : null;
       info.push(
@@ -971,7 +982,8 @@ export function mountMap(canvas, g, events) {
     const top = clamp(Math.floor(camera.y - h / (2 * z) - 0.8), 1, SIZE),
       bottom = clamp(Math.ceil(camera.y + h / (2 * z) + 0.8), 1, SIZE);
     const p = party(g),
-      inShadow = isShadow(p),
+      inShadow = viewShadow(),
+      ownPlane = inShadow === isShadow(p),
       step = travel.sample(p);
     const phase = step.phase ?? 1;
     if (inShadow) {
@@ -1125,11 +1137,27 @@ export function mountMap(canvas, g, events) {
           const tx = sx(x - 0.5),
             ty = sy(y - 0.5);
           if (v > 0) {
-            const alpha = Math.min(0.68, 0.16 + Math.log1p(v) * 0.085);
             ctx.fillStyle = inVis
-              ? "rgba(142, 44, 218, " + alpha.toFixed(2) + ")"
-              : "rgba(54, 14, 96, " + Math.min(0.76, alpha + 0.24).toFixed(2) + ")";
+              ? "rgba(28, 14, 48, 0.24)"
+              : "rgba(10, 8, 22, 0.48)";
             ctx.fillRect(tx, ty, z + 0.6, z + 0.6);
+            const frac = Math.pow(Math.min(1, v / maxVeil), 0.35);
+            const box = z * (0.28 + 0.72 * frac);
+            const rad = frac > 0.92 ? 0 : Math.min(box * 0.34, z * 0.24);
+            const alpha = (inVis ? 0.44 : 0.30) + 0.46 * frac;
+            ctx.fillStyle = inVis
+              ? "rgba(166, 56, 242, " + alpha.toFixed(2) + ")"
+              : "rgba(92, 24, 152, " + alpha.toFixed(2) + ")";
+            ctx.beginPath();
+            ctx.roundRect(sx(x) - box / 2, sy(y) - box / 2, box, box, rad);
+            ctx.fill();
+            if (frac > 0.72 && z >= 20) {
+              ctx.strokeStyle = inVis
+                ? "rgba(232, 168, 255, 0.52)"
+                : "rgba(182, 108, 232, 0.32)";
+              ctx.lineWidth = Math.max(1, z * 0.03);
+              ctx.stroke();
+            }
           } else {
             ctx.fillStyle = inVis
               ? "rgba(48, 86, 118, 0.28)"
@@ -1190,22 +1218,35 @@ export function mountMap(canvas, g, events) {
         for (let x = left; x <= right; x++) {
           const i = idx(x, y, g);
           if (!g.seen[i]) continue;
-          ctx.fillStyle =
-            "rgba(44,12,70," +
-            Math.min(0.84, 0.34 + Math.log1p(g.veil[i]) * 0.13) +
-            ")";
+          const v = g.veil[i];
+          ctx.fillStyle = "rgba(22, 8, 38, 0.26)";
           ctx.fillRect(sx(x - 0.5), sy(y - 0.5), z + 0.5, z + 0.5);
+          if (v > 0) {
+            const frac = Math.pow(Math.min(1, v / maxVeil), 0.35);
+            const box = z * (0.28 + 0.72 * frac);
+            const rad = frac > 0.92 ? 0 : Math.min(box * 0.34, z * 0.24);
+            const alpha = 0.42 + 0.46 * frac;
+            ctx.fillStyle = "rgba(154, 48, 230, " + alpha.toFixed(2) + ")";
+            ctx.beginPath();
+            ctx.roundRect(sx(x) - box / 2, sy(y) - box / 2, box, box, rad);
+            ctx.fill();
+            if (frac > 0.72 && z >= 20) {
+              ctx.strokeStyle = "rgba(232, 168, 255, 0.55)";
+              ctx.lineWidth = Math.max(1, z * 0.03);
+              ctx.stroke();
+            }
+          }
           if (z > 23) {
             ctx.save();
             ctx.textAlign = "center";
             ctx.shadowColor = "#000";
             ctx.shadowBlur = 4;
-            ctx.fillStyle = "#fff3f9";
+            ctx.fillStyle = v > 0 ? "#fff3f9" : "#9b8aa8aa";
             ctx.font =
               "600 " +
               (factor * Math.min(18, Math.round(z * 0.34))) +
               'px "Source Sans 3", sans-serif';
-            ctx.fillText(g.veil[i], sx(x), sy(y) - z * 0.17, z * 0.92);
+            ctx.fillText(v, sx(x), sy(y) - z * 0.17, z * 0.92);
             ctx.restore();
           }
         }
@@ -1678,7 +1719,7 @@ export function mountMap(canvas, g, events) {
         }
       ctx.restore();
     }
-    if ((!inShadow ? !events.rich?.() : true) && z > 28 && !step.pending && phase > 0.64) {
+    if (ownPlane && (!inShadow ? !events.rich?.() : true) && z > 28 && !step.pending && phase > 0.64) {
       ctx.save();
       ctx.globalAlpha = clamp((phase - 0.64) / 0.36, 0, 1);
       const soulsP = isSouls(g, p);
@@ -1745,6 +1786,10 @@ export function mountMap(canvas, g, events) {
     const pressed = String(mode === "veil");
     if (layer && layer.getAttribute("aria-pressed") !== pressed)
       layer.setAttribute("aria-pressed", pressed);
+    const planeBtn = canvas.parentElement.querySelector('[data-act="map:plane"]');
+    const planePressed = String(!ownPlane);
+    if (planeBtn && planeBtn.getAttribute("aria-pressed") !== planePressed)
+      planeBtn.setAttribute("aria-pressed", planePressed);
     overview();
     scaleLabel();
   }

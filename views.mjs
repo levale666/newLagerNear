@@ -841,14 +841,19 @@ function field(g, ui) {
 }
 export function mapView(g, ui, overlay = "", plan) {
   const p = W.party(g),
-    shadow = W.isShadow(p),
+    actualShadow = W.isShadow(p),
+    shadow =
+      ui.peekPlane === 0 || ui.peekPlane === 1
+        ? ui.peekPlane === 1
+        : actualShadow,
+    peeking = shadow !== actualShadow,
     team = W.crew(g),
     sel = ui.cell || p,
     selKey = W.idx(sel.x, sel.y, g),
     seen = shadow ? true : g.seen[selKey],
     liveVis = shadow ? W.isVisible(g, sel, 1) : seen && W.isVisible(g, sel, 0),
     veilVis = shadow ? liveVis : seen && (liveVis || W.isHumanVisible(g, sel)),
-    local = W.distance(sel, p) === 0,
+    local = !peeking && W.distance(sel, p) === 0,
     en = W.blockingEnemy(g, p),
     rawS = shadow
       ? g.sites.find((o) => o.type === "tear" && o.x === sel.x && o.y === sel.y) || null
@@ -920,12 +925,31 @@ export function mapView(g, ui, overlay = "", plan) {
     ib("map:minus", t("Отдалить", "Zoom out"), "minus") +
     ib("map:focus", t("К отряду", "Center on company"), "focus") +
     ib("map:fit", t("Весь мир", "World overview"), "compass") +
+    (g.finished || W.activeTear(g) || g.parties.some(W.isShadow)
+      ? ib(
+          "map:plane",
+          t(
+            "Переключить мир: Поверхность ↔ Изнанка",
+            "Switch view: Surface ↔ Shadow World",
+          ),
+          "portal",
+        )
+      : "") +
     ib(
       "map:layer",
       t("Рельеф или сила Пелены", "Terrain or Veil strength"),
       "layers",
     ) +
-    '</div><div class="map-caption"><span id="mapscale">100%</span><i></i>' +
+    "</div>" +
+    (peeking
+      ? '<button type="button" class="plane-peek-pill" data-act="map:plane">' +
+        icon("portal", 15) +
+        (shadow
+          ? t("Просмотр Изнанки · вернуться на поверхность", "Peeking Shadow World · back to surface")
+          : t("Просмотр поверхности · вернуться в Изнанку", "Peeking surface · back to Shadow World")) +
+        "</button>"
+      : "") +
+    '<div class="map-caption"><span id="mapscale">100%</span><i></i>' +
     t(
       "Колесо — масштаб · Перетаскивание — обзор",
       "Scroll to zoom · Drag to pan",
@@ -1075,7 +1099,7 @@ export function mapView(g, ui, overlay = "", plan) {
           "soft full",
         )
       : "") +
-    (!local && W.distance(p, sel) === 1
+    (!peeking && !local && W.distance(p, sel) === 1
       ? (() => {
           const selHc = !shadow ? W.hostileCityAt(g, sel) : null;
           return selHc
@@ -1113,7 +1137,7 @@ export function mapView(g, ui, overlay = "", plan) {
             )) +
         "</div>"
       : "") +
-    (shadow
+    (actualShadow
       ? ""
       : '<div class="side-links">' +
         btn(
