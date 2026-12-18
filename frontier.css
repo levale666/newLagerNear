@@ -3555,6 +3555,18 @@
     url(assets/rift.webp) 50% 42% / cover;
   border-bottom: 1px solid #a855f755;
 }
+.veil-window-head.tab-magic {
+  background:
+    linear-gradient(95deg, #10081ecc 10%, #2a0d3a66 52%, #10081ecc 100%),
+    url(assets/path-sorcery.webp) 50% 42% / cover;
+  border-bottom-color: #d946ef77;
+}
+.veil-window-head.tab-pilgrimage {
+  background:
+    linear-gradient(95deg, #0a1f2fcc 10%, #0d2b3b55 52%, #0a1f2fcc 100%),
+    url(assets/path-pilgrimage.webp) 50% 48% / cover;
+  border-bottom-color: #67e8f977;
+}
 .veil-tabs {
   display: flex;
   align-items: center;
@@ -3972,7 +3984,7 @@
   border-color: #67e8f977;
 }
 .path-art {
-  height: 132px;
+  height: 156px;
   background-size: cover;
   background-position: center;
 }

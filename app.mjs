@@ -1297,7 +1297,7 @@ function drawDialog() {
             ") from the Shadow World for the first time. Two new paths have opened in the Veil tab:",
         ) +
         '</p><div class="path-grid">' +
-        '<article class="path-card dark"><div class="path-art" style="background-image:url(assets/rift.webp)"></div><div class="path-body"><h3>' +
+        '<article class="path-card dark"><div class="path-art" style="background-image:url(assets/path-sorcery.webp)"></div><div class="path-body"><h3>' +
         t("Путь Колдовства Пелены", "Path of Veil Sorcery") +
         "</h3><p>" +
         t(
@@ -1307,7 +1307,7 @@ function drawDialog() {
         "</p>" +
         btn("openDarkMagic", t("Открыть Колдовство Пелены", "Open Veil Sorcery"), "spark", "primary full") +
         '</div></article>' +
-        '<article class="path-card light"><div class="path-art" style="background-image:url(assets/citadel.webp)"></div><div class="path-body"><h3>' +
+        '<article class="path-card light"><div class="path-art" style="background-image:url(assets/path-pilgrimage.webp)"></div><div class="path-body"><h3>' +
         t("Путь Паломничества", "Path of Pilgrimage") +
         "</h3><p>" +
         t(

@@ -396,18 +396,20 @@ function demonicForgePanel(g, u) {
           : "";
   return `${resultBox}
     <div class="ig-demon-panel">
-      <div class="ig-demon-head">
-        <div>
-          <h3>${t("Демоническая кузня · Тир 6", "Demonic Forge · Tier 6")}</h3>
-          <small>${t(
-            "Ковка вплавляет Тёмную Эссенцию и жертву жителей в снаряжение 6-го тира. У оружия и доспехов один стат заменяется обязательным «Высасыванием жизни» (добыча Душ с армий королевств). Демоническое оружие также получает 1 из 9 уникальных свойств (даров или проклятий).",
-            "Infuses Dark Essence and sacrificed residents into Tier 6 gear. One affix on both weapons and armour becomes mandatory Life Siphon (harvests Souls from kingdom armies). Demonic weapons also roll 1 of 9 unique effects (boons or curses).",
-          )}</small>
-        </div>
+      <div class="ig-demon-banner" role="img" aria-label="${esc(t("Демоническая кузня", "Demonic Forge"))}">
+        <h3>${t("Демоническая кузня · Тир 6", "Demonic Forge · Tier 6")}</h3>
         <div class="ig-demon-stats">
           <span><small>${t("Тёмная Эссенция", "Dark Essence")}</small><b>${ess}</b></span>
           <span><small>${inOwnCity ? esc(W.siteName(c, lang)) : t("Город", "City")}</small><b>${inOwnCity ? pop + t(" жит.", " pop") : "—"}</b></span>
           <span><small>${t("Недоверие", "Distrust")}</small><b>${(g.reputation || 0) > 0 ? "+" + g.reputation : (g.reputation || 0)}%</b></span>
+        </div>
+      </div>
+      <div class="ig-demon-head">
+        <div>
+          <small>${t(
+            "Ковка вплавляет Тёмную Эссенцию и жертву жителей в снаряжение 6-го тира. У оружия и доспехов один стат заменяется обязательным «Высасыванием жизни» (добыча Душ с армий королевств). Демоническое оружие также получает 1 из 9 уникальных свойств (даров или проклятий).",
+            "Infuses Dark Essence and sacrificed residents into Tier 6 gear. One affix on both weapons and armour becomes mandatory Life Siphon (harvests Souls from kingdom armies). Demonic weapons also roll 1 of 9 unique effects (boons or curses).",
+          )}</small>
         </div>
       </div>
       <div class="ig-demon-kinds">${[1, 2, 3, 4, 5, 6].map(k => `

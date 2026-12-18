@@ -2485,7 +2485,9 @@ export function magicView(g, ui = {}) {
   return (
     '<main class="veil-backdrop"><section class="veil-window" role="dialog" aria-label="' +
     t("Пелена", "The Veil") +
-    '"><header class="veil-window-head">' +
+    '"><header class="veil-window-head tab-' +
+    vTab +
+    '">' +
     '<div class="veil-tabs" role="tablist">' +
     '<button type="button" class="veil-tab" data-act="veilTab:invasion" aria-selected="' +
     (vTab === "invasion") +

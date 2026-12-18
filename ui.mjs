@@ -143,15 +143,24 @@ export const langs = () =>
     .join("") +
   "</div>";
 export const badge = (text) => '<span class="tag">' + esc(text) + "</span>";
-export const portrait = (h, cl = "") =>
-  '<img class="portrait ' +
-  cl +
-  ((h?.demonBlood || 0) >= 100 ? " mh-portrait" : "") +
-  '" src="assets/' +
-  (h.kingdomUnit ? "soldier" : h.groupId === 666 ? "enemy" : "hero") +
-  "-" +
-  (h.portrait ?? 0) +
-  '.webp" alt="" draggable="false">';
+export const portrait = (h, cl = "") => {
+  const isMH = !h.kingdomUnit && h.groupId !== 666 && (h?.demonBlood || 0) >= 100;
+  const src = isMH
+    ? "assets/demon-hero-" + ((((h.portrait ?? h.id ?? 0) % 6) + 6) % 6 + (h.sex === 2 ? 6 : 0)) + ".webp"
+    : "assets/" +
+      (h.kingdomUnit ? "soldier" : h.groupId === 666 ? "enemy" : "hero") +
+      "-" +
+      (h.portrait ?? 0) +
+      ".webp";
+  return (
+    '<img class="portrait ' +
+    cl +
+    (isMH ? " mh-portrait" : "") +
+    '" src="' +
+    src +
+    '" alt="" draggable="false">'
+  );
+};
 export const options = (items, current) =>
   items
     .map(
