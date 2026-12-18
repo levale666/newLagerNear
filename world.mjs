@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12i";
+export const VERSION = "0.12ia";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2764,7 +2764,7 @@ function invaders(g) {
   // Eligible companies do not move during the invasion. Retain party order
   // for equal distances and keep city losses visible to subsequent enemies.
   const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
-  const targets = g.parties.filter(p => !p.plane && able.has(p.id));
+  const playerTargets = g.parties.filter(p => !p.plane && able.has(p.id));
   const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id));
   const towns = allCities(g);
   const nearest = (e, items) =>
@@ -2772,6 +2772,20 @@ function invaders(g) {
       (a, b) => (!a || distance(e, b) < distance(e, a) ? b : a),
       null,
     );
+  const clashArmy = (e) => {
+    if (e.gone || e.level <= 0 || e.plane === 1) return;
+    for (const a of g.armies || []) {
+      if (a.level <= 0 || a.x !== e.x || a.y !== e.y) continue;
+      const loss = Math.min(a.level, e.level);
+      a.level -= loss;
+      e.level -= loss;
+      if (e.level <= 0) {
+        e.gone = true;
+        guardianFell(g, e);
+        break;
+      }
+    }
+  };
   for (const e of g.enemies) {
     if (e.plane === 1) {
       e.hold = false;
@@ -2792,15 +2806,21 @@ function invaders(g) {
     }
     if (e.hold && !e.boss) continue;
     if (intercept(g, e)) continue;
+    clashArmy(e);
+    if (e.gone) continue;
     const livingTowns = towns.filter((s) => s.humans > 0);
     const forcedCity = e.targetCityId
       ? livingTowns.find((s) => s.id === e.targetCityId) || null
       : null;
     const c = forcedCity || nearest(e, livingTowns);
+    const allTargets = [
+      ...playerTargets,
+      ...(g.armies || []).filter((a) => a.level > 0),
+    ];
     const forcedParty = e.huntPartyId
-      ? targets.find((q) => q.id === e.huntPartyId) || null
+      ? playerTargets.find((q) => q.id === e.huntPartyId) || null
       : null;
-    const target = forcedParty || nearest(e, targets);
+    const target = forcedParty || nearest(e, allTargets);
     if (e.boss && forcedCity) {
       e.target = 1;
     } else if (e.huntPartyId && forcedParty) {
@@ -2823,6 +2843,8 @@ function invaders(g) {
           Object.assign(e, old);
           e.target = 1;
           delete e.huntPartyId;
+        } else {
+          clashArmy(e);
         }
       }
     }
@@ -2872,7 +2894,11 @@ function invaders(g) {
     }
   }
   for (const e of g.enemies)
-    if (!e.gone && !e.plane && (!e.hold || e.boss)) intercept(g, e);
+    if (!e.gone && !e.plane && (!e.hold || e.boss)) {
+      intercept(g, e);
+      clashArmy(e);
+    }
+  if (g.armies) g.armies = g.armies.filter((a) => a.level > 0);
   const groups = new Map();
   g.enemies = g.enemies.filter((e) => {
     if (e.gone) return false;
