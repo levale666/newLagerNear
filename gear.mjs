@@ -2,12 +2,35 @@
 // base power scales smoothly with the wearer's hero level plus the tier's own weight.
 export const slots = ["weapon", "armour"];
 export const limit = 150;
-export const tierBonus = [0, 0, 1, 3, 6, 10];
-export const percents = [0, 0, 5, 10, 20, 50];
-export const tierRelief = [0, 0, 10, 20, 30, 40];
-export const salvageGold = [0, 0, 10, 30, 80, 200];
-export const mergeGold = [0, 0, 0, 0, 0, 0];
+export const tierBonus = [0, 0, 1, 3, 6, 10, 15];
+export const percents = [0, 0, 5, 10, 20, 50, 75];
+export const tierRelief = [0, 0, 10, 20, 30, 40, 50];
+export const salvageGold = [0, 0, 10, 30, 80, 200, 500];
+export const mergeGold = [0, 0, 0, 0, 0, 0, 0];
 export const alertTiers = [0, 3, 4, 5];
+
+export const DEMON_EFFECTS = [
+  null,
+  { id: 1, key: "vampirism", curse: false, ru: "Вампиризм", en: "Vampirism", descRu: "Лечит на 25% от нанесённого урона", descEn: "Heals for 25% of damage dealt" },
+  { id: 2, key: "paralyze", curse: false, ru: "Паралич", en: "Paralyze", descRu: "Попадание оглушает цель на 2 хода", descEn: "Hit stuns the target for 2 turns" },
+  { id: 3, key: "demonFlame", curse: false, ru: "Пламя демонов", en: "Demon Flame", descRu: "Бьёт всех врагов в строю (−20% метк., −30% урона)", descEn: "Hits all front-row enemies (−20% acc, −30% dmg)" },
+  { id: 4, key: "cannibal", curse: true, ru: "Каннибал", en: "Cannibal", descRu: "Не лечится отдыхом и травами; победа над армией людей полностью исцеляет", descEn: "No rest/herb healing; beating a human army fully heals" },
+  { id: 5, key: "plague", curse: true, ru: "Мор", en: "Plague", descRu: "Останавливает рост города, где стоит герой; ×2 добычи Душ", descEn: "Halts growth of the hero's city; ×2 Souls harvested" },
+  { id: 6, key: "veilFriend", curse: true, ru: "Друг Пелены", en: "Veil Friend", descRu: "Монстры не трогают отряд, и он не может их атаковать (порталы можно)", descEn: "Monsters ignore this company and cannot be attacked (portals can)" },
+  { id: 7, key: "leperShadow", curse: true, ru: "Прокажённая тень", en: "Leper Shadow", descRu: "+5 Сил/Лов/Маг, −10 Обаяния", descEn: "+5 STR/DEX/MAG, −10 CHR" },
+  { id: 8, key: "stoneGuard", curse: true, ru: "Каменный страж", en: "Stone Guard", descRu: "+20 ко всем защитам, −10 ко всем атакам", descEn: "+20 to all defenses, −10 to all attacks" },
+  { id: 9, key: "crystalDemon", curse: true, ru: "Хрустальный демон", en: "Crystal Demon", descRu: "×2 ко всем атакам, все защиты падают до 1", descEn: "×2 to all attacks, all defenses drop to 1" },
+];
+
+export const demonEffectInfo = (id) => DEMON_EFFECTS[id] || null;
+export const hasDemonEffect = (hero, id) =>
+  Boolean(
+    hero &&
+      ((hero.weapon?.demonic && hero.weapon?.demonEffect === id) ||
+        (hero.armour?.demonic && hero.armour?.demonEffect === id)),
+  );
+export const soulSiphonValue = (hero) =>
+  (hero ? value(hero.weapon, "soulSiphon") + value(hero.armour, "soulSiphon") : 0);
 
 export const pools = {
   weapon: ["damage", "accuracy", "crit", "init", "evasion"],
@@ -35,6 +58,7 @@ export function sortedBonuses(i, slot = i?.slot) {
   const list = Array.isArray(i?.bonuses) ? i.bonuses : [];
   const order = bonusPriority(slot, i?.equipmentClass);
   const rank = (k) => {
+    if (k === "soulSiphon") return 98;
     const idx = order.indexOf(k);
     return idx === -1 ? 99 : idx;
   };
@@ -45,18 +69,20 @@ export function sortedBonuses(i, slot = i?.slot) {
 
 export const ranges = {
   weapon: {
-    damage: [null, null, [4, 8], [8, 14], [13, 20], [18, 28]],
-    accuracy: [null, null, [3, 6], [6, 10], [9, 15], [14, 22]],
-    crit: [null, null, [5, 9], [9, 15], [14, 22], [20, 32]],
-    init: [null, null, [8, 15], [14, 24], [22, 36], [32, 50]],
-    evasion: [null, null, [3, 6], [5, 9], [8, 13], [12, 18]],
+    damage: [null, null, [4, 8], [8, 14], [13, 20], [18, 28], [24, 36]],
+    accuracy: [null, null, [3, 6], [6, 10], [9, 15], [14, 22], [18, 28]],
+    crit: [null, null, [5, 9], [9, 15], [14, 22], [20, 32], [26, 40]],
+    init: [null, null, [8, 15], [14, 24], [22, 36], [32, 50], [42, 65]],
+    evasion: [null, null, [3, 6], [5, 9], [8, 13], [12, 18], [16, 24]],
+    soulSiphon: [null, null, null, null, null, null, [80, 150]],
   },
   armour: {
-    health: [null, null, [5, 10], [10, 18], [16, 26], [24, 38]],
-    ward: [null, null, [4, 7], [7, 12], [11, 18], [16, 25]],
-    evasion: [null, null, [3, 6], [5, 9], [8, 13], [12, 18]],
-    lightness: [null, null, [12, 22], [20, 34], [30, 48], [42, 65]],
-    fervor: [null, null, [4, 8], [8, 14], [13, 20], [18, 28]],
+    health: [null, null, [5, 10], [10, 18], [16, 26], [24, 38], [32, 50]],
+    ward: [null, null, [4, 7], [7, 12], [11, 18], [16, 25], [21, 32]],
+    evasion: [null, null, [3, 6], [5, 9], [8, 13], [12, 18], [16, 24]],
+    lightness: [null, null, [12, 22], [20, 34], [30, 48], [42, 65], [55, 80]],
+    fervor: [null, null, [4, 8], [8, 14], [13, 20], [18, 28], [24, 36]],
+    soulSiphon: [null, null, null, null, null, null, [80, 150]],
   },
 };
 
@@ -160,7 +186,6 @@ export function item(g, kind, tier = 1, bonuses = []) {
     tier,
     bonuses,
     locked: false,
-    ...(tier === 5 ? { uniqueSkill: null } : {}),
   };
 }
 
@@ -194,6 +219,34 @@ export function rollItem(g, rng, power = kingdomPower(g).power) {
   return makeRolled(g, kind, chooseTier(rng, profile.chances), profile.floor, rng);
 }
 
+export function forgeDemonic(g, kind, rng = Math.random) {
+  const draw = n => Math.floor(rng() * n);
+  const result = item(g, kind, 6);
+  result.demonic = true;
+  const pool = pools[result.slot].slice();
+  // 4 normal affixes + 1 mandatory soulSiphon = 5 total (tier - 1).
+  while (result.bonuses.length < 4) {
+    const key = pool.splice(draw(pool.length), 1)[0];
+    result.bonuses.push({ key, value: rollBonusValue(result.slot, key, 6, 0.25, rng) });
+  }
+  result.bonuses.push({ key: "soulSiphon", value: rollBonusValue(result.slot, "soulSiphon", 6, 0.25, rng) });
+  if (result.slot === "weapon") result.demonEffect = draw(9) + 1;
+  result.bonuses = sortedBonuses(result).map(({ b }) => b);
+  g.forge.store.push(result);
+  return result;
+}
+
+export function forgeSacred(g, kind, rng = Math.random) {
+  const result = item(g, kind, 6);
+  result.sacred = true;
+  for (const key of pools[result.slot]) {
+    result.bonuses.push({ key, value: rollBonusValue(result.slot, key, 6, 0.35, rng) });
+  }
+  result.bonuses = sortedBonuses(result).map(({ b }) => b);
+  g.forge.store.push(result);
+  return result;
+}
+
 export function effective(i, h) {
   if (!i || !i.level) return 0;
   if (!i.tier) return i.level;
@@ -216,7 +269,12 @@ export function stats(i, slot, h) {
   const base = Math.floor((raw * (100 + percent)) / 100);
   let initGain = 0;
   if (weapon && h && k && h[ATTR_KEYS[k]] != null && h[ATTACK_KEYS[k]]) {
-    const heroSpeed = Math.max(10, (h.level || 0) + h[ATTACK_KEYS[k]].mainStat + h[ATTR_KEYS[k]] * 2);
+    let atk = h[ATTACK_KEYS[k]].mainStat;
+    if (hasDemonEffect(h, 8)) atk = Math.max(1, atk - 10);
+    if (hasDemonEffect(h, 9)) atk *= 2;
+    let attr = h[ATTR_KEYS[k]];
+    if (hasDemonEffect(h, 7)) attr += 5;
+    const heroSpeed = Math.max(10, (h.level || 0) + atk + attr * 2);
     initGain = Math.round((heroSpeed * value(i, "init")) / 100);
   }
   return {
@@ -326,9 +384,15 @@ export function canWork(g, i) {
 }
 
 export const compatible = (i, d) =>
-  i !== d && craftable(i) && !d.locked && i.tier === d.tier && type(i) === type(d);
+  i !== d &&
+  craftable(i) &&
+  !d.locked &&
+  i.tier === d.tier &&
+  type(i) === type(d) &&
+  !!i.demonic === !!d.demonic &&
+  !!i.sacred === !!d.sacred;
 
-export function merge(g, i, d, indices) {
+export function merge(g, i, d, indices, rng = Math.random) {
   if (
     !d || !maximum(g) || !canWork(g, i) || !listOf(g, d) || !compatible(i, d) ||
     g.gold < mergePrice(i) || indices.length !== i.tier - 1
@@ -336,8 +400,12 @@ export function merge(g, i, d, indices) {
   const pool = [...i.bonuses, ...d.bonuses];
   const chosen = indices.map(n => pool[n]);
   if (chosen.some(b => !b) || new Set(chosen.map(b => b.key)).size !== chosen.length) return false;
+  if (i.demonic && !chosen.some(b => b.key === "soulSiphon")) return false;
   g.gold -= mergePrice(i);
   i.bonuses = sortedBonuses({ ...i, bonuses: chosen.map(b => ({ key: b.key, value: b.value })) }).map(({ b }) => b);
+  if (i.demonic && i.slot === "weapon") {
+    i.demonEffect = rng() < 0.5 ? i.demonEffect : d.demonEffect;
+  }
   remove(listOf(g, d), d);
   return true;
 }
@@ -435,7 +503,6 @@ function migrateItemV6(q) {
   q.level = 1;
   q.tier = tier;
   q.bonuses = nextBonuses;
-  if (tier === 5 && q.uniqueSkill === undefined) q.uniqueSkill = null;
 }
 
 // Schema 5 (0.08–0.08gc) migration into rankless v6 gear.
@@ -473,11 +540,22 @@ export function validInventory(g) {
   const check = (i, slot) => {
     if (
       !i || !positive(i.id) || i.id >= f.next || ids.has(i.id) || !slots.includes(i.slot) ||
-      (slot && slot !== i.slot) || i.level !== 1 || !positive(i.tier) || i.tier > 5 ||
+      (slot && slot !== i.slot) || i.level !== 1 || !positive(i.tier) || i.tier > 6 ||
       !positive(i.equipmentClass) || i.equipmentClass > 3 || typeof i.locked !== "boolean" ||
       !Array.isArray(i.bonuses) || i.bonuses.length !== i.tier - 1 ||
       new Set(i.bonuses.map(b => b.key)).size !== i.bonuses.length
     ) return false;
+    if (i.demonic && i.sacred) return false;
+    if (i.tier === 6 && !i.demonic && !i.sacred) return false;
+    if (i.tier < 6 && (i.demonic || i.sacred || i.demonEffect != null)) return false;
+    if (i.demonic) {
+      if (!i.bonuses.some(b => b.key === "soulSiphon")) return false;
+      if (i.slot === "weapon") {
+        if (!positive(i.demonEffect) || i.demonEffect > 9) return false;
+      } else if (i.demonEffect != null) return false;
+    } else {
+      if (i.bonuses.some(b => b.key === "soulSiphon") || i.demonEffect != null) return false;
+    }
     ids.add(i.id);
     return i.bonuses.every(({ key, value: v }) => {
       const r = ranges[i.slot]?.[key]?.[i.tier];

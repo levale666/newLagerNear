@@ -480,7 +480,38 @@ function field(g, ui) {
             hr(Math.max(0, Math.min(p.fatigue, p.move))),
           )
         : "";
-    return banner + exitTearBtn + alert + consecrateBtn + recBtn;
+    const loot = p.veilLoot || 0;
+    const lootRem = p.veilLootRem || 0;
+    const totalEss = g.darkEssence || 0;
+    const essenceCard =
+      '<div class="shadow-essence-card">' +
+      '<div class="se-head"><span>' +
+      icon("spark", 17) +
+      "<b>" +
+      t("Тёмная Эссенция", "Dark Essence") +
+      "</b></span>" +
+      '<span class="se-bank">' +
+      t("Запас: ", "Banked: ") +
+      totalEss.toLocaleString(lang) +
+      "</span></div>" +
+      '<div class="se-body">' +
+      "<div><small>" +
+      t("У отряда в Изнанке", "Carried in Shadow") +
+      "</small><b>" +
+      loot.toLocaleString(lang) +
+      "</b></div>" +
+      "<div><small>" +
+      t("До следующей (+1 за 1 000)", "Next (+1 per 1,000)") +
+      "</small><b>" +
+      lootRem.toLocaleString(lang) +
+      " / 1 000</b></div>" +
+      "</div>" +
+      '<small class="se-note">' +
+      (souls
+        ? t("Отряд повержен — собранная в походе эссенция утрачена.", "Company defeated — carried essence was lost.")
+        : t("Зачислится при выходе из Разрыва живым · при поражении пропадёт.", "Banked upon exiting a Tear alive · lost on defeat.")) +
+      "</small></div>";
+    return banner + exitTearBtn + alert + consecrateBtn + essenceCard + recBtn;
   }
   const magic =
     s?.type === "tear"
@@ -563,6 +594,41 @@ function field(g, ui) {
   const foreignCity = !shadow && s?.type === "city" && s.factionId > 0 ? s : null;
   const foreignK = foreignCity ? W.kingdomById(g, foreignCity.factionId) : null;
   const foreignHostile = !!(foreignCity && W.isAtWar(g, foreignCity.factionId, 0));
+  const pilgEntry = !shadow ? W.pilgrimageCapitalAt(g, p) : null;
+  const pilgCost = W.DARK_COSTS.pilgrimage;
+  const pilgrimageBtn = pilgEntry
+    ? '<button type="button" class="action-card priority pilgrimage-card' +
+      ((g.darkEssence || 0) < pilgCost.essence ? " unavailable" : "") +
+      '" data-act="doPilgrimage"' +
+      ((g.darkEssence || 0) < pilgCost.essence ? ' disabled aria-disabled="true"' : "") +
+      '><span class="action-ic">' +
+      icon("star", 22) +
+      '</span><span class="action-name"><b>' +
+      t("Освятить Пелену (Паломничество)", "Consecrate Veil (Pilgrimage)") +
+      "</b><small>" +
+      t(
+        "Столица Топ-3 · Священная вещь Т6 в хранилище · репутация −25%",
+        "Top-3 capital · Sacred T6 item to Storage · reputation −25%",
+      ) +
+      '</small></span><span class="cost">' +
+      (g.darkEssence || 0) +
+      "/" +
+      pilgCost.essence +
+      " " +
+      t("Эсс.", "Ess.") +
+      "</span></button>"
+    : "";
+  const veilFriendNote =
+    !shadow && W.hasVeilFriend(g, p) && W.enemyAt(g, p)
+      ? '<div class="veil-friend-note">' +
+        icon("spark", 16) +
+        "<span>" +
+        t(
+          "Друг Пелены: монстры не трогают этот отряд (атака монстров недоступна, но порталы можно разрушать).",
+          "Veil Friend: monsters ignore this company (cannot attack monsters, portals can still be destroyed).",
+        ) +
+        "</span></div>"
+      : "";
   const hostileTarget = !shadow ? W.hostileCityNear(g, p) : null;
   const assaultBtn = hostileTarget
     ? (() => {
@@ -779,8 +845,10 @@ function field(g, ui) {
   const herbsMult = 1 + ((c || (foreignCity && !foreignHostile ? foreignCity : null))?.resourseLevel?.herbs || 0);
   return (
     exitPingResult(g) +
+    veilFriendNote +
     magic +
     assaultBtn +
+    pilgrimageBtn +
     tradeBtn +
     delivery +
     urban +
@@ -962,7 +1030,7 @@ export function mapView(g, ui, overlay = "", plan) {
     (shadow ? " shadow-tile" : "") +
     '">' +
     (shadow
-      ? '<img src="assets/veil.webp" alt="">'
+      ? '<img src="assets/rift.webp" alt="">'
       : seen
         ? '<img src="assets/' +
           (s?.type === "city" ? "citadel" : "terrain-" + tr) +
@@ -1586,15 +1654,16 @@ export function cityDetail(g, c) {
     )
   );
 }
-export function magicView(g) {
+export function magicView(g, ui = {}) {
   const p = W.party(g),
     phase = g.stage,
     sealed = !!g.finished,
     anchor = W.crisisCity(g),
     boss = W.activeBoss(g),
     spawners = W.activeSpawners(g),
-    atCity = W.siteAt(g, p)?.type === "city" ? W.siteAt(g, p) : null,
-    atRift = W.siteAt(g, p)?.type === "rift" ? W.siteAt(g, p) : null,
+    rawSite = W.siteAt(g, p),
+    atCity = rawSite?.type === "city" && !(rawSite.factionId > 0) ? rawSite : null,
+    atRift = rawSite?.type === "rift" ? rawSite : null,
     wInfo = W.worldChoices(g),
     savedCount = wInfo.total,
     bloodCarriers = g.parties.filter((q) => q.blood > 0);
@@ -1688,6 +1757,12 @@ export function magicView(g) {
         "</div>"
       : "";
     const bossesInShadow = W.shadowBosses(g);
+    const bossPct =
+      typeof nextBoss === "number" && nextBoss > 0
+        ? Math.max(0, Math.min(100, Math.round(((2 * nextBoss - remVeil) / nextBoss) * 100)))
+        : remVeil <= 0
+          ? 100
+          : 0;
     const metricCard = (label, val, sub = "") =>
       '<div class="vm-card"><small>' +
       label +
@@ -1709,7 +1784,13 @@ export function magicView(g) {
       ) +
       '</p><div class="veil-metrics">' +
       metricCard(t("Остаток Пелены", "Remaining Veil"), fmt(remVeil)) +
-      metricCard(t("Очищено в Изнанке", "Cleansed in Shadow"), fmt(g.shadow?.cleansed || 0)) +
+      metricCard(
+        t("Очищено в Изнанке", "Cleansed in Shadow"),
+        fmt(g.shadow?.cleansed || 0),
+        typeof nextBoss === "number" && nextBoss > 0
+          ? '<span class="vm-pct">' + bossPct + "% " + t("до Сверхбосса", "to Superboss") + "</span>"
+          : "",
+      ) +
       metricCard(t("Рубеж Сверхбосса (50%)", "Next Superboss (50%)"), fmt(nextBoss)) +
       metricCard(
         t("Сверхбоссы в Изнанке", "Shadow Superbosses"),
@@ -1888,15 +1969,101 @@ export function magicView(g) {
         : "");
   }
 
-  return (
-    '<main class="content-wrap">' +
-    titleBlock(
-      t("За Пеленой", "Beyond the Veil"),
-      t(
-        "Остановите вторжение за 3 волны: защитите город-очаг, убейте Стража и уничтожьте порталы-спаунеры.",
-        "Halt the invasion across 3 waves: defend your anchor city, slay the Guardian, and destroy the portal spawners.",
-      ),
-    ) +
+  const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
+  const vTab =
+    magicUnlocked && (ui.veilTab === "magic" || ui.veilTab === "pilgrimage")
+      ? ui.veilTab
+      : "invasion";
+  const rep = g.reputation || 0;
+  const ess = g.darkEssence || 0;
+  const souls = g.souls || 0;
+
+  const reputationBlock = () => {
+    const pos = Math.max(0, Math.min(100, ((rep + 100) / 300) * 100));
+    const tone =
+      rep <= -100
+        ? "sanctity-max"
+        : rep < 0
+          ? "sanctity"
+          : rep >= 200
+            ? "crusade"
+            : rep >= 100
+              ? "hostile"
+              : "neutral";
+    const statusText =
+      rep <= -100
+        ? t("Полная Святость (−100%) · вечный мир, королевства не строят в 5 кл.", "Full Sanctity (−100%) · full peace, kingdoms keep 5-tile buffer")
+        : rep < 0
+          ? t("Святость (" + rep + "%) · путь паломничества (цель −100%)", "Sanctity (" + rep + "%) · pilgrimage path (goal −100%)")
+          : rep >= 200
+            ? t("Стадия 2 · Крестовый поход (+200%): все королевства объединились против вас!", "Stage 2 · Crusade (+200%): all kingdoms united against you!")
+            : rep >= 100
+              ? t("Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · до +200% крестового похода", "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade")
+              : t("Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)", "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)");
+    const bribeOk = rep > 0 && g.gold >= W.DARK_COSTS.bribe.gold;
+    return (
+      '<section class="rep-panel rep-' +
+      tone +
+      '">' +
+      '<div class="rep-top"><div><b>' +
+      t("Репутация среди королевств", "Reputation among kingdoms") +
+      "</b><small>" +
+      statusText +
+      '</small></div><span class="rep-badge">' +
+      (rep > 0 ? "+" + rep : rep) +
+      "%</span></div>" +
+      '<div class="rep-track" aria-hidden="true">' +
+      '<span class="rep-zone z-green" style="width:33.33%"></span>' +
+      '<span class="rep-zone z-purple" style="width:33.33%"></span>' +
+      '<span class="rep-zone z-crimson" style="width:33.34%"></span>' +
+      '<i class="rep-tick" style="left:33.33%"></i>' +
+      '<i class="rep-tick" style="left:66.67%"></i>' +
+      '<span class="rep-pin" style="left:' +
+      pos.toFixed(2) +
+      '%"></span></div>' +
+      '<div class="rep-scale"><span>−100% ' +
+      t("Святость", "Sanctity") +
+      "</span><span>0%</span><span>+100% " +
+      t("Война", "War") +
+      "</span><span>+200% " +
+      t("Поход", "Crusade") +
+      "</span></div>" +
+      '<div class="rep-resources">' +
+      '<div class="rep-cur"><small>' +
+      t("Тёмная Эссенция", "Dark Essence") +
+      "</small><b>" +
+      ess.toLocaleString(lang) +
+      "</b></div>" +
+      '<div class="rep-cur"><small>' +
+      t("Души", "Souls") +
+      "</small><b>" +
+      souls.toLocaleString(lang) +
+      "</b></div>" +
+      '<div class="rep-cur"><small>' +
+      t("Золото", "Gold") +
+      "</small><b>" +
+      (g.gold || 0).toLocaleString(lang) +
+      "</b></div>" +
+      btn(
+        "bribeRep",
+        t("Снять недоверие −10% · 1 000 з.", "Reduce distrust −10% · 1,000 g"),
+        "coins",
+        "soft",
+        (bribeOk ? "" : "disabled ") +
+          'title="' +
+          esc(
+            t(
+              "Золото снижает только недоверие (вплоть до 0%). В зелёную Святость можно уйти только Паломничеством.",
+              "Gold reduces distrust down to 0% only. Green Sanctity is earned through Pilgrimage.",
+            ),
+          ) +
+          '"',
+      ) +
+      "</div></section>"
+    );
+  };
+
+  const invasionBody =
     '<div class="two-cols"><section class="panel rift-panel"><div class="rift-emblem">' +
     compassRose() +
     '</div><span class="eyebrow">' +
@@ -1970,7 +2137,398 @@ export function magicView(g) {
     exitPingResult(g) +
     '</section></div><section class="panel veil-stage-panel">' +
     stageBlock +
-    "</section></main>"
+    "</section>";
+
+  let magicBody = "";
+  if (vTab === "magic") {
+    const dc = W.DARK_COSTS;
+    const inOwnCity = !W.isShadow(p) && !!atCity && !W.blockingEnemy(g, p);
+    const otherCities = W.cities(g).filter((c) => !atCity || c.id !== atCity.id);
+    const maxRaise = inOwnCity ? Math.floor(Math.max(0, atCity.humans - 1) / 10) : 0;
+    const raiseVal = Math.max(
+      dc.raiseMonsters.minStrength,
+      Math.min(
+        Math.max(dc.raiseMonsters.minStrength, maxRaise),
+        Number(ui.raiseStrength) || dc.raiseMonsters.minStrength,
+      ),
+    );
+    const raiseEss = Math.max(1, Math.ceil(raiseVal / 10) * dc.raiseMonsters.essencePer10);
+    const raisePop = raiseVal * dc.raiseMonsters.humansPer1;
+    const canRaise = inOwnCity && maxRaise >= dc.raiseMonsters.minStrength && ess >= raiseEss;
+    const allInCity =
+      inOwnCity &&
+      g.parties.every((q) => !q.plane && q.x === atCity.x && q.y === atCity.y && !W.blockingEnemy(g, q));
+
+    magicBody =
+      reputationBlock() +
+      '<div class="dm-context' +
+      (inOwnCity ? " ready" : "") +
+      '">' +
+      icon(inOwnCity ? "castle" : "info", 18) +
+      "<span>" +
+      (inOwnCity
+        ? t(
+            "Активный отряд «" +
+              esc(W.partyName(p, "ru")) +
+              "» в городе «" +
+              esc(W.siteName(atCity, "ru")) +
+              "» (жителей: " +
+              atCity.humans +
+              ") — заклинания Пелены готовы.",
+            'Active company "' +
+              esc(W.partyName(p, "en")) +
+              '" is in "' +
+              esc(W.siteName(atCity, "en")) +
+              '" (pop: ' +
+              atCity.humans +
+              ") — Veil spells ready.",
+          )
+        : t(
+            "Для колдовства Пелены заведите выбранный отряд («" +
+              esc(W.partyName(p, "ru")) +
+              "») в одно из своих поселений.",
+            'Bring the selected company ("' +
+              esc(W.partyName(p, "en")) +
+              '") into one of your settlements to cast Veil spells.',
+          )) +
+      "</span></div>" +
+      '<div class="dm-grid">' +
+      // 1. Shadow Path
+      '<section class="dm-card"><div class="dm-card-head"><h3>' +
+      icon("compass", 18) +
+      t("1. Путь теней", "1. Shadow Path") +
+      '</h3><span class="dm-cost">' +
+      dc.shadowPath.essence +
+      " " +
+      t("Эсс.", "Ess.") +
+      " · +" +
+      dc.shadowPath.rep +
+      "%</span></div><p>" +
+      t(
+        "Случайная телепортация отряда из города в отдалённую часть карты (не ближе 10 клеток от ваших городов).",
+        "Teleports the company from town to a random distant land tile (at least 10 tiles from your cities).",
+      ) +
+      "</p>" +
+      btn(
+        "darkSpell:shadowPath",
+        t("Открыть Путь теней", "Cast Shadow Path"),
+        "spark",
+        "primary full",
+        !inOwnCity || ess < dc.shadowPath.essence ? "disabled" : "",
+      ) +
+      "</section>" +
+      // 2. Enter Veil
+      '<section class="dm-card"><div class="dm-card-head"><h3>' +
+      icon("portal", 18) +
+      t("2. Уйти в Пелену", "2. Enter the Veil") +
+      '</h3><span class="dm-cost">' +
+      dc.enterVeil.essence +
+      " " +
+      t("Эсс.", "Ess.") +
+      " · +" +
+      dc.enterVeil.rep +
+      "%</span></div><p>" +
+      t(
+        "Мгновенно переносит отряд из города прямо в Изнанку (мир за Пеленой), не дожидаясь открытия Разрыва.",
+        "Sends the company straight from the city into the Shadow World without waiting for a Tear.",
+      ) +
+      "</p>" +
+      btn(
+        "darkSpell:enterVeil",
+        t("Шагнуть за Пелену", "Step into the Veil"),
+        "portal",
+        "primary full",
+        !inOwnCity || ess < dc.enterVeil.essence ? "disabled" : "",
+      ) +
+      "</section>" +
+      // 3. Teleport to another city
+      '<section class="dm-card dm-wide"><div class="dm-card-head"><h3>' +
+      icon("castle", 18) +
+      t("3. Перемещение в другой город", "3. Teleport to another city") +
+      '</h3><span class="dm-cost">' +
+      dc.teleportCity.essence +
+      " " +
+      t("Эсс.", "Ess.") +
+      " · +" +
+      dc.teleportCity.rep +
+      "%</span></div><p>" +
+      t(
+        "Мгновенная переброска отряда в любое другое ваше поселение этого мира. Выберите город ниже:",
+        "Instantly teleports this company to any of your other settlements in this world. Pick a destination below:",
+      ) +
+      "</p>" +
+      (otherCities.length
+        ? '<div class="dm-city-grid">' +
+          otherCities
+            .map((c) => {
+              const tr = W.tile(g, c);
+              const disabled = !inOwnCity || ess < dc.teleportCity.essence;
+              return (
+                '<button type="button" class="dm-city-tile" data-act="darkTeleport:' +
+                c.id +
+                '" ' +
+                (disabled ? "disabled" : "") +
+                '><img src="assets/terrain-' +
+                tr +
+                '.webp" alt=""><span><b>' +
+                esc(W.siteName(c, lang)) +
+                "</b><small>" +
+                terrainName(tr) +
+                " · " +
+                t("ур. ", "Lv. ") +
+                W.townLevel(c) +
+                " · " +
+                c.x +
+                ", " +
+                c.y +
+                "</small></span></button>"
+              );
+            })
+            .join("") +
+          "</div>"
+        : '<p class="dm-empty">' +
+          t("Нет других ваших поселений для перемещения.", "No other settlements to teleport to.") +
+          "</p>") +
+      "</section>" +
+      // 4. Raise Monsters
+      '<section class="dm-card"><div class="dm-card-head"><h3>' +
+      icon("skull", 18) +
+      t("4. Обратить жителей в монстров", "4. Convert residents into monsters") +
+      '</h3><span class="dm-cost">' +
+      raiseEss +
+      " " +
+      t("Эсс.", "Ess.") +
+      " · +" +
+      dc.raiseMonsters.rep +
+      "%</span></div><p>" +
+      t(
+        "10 жителей = 1 сила монстров. Стая появляется у города в сторону ближайшего королевства и идёт на города королевств. Осторожно: если вызвать посреди своих городов, монстры нападут и на ваш город!",
+        "10 residents = 1 monster strength. Spawns beside your city facing the nearest kingdom and marches on kingdom cities. Warning: if cast amid your own towns, it will attack your cities too!",
+      ) +
+      '</p><div class="dm-raise-row">' +
+      '<label>' +
+      t("Сила стаи: ", "Pack strength: ") +
+      "<b>" +
+      raiseVal +
+      "</b> (" +
+      raisePop +
+      " " +
+      t("жит.", "pop") +
+      " · " +
+      raiseEss +
+      " " +
+      t("Эсс.", "Ess.") +
+      ')</label><input type="range" min="' +
+      dc.raiseMonsters.minStrength +
+      '" max="' +
+      Math.max(dc.raiseMonsters.minStrength, maxRaise) +
+      '" step="5" value="' +
+      raiseVal +
+      '" data-change="raiseStrength" ' +
+      (maxRaise < dc.raiseMonsters.minStrength ? "disabled" : "") +
+      ">" +
+      '<div class="dm-presets">' +
+      [10, 25, 50, 100]
+        .filter((v) => v <= maxRaise)
+        .map(
+          (v) =>
+            '<button type="button" class="tiny-btn" data-act="raisePreset:' +
+            v +
+            '">' +
+            v +
+            "</button>",
+        )
+        .join("") +
+      (maxRaise >= dc.raiseMonsters.minStrength
+        ? '<button type="button" class="tiny-btn" data-act="raisePreset:' +
+          maxRaise +
+          '">' +
+          t("Макс (", "Max (") +
+          maxRaise +
+          ")</button>"
+        : "") +
+      "</div></div>" +
+      btn(
+        "darkSpell:raiseMonsters",
+        t("Обратить жителей (сила ", "Convert residents (str ") + raiseVal + ")",
+        "skull",
+        "danger full",
+        !canRaise ? "disabled" : "",
+      ) +
+      "</section>" +
+      // 5. City Waygate
+      '<section class="dm-card"><div class="dm-card-head"><h3>' +
+      icon("portal", 18) +
+      t("5. Врата в другой мир", "5. City Waygate") +
+      '</h3><span class="dm-cost">' +
+      dc.cityWaygate.essence +
+      " " +
+      t("Эсс.", "Ess.") +
+      " · +" +
+      dc.cityWaygate.rep +
+      "%</span></div><p>" +
+      t(
+        "Открывает переход в любой сохранённый или новый мир прямо из города. Совет: соберите все отряды в этот город, чтобы при возвращении в открытый мир все вышли вместе у Врат исхода.",
+        "Opens passage to any paused or new world directly from the city. Tip: gather all companies into this city so returning to a visited world lands everyone together at the Waygate.",
+      ) +
+      "</p>" +
+      '<small class="dm-sub-status">' +
+      (inOwnCity
+        ? allInCity
+          ? t("✓ Все отряды в этом городе — высадка в открытый мир будет у Врат.", "✓ All companies gathered here — return jump lands at the Waygate.")
+          : t("⚠ Не все отряды в этом городе — при возвращении отряды разбросает случайно.", "⚠ Not all companies are here — returning will scatter companies randomly.")
+        : "") +
+      "</small>" +
+      btn(
+        "darkSpell:cityWaygate",
+        t("Открыть Врата из города", "Open City Waygate"),
+        "portal",
+        "primary full",
+        !inOwnCity || ess < dc.cityWaygate.essence || W.waygateDestination(g).mode === "none"
+          ? "disabled"
+          : "",
+      ) +
+      "</section>" +
+      "</div>";
+  }
+
+  let pilgrimageBody = "";
+  if (vTab === "pilgrimage") {
+    const tops = W.topPilgrimageCapitals(g);
+    const cost = W.DARK_COSTS.pilgrimage;
+    const herePilg = W.pilgrimageCapitalAt(g, p);
+    const rows = tops.length
+      ? '<div class="k-table-wrap"><table class="k-table pilg-table"><thead><tr>' +
+        "<th>#</th>" +
+        '<th class="col-name">' +
+        t("Королевство", "Kingdom") +
+        "</th>" +
+        "<th>" +
+        t("Столица", "Capital") +
+        "</th>" +
+        '<th class="num">' +
+        t("Население", "Pop") +
+        "</th>" +
+        "<th>" +
+        t("Отношения", "Relation") +
+        "</th>" +
+        "<th>" +
+        t("Действия", "Actions") +
+        "</th></tr></thead><tbody>" +
+        tops
+          .map((e, i) => {
+            const atHere = herePilg && herePilg.capital.id === e.capital.id;
+            const canOffer = atHere && ess >= cost.essence;
+            return (
+              "<tr><td><b>#" +
+              (i + 1) +
+              '</b></td><td class="col-name"><span class="k-name-cell">' +
+              W.flagSvg(e.kingdom, 22) +
+              "<b>" +
+              esc(W.kingdomTitle(g, e.kingdom, lang)) +
+              "</b></span></td><td>" +
+              esc(W.siteName(e.capital, lang)) +
+              " <small>(" +
+              e.capital.x +
+              ", " +
+              e.capital.y +
+              ")</small></td><td class=\"num\">" +
+              e.pop.toLocaleString(lang) +
+              "</td><td>" +
+              (e.atWar
+                ? '<span class="k-pill war">' + t("⚔ Война", "⚔ War") + "</span>"
+                : '<span class="k-pill peace">' + t("Мир", "Peace") + "</span>") +
+              '</td><td class="pilg-acts">' +
+              btn("gotoCity:" + e.capital.id, t("На карте", "On map"), "pin", "tiny-btn") +
+              (atHere
+                ? btn(
+                    "doPilgrimage",
+                    t("Освятить (", "Consecrate (") + cost.essence + ")",
+                    "star",
+                    "tiny-btn primary",
+                    canOffer ? "" : "disabled",
+                  )
+                : "") +
+              "</td></tr>"
+            );
+          })
+          .join("") +
+        "</tbody></table></div>"
+      : '<p class="dm-empty">' +
+        t(
+          "В этом мире ещё нет возродившихся королевств. Столицы для паломничества появятся после закрытия 3 волн Пелены и развития свободных поселений.",
+          "No kingdoms have emerged in this world yet. Pilgrimage capitals appear once 3 Veil waves are sealed and kingdoms grow.",
+        ) +
+        "</p>";
+
+    pilgrimageBody =
+      reputationBlock() +
+      '<section class="panel pilg-panel">' +
+      '<div class="veil-stage-head"><h3>' +
+      t("Паломничество · Освящение Пелены", "Pilgrimage · Consecrate the Veil") +
+      '</h3><span class="veil-pill ready">' +
+      cost.essence +
+      " " +
+      t("Эссенции → Священная Т6 · Реп. ", "Essence → Sacred T6 · Rep ") +
+      cost.rep +
+      "%</span></div>" +
+      '<p class="veil-desc">' +
+      t(
+        "Приведите любой отряд в столицу одного из 3 крупнейших королевств (в мире с вами) и освятите собранную Тёмную Эссенцию. В награду на склад поступит Священная вещь 6-го тира (уровень демонической без проклятий и со всеми 5 статами), а репутация сместится на −25% в сторону Святости. При −100% наступает полный мир и королевства не строят города ближе 5 клеток от ваших.",
+        "Bring any company to the capital of one of the 3 largest kingdoms (at peace with you) and consecrate your Dark Essence. You receive a Sacred Tier 6 item in Storage (equal to Demonic stats with all 5 normal affixes and zero curses) and −25% reputation toward Sanctity. At −100%, full peace reigns and kingdoms never build within 5 tiles of your cities.",
+      ) +
+      "</p>" +
+      rows +
+      "</section>";
+  }
+
+  return (
+    '<main class="veil-backdrop"><section class="veil-window" role="dialog" aria-label="' +
+    t("Пелена", "The Veil") +
+    '"><header class="veil-window-head">' +
+    '<div class="veil-tabs" role="tablist">' +
+    '<button type="button" class="veil-tab" data-act="veilTab:invasion" aria-selected="' +
+    (vTab === "invasion") +
+    '">' +
+    icon("portal", 17) +
+    t("Вторжение", "Invasion") +
+    "</button>" +
+    (magicUnlocked
+      ? '<button type="button" class="veil-tab veil-tab-magic" data-act="veilTab:magic" aria-selected="' +
+        (vTab === "magic") +
+        '">' +
+        icon("spark", 17) +
+        t("Колдовство Пелены", "Veil Sorcery") +
+        "</button>" +
+        '<button type="button" class="veil-tab veil-tab-pilg" data-act="veilTab:pilgrimage" aria-selected="' +
+        (vTab === "pilgrimage") +
+        '">' +
+        icon("star", 17) +
+        t("Паломничество", "Pilgrimage") +
+        "</button>"
+      : "") +
+    '</div><div class="veil-head-right">' +
+    (magicUnlocked
+      ? '<span class="veil-res-pill" title="' +
+        esc(t("Тёмная Эссенция", "Dark Essence")) +
+        '">' +
+        icon("spark", 14) +
+        ess.toLocaleString(lang) +
+        '</span><span class="veil-res-pill souls" title="' +
+        esc(t("Души", "Souls")) +
+        '">' +
+        icon("skull", 14) +
+        souls.toLocaleString(lang) +
+        "</span>"
+      : "") +
+    ib("nav:map", t("Закрыть", "Close"), "cross") +
+    '</div></header><div class="veil-window-body">' +
+    (vTab === "magic"
+      ? magicBody
+      : vTab === "pilgrimage"
+        ? pilgrimageBody
+        : invasionBody) +
+    "</div></section></main>"
   );
 }
 export function kingdomsView(g, ui) {

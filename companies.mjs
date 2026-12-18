@@ -306,6 +306,15 @@ function heroDetail(g, h, ui) {
     "</h2><p>" +
     t("Поколение ", "Generation ") +
     h.generation +
+    ((h.demonBlood || 0) > 0
+      ? ' · <span class="mh-badge' +
+        ((h.demonBlood || 0) >= 100 ? " full" : "") +
+        '">' +
+        ((h.demonBlood || 0) >= 100
+          ? t("Монстро-человек (100%)", "Monster-Human (100%)")
+          : t("Кровь демонов ", "Demon blood ") + h.demonBlood + "%") +
+        "</span>"
+      : "") +
     "</p></div>" +
     ib("rename", t("Переименовать героя", "Rename hero"), "pencil", "hero-rename-btn") +
     '</div><div class="char-meter">' +
@@ -422,13 +431,15 @@ function positionName(h) {
       : t("В строю · ", "Front · ") + h.partyPosition;
 }
 function talentPreview(h) {
+  const maxRank = (h?.demonBlood || 0) >= 100 ? 6 : 5;
   const rows = h.talentList.map((a,i)=>{
     if (!a) return "";
     const level = i===1 ? 1 : (i-1)*5;
     const rank = a.bonusLevel;
     const step = [1,4].includes(a.bonusType) ? 10 : 5;
-    const gain = rank===5 ? t("Ранг 5 · максимум","Rank 5 · maximum") :
-      t("Ур. ","Lv. ")+level+" · +"+(step*rank)+"% → +"+(step*(rank+1))+"% ("+t("ранг ","rank ")+rank+" → "+(rank+1)+")";
+    const gain = rank >= maxRank
+      ? t("Ранг " + rank + " · максимум", "Rank " + rank + " · maximum")
+      : t("Ур. ","Lv. ")+level+" · +"+(step*rank)+"% → +"+(step*(rank+1))+"% ("+t("ранг ","rank ")+rank+" → "+(rank+1)+")";
     return "<li>"+esc(H.talentText(a,lang))+"<br><b>"+gain+"</b></li>";
   }).filter(Boolean);
   return rows.length
@@ -453,7 +464,16 @@ export function rebirthDialog(g, ui) {
     readyCount = roster.filter((q) => q.level >= 10).length,
     hSum = attrSum(h),
     hParty = parties.get(h.partyId),
-    confirming = !!(ui.rebirthConfirm && donor && points > 0);
+    confirming = !!(ui.rebirthConfirm && donor && points > 0),
+    alloc = ui.rbAlloc || { str: 0, dex: 0, mag: 0, chr: 0 },
+    manualPts = H.ATTRIBUTES.reduce((s, k) => s + Math.max(0, Math.trunc(alloc[k] || 0)), 0),
+    soulsCost = manualPts * W.DARK_COSTS.rebirthStat.souls,
+    bloodAdd = manualPts * W.DARK_COSTS.rebirthStat.blood,
+    curBlood = h.demonBlood || 0,
+    nextBlood = Math.min(100, curBlood + bloodAdd),
+    willBecomeMH = curBlood < 100 && nextBlood >= 100,
+    souls = g.souls || 0,
+    canAffordSouls = souls >= soulsCost;
   const donorPartyName = (d) =>
     d.partyId === h.partyId
       ? t("ваш отряд", "your company")
@@ -486,6 +506,14 @@ export function rebirthDialog(g, ui) {
       t("Нужен донор", "Donor required"),
       t("от ур. " + minLevel + " (½ ур.)", "Lv. " + minLevel + "+ (½ Lv.)"),
     ) +
+    (curBlood > 0 || bloodAdd > 0
+      ? labelLine(
+          t("Кровь демонов", "Demon blood"),
+          bloodAdd > 0
+            ? curBlood + "% → " + nextBlood + "%"
+            : curBlood + "%",
+        )
+      : "") +
     "</div>";
   const donorCard = (d) =>
     '<div class="rb-card rb-sacrifice"><span class="rb-tag">' +
@@ -511,6 +539,32 @@ export function rebirthDialog(g, ui) {
     const notes = [
       donor.weapon.id || donor.armour.id
         ? t("Снаряжение донора перейдёт в хранилище.", "The donor’s gear will be moved to storage.")
+        : "",
+      manualPts > 0
+        ? t(
+            "Вручную распределено +" +
+              manualPts +
+              " за " +
+              soulsCost +
+              " Душ (кровь демонов +" +
+              bloodAdd +
+              "% → " +
+              nextBlood +
+              "%" +
+              (willBecomeMH ? ", станет Монстро-человеком, недоверие +10%" : "") +
+              ").",
+            "Manually allocated +" +
+              manualPts +
+              " for " +
+              soulsCost +
+              " Souls (demon blood +" +
+              bloodAdd +
+              "% → " +
+              nextBlood +
+              "%" +
+              (willBecomeMH ? ", becomes Monster-Human, distrust +10%" : "") +
+              ").",
+          )
         : "",
       cost,
     ]
@@ -624,12 +678,92 @@ export function rebirthDialog(g, ui) {
               t("Переродить (в жертву: " + H.heroName(donor, lang) + ")…", "Rebirth (sacrifice: " + H.heroName(donor, lang) + ")…"),
               "spark",
               "rb-step-btn",
+              canAffordSouls ? "" : "disabled",
             )
           : '<button type="button" class="soft full" disabled>' +
             icon("spark") +
             t("Сначала выберите героя-донора выше", "Select a donor hero above first") +
             "</button>") +
         "</div>"
+      : "";
+
+  const soulAllocPanel =
+    points > 0 && (g.magicUnlocked || souls > 0 || manualPts > 0)
+      ? '<section class="rb-soul-box"><div class="rb-soul-head"><div><b>' +
+        t("Выбор характеристик за Души", "Choose attributes with Souls") +
+        "</b><small>" +
+        t(
+          "По умолчанию очки идут случайно (0 Душ, 0% крови). Каждое ручное +1 стоит " +
+            W.DARK_COSTS.rebirthStat.souls +
+            " Душ и добавляет +" +
+            W.DARK_COSTS.rebirthStat.blood +
+            "% крови демонов.",
+          "By default points roll randomly (0 Souls, 0% blood). Each manual +1 costs " +
+            W.DARK_COSTS.rebirthStat.souls +
+            " Souls and adds +" +
+            W.DARK_COSTS.rebirthStat.blood +
+            "% demon blood.",
+        ) +
+        '</small></div><span class="rb-soul-cur">' +
+        t("Души: ", "Souls: ") +
+        "<b>" +
+        souls +
+        "</b></span></div>" +
+        '<div class="rb-soul-grid">' +
+        H.ATTRIBUTES.map((k) => {
+          const v = Math.max(0, Math.trunc(alloc[k] || 0));
+          const canPlus = manualPts < points && souls >= (manualPts + 1) * W.DARK_COSTS.rebirthStat.souls;
+          return (
+            '<div class="rb-soul-stat"><span>' +
+            H.label(k, lang) +
+            " <b>" +
+            h[k] +
+            (v > 0 ? " → " + (h[k] + v) : "") +
+            '</b></span><div class="rb-stepper">' +
+            '<button type="button" class="tiny-btn" data-act="rbStat:' +
+            k +
+            ':-1"' +
+            (v <= 0 ? " disabled" : "") +
+            ">−</button><b>+" +
+            v +
+            '</b><button type="button" class="tiny-btn" data-act="rbStat:' +
+            k +
+            ':1"' +
+            (!canPlus ? " disabled" : "") +
+            ">+</button></div></div>"
+          );
+        }).join("") +
+        '</div><div class="rb-soul-foot"><span>' +
+        t("Вручную: ", "Manual: ") +
+        "<b>" +
+        manualPts +
+        "/" +
+        points +
+        "</b> · " +
+        t("Случайно: ", "Random: ") +
+        "<b>" +
+        Math.max(0, points - manualPts) +
+        "</b> · " +
+        t("Цена: ", "Cost: ") +
+        "<b>" +
+        soulsCost +
+        " " +
+        t("Душ", "Souls") +
+        "</b> · " +
+        t("Кровь: ", "Blood: ") +
+        "<b>" +
+        curBlood +
+        "% → " +
+        nextBlood +
+        "%</b>" +
+        (willBecomeMH
+          ? ' <em class="rb-mh-warn">' +
+            t("⚠ Станет Монстро-человеком (+10% недоверия, таланты до т6!)", "⚠ Becomes Monster-Human (+10% distrust, T6 talents!)") +
+            "</em>"
+          : "") +
+        "</span>" +
+        (manualPts > 0 ? btn("rbStatReset", t("Сбросить", "Reset"), "undo", "tiny-btn") : "") +
+        "</div></section>"
       : "";
 
   return (
@@ -647,10 +781,11 @@ export function rebirthDialog(g, ui) {
     rightCard +
     '</div><p class="rb-rule">' +
     t(
-      "За каждые 10 уровней +1 случайная характеристика (без потолка 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
-      "Every 10 levels grant +1 random attribute (no 18 cap). Skills and talents stay, and talent tiers grow when levelling again.",
+      "За каждые 10 уровней +1 характеристика (без потолка 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
+      "Every 10 levels grant +1 attribute (no 18 cap). Skills and talents stay, and talent tiers grow when levelling again.",
     ) +
     "</p>" +
+    soulAllocPanel +
     talentPreview(h) +
     donorPicker
   );
@@ -1431,7 +1566,7 @@ export function battleReport(g, r) {
  ${gains.length ? '<small class="gain">↑ ' + gains.join(" · ") + "</small>" : ""}</div></article>`;
     })
     .join("");
-  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
+  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.souls ? '<b class="souls-gain">' + t("Души", "Souls") + " +" + r.souls + "</b>" : ""}${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
 <div class="result-team">${cards}</div>
 ${won ? "<p>" + t("Здоровье после боя без временных HP перевязок. Отдых сначала снимает красные ранения.", "Health after temporary bandages expire. Rest clears red wounds first.") + "</p>" : T.rescue(g)}
 ${W.captured(g) ? "" : btn("close", t("Продолжить поход", "Continue expedition"), "flag", "primary")}`;

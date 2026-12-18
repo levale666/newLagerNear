@@ -33,7 +33,7 @@ import {
   terrainName,
   hr,
 } from "./views.mjs";
-import { familyDialog, familySelection, startFamily } from "./family.mjs";
+import { familyDialog, familySelection, startFamily, familyOverridesSummary, resetChildOpt } from "./family.mjs";
 import {
   heroesView,
   chosenHero,
@@ -719,12 +719,23 @@ function act(key, confirmed = false) {
       setCell(W.party(g), !!r.planeSwitch);
     }
   }
+  if (r.firstMagicUnlock || (r.banked > 0 && !g.magicHintShown)) {
+    g.magicHintShown = true;
+    msg(
+      t(
+        "Вам доступна новая магия в закладке Пелены!",
+        "New magic is now available in the Veil tab!",
+      ),
+    );
+  }
+  if (r.firstPathChoice) g.pathChoiceSeen = true;
   persist();
   if (r.jump || ui.view === "magic") render();
   else updateMap(key);
   worldFeedback(screen, key, r.jump);
   if (g.finished && key === "rift") modal("win");
   else if (r.jump) modal("arrival");
+  else if (r.firstPathChoice) modal("pathChoice");
   else if (W.captured(g)) modal("loss");
 }
 function applySlot(n) {
@@ -865,9 +876,13 @@ function finishBattle() {
     : { handled: false };
   if (gr.handled) {
     ui.reopenGroup = !!gr.reopen;
+    if (gr.finished === "victory" && gr.finalSouls > 0) r.souls = gr.finalSouls;
+    else r.souls = 0;
   } else if (e) {
     if (r.enemyRemaining === null) {
       if (b.enemyArmy) {
+        if (r.souls > 0) g.souls = (g.souls || 0) + r.souls;
+        W.seedVeilFromMonsterHuman(g, p.id, b.monsterLevel);
         g.armies = (g.armies || []).filter((q) => q !== e);
       } else {
         W.guardianFell(g, e);
@@ -881,12 +896,17 @@ function finishBattle() {
   const won = r.status === "victory";
   if (won) stepTutorial("victory");
   if (!won && W.isSouls(g, p)) {
+    const lostEss = W.wipeShadowLoot(g, p);
     W.note(
       g,
       W.partyName(p, "ru") +
-        " обратился в Души! Монстры Изнанки не задерживают отряд — найдите Разрыв, чтобы вернуться в мир и восстановить героев.",
+        " обратился в Души!" +
+        (lostEss > 0 ? " Утрачено Тёмной Эссенции: " + lostEss + "." : "") +
+        " Монстры Изнанки не задерживают отряд — найдите Разрыв, чтобы вернуться в мир и восстановить героев.",
       W.partyName(p, "en") +
-        " became Souls! Shadow monsters cannot pin them — find a Tear to return to the surface and heal.",
+        " became Souls!" +
+        (lostEss > 0 ? " Lost Dark Essence: " + lostEss + "." : "") +
+        " Shadow monsters cannot pin them — find a Tear to return to the surface and heal.",
       "veil",
     );
   }
@@ -1163,10 +1183,15 @@ function drawDialog() {
         "</p>" +
         btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
-    case "leaveWorld": {
+    case "leaveWorld":
+    case "cityWaygate": {
+      const viaCity = m === "cityWaygate";
+      const jumpAct = viaCity ? "doCityJump:" : "doJump:";
       const info = W.worldChoices(g);
       wide = info.worlds.length > 1;
-      title = t("Врата исхода · Выбор мира", "Waygate · Choose a world");
+      title = viaCity
+        ? t("Врата из города · Выбор мира", "City Waygate · Choose a world")
+        : t("Врата исхода · Выбор мира", "Waygate · Choose a world");
       const rows = info.worlds
         .map((w) => {
           const status = w.finished
@@ -1193,7 +1218,7 @@ function drawDialog() {
             (w.current
               ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
               : '<div class="wg-actions">' +
-                btn("doJump:" + w.index, t("Перейти", "Travel"), "portal", "primary") +
+                btn(jumpAct + w.index, t("Перейти", "Travel"), "portal", "primary") +
                 "</div>") +
             "</div>"
           );
@@ -1201,10 +1226,23 @@ function drawDialog() {
         .join("");
       body =
         "<p>" +
-        t(
-          "Текущий мир со всеми городами, картой и таймером встанет на паузу.",
-          "The current world pauses with all towns, map, and day timer intact.",
-        ) +
+        (viaCity
+          ? t(
+              "Заклинание потратит " +
+                W.DARK_COSTS.cityWaygate.essence +
+                " Тёмной Эссенции и +" +
+                W.DARK_COSTS.cityWaygate.rep +
+                "% недоверия. Текущий мир встанет на паузу.",
+              "Costs " +
+                W.DARK_COSTS.cityWaygate.essence +
+                " Dark Essence and +" +
+                W.DARK_COSTS.cityWaygate.rep +
+                "% distrust. The current world pauses.",
+            )
+          : t(
+              "Текущий мир со всеми городами, картой и таймером встанет на паузу.",
+              "The current world pauses with all towns, map, and day timer intact.",
+            )) +
         (g.forge.pile.length
           ? " " +
             t(
@@ -1232,7 +1270,7 @@ function drawDialog() {
           : "") +
         (info.canOpenNew
           ? btn(
-              "doJump:new",
+              jumpAct + "new",
               t(
                 "Открыть новый Мир #" + info.nextNumber + " (" + info.nextNumber + "/" + info.max + ")",
                 "Open new World #" + info.nextNumber + " (" + info.nextNumber + "/" + info.max + ")",
@@ -1243,6 +1281,42 @@ function drawDialog() {
           : "") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +
         "</div>";
+      break;
+    }
+    case "pathChoice": {
+      wide = true;
+      title = t("Первая Тёмная Эссенция · Выбор пути", "First Dark Essence · Choose your path");
+      body =
+        "<p>" +
+        t(
+          "Ваш отряд впервые вынес из Изнанки Тёмную Эссенцию (" +
+            (g.darkEssence || 0) +
+            "). В закладке «Пелена» открылись два новых пути — вы можете свободно сочетать их или выбрать один:",
+          "Your company extracted Dark Essence (" +
+            (g.darkEssence || 0) +
+            ") from the Shadow World for the first time. Two new paths have opened in the Veil tab:",
+        ) +
+        '</p><div class="path-grid">' +
+        '<article class="path-card dark"><div class="path-art" style="background-image:url(assets/rift.webp)"></div><div class="path-body"><h3>' +
+        t("Путь Колдовства Пелены", "Path of Veil Sorcery") +
+        "</h3><p>" +
+        t(
+          "Тёмная магия из городов (телепорты, уход в Изнанку, обращение жителей в монстров), Демоническая кузня Т6 с 9 уникальными свойствами, добыча Душ и выведение Монстро-людей. Повышает недоверие королевств.",
+          "Dark spells from cities (teleports, Veil entry, raising monsters), Demonic T6 Forge with 9 unique effects, Soul harvesting, and Monster-Humans. Raises kingdom distrust.",
+        ) +
+        "</p>" +
+        btn("openDarkMagic", t("Открыть Колдовство Пелены", "Open Veil Sorcery"), "spark", "primary full") +
+        '</div></article>' +
+        '<article class="path-card light"><div class="path-art" style="background-image:url(assets/citadel.webp)"></div><div class="path-body"><h3>' +
+        t("Путь Паломничества", "Path of Pilgrimage") +
+        "</h3><p>" +
+        t(
+          "Отнесите Тёмную Эссенцию в столицу одного из 3 крупнейших королевств и освятите её. Награда — Священные вещи Т6 без проклятий со всеми 5 статами и рост Святости до полного мира (−100%).",
+          "Carry Dark Essence to the capital of one of the 3 largest kingdoms and consecrate it. Rewards Sacred T6 gear with all 5 affixes and zero curses, plus Sanctity toward full peace (−100%).",
+        ) +
+        "</p>" +
+        btn("openPilgrimageTab", t("Показать столицы на карте", "View pilgrimage capitals"), "star", "soft full") +
+        "</div></article></div>";
       break;
     }
     case "win":
@@ -1677,7 +1751,7 @@ function autoMembers() {
     .map((h) => h.id);
 }
 function action(value) {
-  const [key, arg, extra] = value.split(":");
+  const [key, arg, extra, extra2] = value.split(":");
   if (key === "exportSave" && g) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
@@ -1909,10 +1983,14 @@ function action(value) {
       ui.buildMenu = arg === "1";
       updateMap();
       return;
-    case "doJump": {
+    case "doJump":
+    case "doCityJump": {
       close();
       const target = arg === "new" ? "new" : arg !== undefined && arg !== "" ? Number(arg) : "auto";
-      const r = W.jumpWorld(g, target, false);
+      const r =
+        key === "doCityJump"
+          ? W.castCityWaygate(g, target)
+          : W.jumpWorld(g, target, false);
       if (!showResult(r)) return;
       ui.lastJump = {
         looped: !!r.looped,
@@ -1931,6 +2009,73 @@ function action(value) {
       render();
       worldFeedback(screen, "exit", true);
       modal("arrival");
+      return;
+    }
+    case "veilTab":
+      ui.veilTab = arg === "magic" || arg === "pilgrimage" ? arg : "invasion";
+      render();
+      return;
+    case "openDarkMagic":
+      close();
+      ui.veilTab = "magic";
+      navigation("magic");
+      return;
+    case "openPilgrimageTab":
+      close();
+      ui.veilTab = "pilgrimage";
+      navigation("magic");
+      return;
+    case "bribeRep": {
+      const r = W.bribeReputation(g);
+      if (showResult(r)) {
+        persist();
+        render();
+      }
+      return;
+    }
+    case "raisePreset":
+      ui.raiseStrength = Number(arg) || W.DARK_COSTS.raiseMonsters.minStrength;
+      render();
+      return;
+    case "darkSpell": {
+      if (arg === "cityWaygate") {
+        modal("cityWaygate");
+        return;
+      }
+      let r = null;
+      if (arg === "shadowPath") r = W.castShadowPath(g);
+      else if (arg === "enterVeil") r = W.castEnterVeilCity(g);
+      else if (arg === "raiseMonsters")
+        r = W.castRaiseMonsters(g, ui.raiseStrength || W.DARK_COSTS.raiseMonsters.minStrength);
+      if (showResult(r)) {
+        if (arg === "enterVeil") ui.peekPlane = null;
+        if (arg === "shadowPath" || arg === "enterVeil") {
+          setCell(W.party(g), true);
+          persist();
+          navigation("map");
+        } else {
+          persist();
+          render();
+        }
+      }
+      return;
+    }
+    case "darkTeleport": {
+      const r = W.castTeleportCity(g, Number(arg));
+      if (showResult(r)) {
+        setCell(W.party(g), true);
+        persist();
+        navigation("map");
+      }
+      return;
+    }
+    case "doPilgrimage": {
+      const r = W.pilgrimageConsecrate(g);
+      if (showResult(r)) {
+        persist();
+        if (ui.view === "map" && screen.querySelector("#world-map")) updateMap();
+        else render();
+      }
       return;
     }
     case "map":
@@ -2324,7 +2469,29 @@ function action(value) {
     case "rebirth":
       ui.donor = 0;
       ui.rebirthConfirm = false;
+      ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
       modal("rebirth");
+      return;
+    case "rbStat": {
+      const h = chosenHero(g, ui);
+      const gain = H.rebirthGain(h);
+      if (!H.ATTRIBUTES.includes(arg) || !gain) return;
+      ui.rbAlloc = ui.rbAlloc || { str: 0, dex: 0, mag: 0, chr: 0 };
+      const delta = Number(extra) || 0;
+      const curSum = H.ATTRIBUTES.reduce((s, k) => s + (ui.rbAlloc[k] || 0), 0);
+      if (delta > 0) {
+        if (curSum >= gain) return;
+        if ((g.souls || 0) < (curSum + 1) * W.DARK_COSTS.rebirthStat.souls) return;
+        ui.rbAlloc[arg] = (ui.rbAlloc[arg] || 0) + 1;
+      } else if (delta < 0 && (ui.rbAlloc[arg] || 0) > 0) {
+        ui.rbAlloc[arg]--;
+      }
+      drawDialog();
+      return;
+    }
+    case "rbStatReset":
+      ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
+      drawDialog();
       return;
     case "pickDonor": {
       const id = Number(arg);
@@ -2376,9 +2543,10 @@ function action(value) {
         candidates = W.rebirthCandidates(g, h),
         donor = ui.rebirthConfirm && ui.donor ? candidates.find((q) => q.id === ui.donor) : null;
       if (!donor) return;
-      if (showResult(W.rebirth(g, h.id, donor.id))) {
+      if (showResult(W.rebirth(g, h.id, donor.id, ui.rbAlloc))) {
         ui.donor = 0;
         ui.rebirthConfirm = false;
+        ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
         close();
         W.fillRanks(g, g.selected);
         stepTutorial("rebirth");
@@ -2398,28 +2566,90 @@ function action(value) {
         tops[1] = 0;
       }
       ui[key] = Number(arg);
+      resetChildOpt(ui);
       drawDialog();
       dialog.querySelectorAll(".parent-list").forEach((el,i) => el.scrollTop = tops[i]);
       dialog.querySelector('[data-act="'+key+':'+Number(arg)+'"]')?.focus({preventScroll:true});
       return;
     }
+    case "childSex": {
+      if (ui.modal !== "family") return;
+      ui.childOpt = ui.childOpt || { sex: 0, ratePoints: {}, talents: {} };
+      const v = Number(arg);
+      ui.childOpt.sex = v === 1 || v === 2 ? v : 0;
+      drawDialog();
+      return;
+    }
+    case "childRate": {
+      if (ui.modal !== "family") return;
+      ui.childOpt = ui.childOpt || { sex: 0, ratePoints: {}, talents: {} };
+      ui.childOpt.ratePoints = ui.childOpt.ratePoints || {};
+      const rk = arg + ":" + extra;
+      const delta = Number(extra2) || 0;
+      const cur = ui.childOpt.ratePoints[rk] || 0;
+      const next = Math.max(0, cur + delta);
+      if (next > 0) ui.childOpt.ratePoints[rk] = next;
+      else delete ui.childOpt.ratePoints[rk];
+      drawDialog();
+      return;
+    }
+    case "childTalent": {
+      if (ui.modal !== "family") return;
+      ui.childOpt = ui.childOpt || { sex: 0, ratePoints: {}, talents: {} };
+      ui.childOpt.talents = ui.childOpt.talents || {};
+      const slot = Number(arg);
+      const pick = Number(extra);
+      if (pick === 0 || pick === 1) ui.childOpt.talents[slot] = pick;
+      else delete ui.childOpt.talents[slot];
+      drawDialog();
+      return;
+    }
+    case "childReset":
+      if (ui.modal !== "family") return;
+      resetChildOpt(ui);
+      drawDialog();
+      return;
     case "makeChild": {
       if (ui.modal !== "family" || W.can(g, "family")) return;
-      const {a, b} = familySelection(g, ui);
+      const { a, b } = familySelection(g, ui);
+      if (!a || !b) return;
+      const plan = H.inheritance(a, b);
+      const summary = familyOverridesSummary(g, ui, plan);
+      if ((g.souls || 0) < summary.souls) {
+        msg(W.refusal("soulsLow")[lang]);
+        return;
+      }
       const r = H.makeChild(
         a,
         b,
-        { id: g.nextHero, party: W.party(g), settlement: cityAt(g), parties: g.parties, campaign: g },
+        {
+          id: g.nextHero,
+          party: W.party(g),
+          settlement: cityAt(g),
+          parties: g.parties,
+          campaign: g,
+          overrides: summary.overrides,
+          demonBlood: 0,
+        },
         () => W.random(g),
       );
       if (showResult(r)) {
+        if (summary.souls > 0) g.souls = Math.max(0, (g.souls || 0) - summary.souls);
+        if (summary.blood > 0) W.addDemonBlood(g, r.hero, summary.blood);
+        resetChildOpt(ui);
         g.nextHero++;
         g.heroes.push(r.hero);
         g.selected = r.hero.partyId;
         W.fillRanks(g, g.selected);
         stepTutorial("makeChild");
         ui.heroId = r.hero.id;
-        W.note(g, "В семье появился наследник.", "An heir joined the family.");
+        W.note(
+          g,
+          "В семье появился наследник" +
+            (summary.blood > 0 ? " (кровь демонов " + r.hero.demonBlood + "%)." : "."),
+          "An heir joined the family" +
+            (summary.blood > 0 ? " (demon blood " + r.hero.demonBlood + "%)." : "."),
+        );
         persist();
         navigation("heroes");
         msg(H.heroName(r.hero, lang));
@@ -2671,6 +2901,10 @@ document.addEventListener("keydown", (e) => {
     if (ui.heroesOpen) {
       ui.heroesOpen = false;
       syncHeroes();
+      return;
+    }
+    if (ui.view === "magic") {
+      navigation("map");
       return;
     }
     if (ui.full || ui.pane) {

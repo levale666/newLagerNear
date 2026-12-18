@@ -814,6 +814,11 @@ export function kingdomsTurn(g, api) {
   const partySet = new Set(surfaceParties.map((q) => idx(q.x, q.y, g)));
   const mobSet = new Set(surfaceMobs.map((e) => idx(e.x, e.y, g)));
   const armySet = new Set(activeArmies.map((a) => idx(a.x, a.y, g)));
+  const rep = g.reputation || 0;
+  const fullSanctity = rep <= -100;
+  const allHostile = rep >= 100;
+  const crusade = rep >= 200;
+  const playerCities = citiesByFac.get(0) || [];
 
   for (const k of g.kingdoms) {
     const myCities = citiesByFac.get(k.id) || [];
@@ -869,6 +874,8 @@ export function kingdomsTurn(g, api) {
       if (s && s.type !== "tower") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
+      if (fullSanctity && playerCities.some((pc) => distance(pc, pt) <= 5))
+        return;
       if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = Infinity;
       for (const c of myCities) {
@@ -986,12 +993,28 @@ export function kingdomsTurn(g, api) {
   };
 
   const annexed = new Set();
+  // Reputation overrides diplomacy thresholds:
+  // -100%: full peace with player; +100%: all kingdoms at war with player;
+  // +200%: kingdoms cease fighting each other and unite in a crusade against the player.
+  if (fullSanctity) {
+    for (const k of g.kingdoms) {
+      k.manualWar = false;
+      setWar(g, k.id, 0, false);
+    }
+  } else if (allHostile) {
+    for (const k of g.kingdoms) {
+      setWar(g, k.id, 0, true);
+      if (crusade) k.wars = (k.wars || []).filter((w) => w === 0);
+    }
+  }
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
     if (annexed.has(aId)) continue;
     for (let j = i + 1; j < factionIds.length; j++) {
       const bId = factionIds[j];
       if (annexed.has(bId)) continue;
+      if (fullSanctity && (aId === 0 || bId === 0)) continue;
+      if (crusade && aId > 0 && bId > 0) continue;
       const d = minFactionDist(aId, bId);
       if (d <= 5) {
         // AI vs AI: check 2x Soft Protectorate first!
@@ -1072,8 +1095,8 @@ export function kingdomsTurn(g, api) {
         setWar(g, aId, bId, false);
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
-        // End border war automatically if not manually declared by player and border is clear
-        if (foe && !foe.manualWar && d > 5) {
+        // End border war automatically if not manually declared by player, rep < 100%, and border is clear
+        if (foe && !foe.manualWar && !allHostile && d > 5) {
           setWar(g, aId, bId, false);
           note(
             g,
@@ -1178,7 +1201,64 @@ export function kingdomsTurn(g, api) {
         myCities.some((c) => distance(e, c) <= 15),
     );
     let moved = false;
-    if (nearMobs.length) {
+    if (crusade) {
+      // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
+      // and follow one of 2 direct orders: (1) hunt nearest monster/player party, (2) march on nearest player city.
+      const orderCity = a.ai % 2 === 1;
+      const pCities = allCities().filter((c) => c.humans > 0 && !(c.factionId > 0));
+      const hostileUnits = [
+        ...g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0),
+        ...g.parties.filter((p) => !p.plane),
+      ];
+      const targetCity = nearestOf(a, pCities);
+      const targetUnit = nearestOf(a, hostileUnits);
+      const target = orderCity && targetCity ? targetCity : targetUnit || targetCity;
+      if (target) {
+        if (target === targetCity && distance(a, targetCity) <= 1) {
+          const rawDef = defence(g, targetCity);
+          const loss = Math.min(a.level, targetCity.humans);
+          const hit = Math.min(a.level, rawDef);
+          targetCity.humans -= loss;
+          a.level -= hit;
+          if (hit > 0) {
+            for (const h of garrison(g, targetCity))
+              if (h.groupId === 1) gainExperience(h, hit, () => random(g));
+          }
+          note(
+            g,
+            targetCity.name.ru +
+              " штурмует крестовый поход " +
+              k.name.ru +
+              "! Потери жителей " +
+              loss +
+              " · Урон армии " +
+              hit +
+              ".",
+            targetCity.name.en +
+              " is besieged by " +
+              k.name.en +
+              "'s crusade! Pop lost " +
+              loss +
+              " · Army dmg " +
+              hit +
+              ".",
+            "siege",
+          );
+          if (targetCity.humans <= 0) {
+            g.sites = g.sites.filter((s) => s !== targetCity);
+            note(
+              g,
+              "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
+              k.name.en + "'s army destroyed " + targetCity.name.en + "!",
+              "siege",
+            );
+          }
+        } else if (distance(a, target) > 0) {
+          stepToward(a, target);
+        }
+        moved = true;
+      }
+    } else if (nearMobs.length) {
       const m = nearestOf(a, nearMobs);
       if (m && distance(a, m) > 0) stepToward(a, m);
       moved = true;

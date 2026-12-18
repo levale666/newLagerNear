@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.12ia";
+export const VERSION = "0.13";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -136,8 +136,18 @@ export const enemyAt = (g, p = party(g)) => {
     (e) => e.x === p.x && e.y === p.y && (e.plane ? 1 : 0) === plane,
   );
 };
-export const foeAt = (g, p = party(g)) =>
-  enemyAt(g, p) || (!isShadow(p) ? hostileArmyAt(g, p) : null);
+export const hasVeilFriend = (g, p) =>
+  !!p && crew(g, p.id).some((h) => Gear.hasDemonEffect(h, 6));
+export const isAllMonsterHumans = (g, p) => {
+  if (!p) return false;
+  const team = crew(g, p.id);
+  return team.length > 0 && team.every((h) => (h.demonBlood || 0) >= 100);
+};
+export const foeAt = (g, p = party(g)) => {
+  const army = !isShadow(p) ? hostileArmyAt(g, p) : null;
+  if (hasVeilFriend(g, p)) return army;
+  return enemyAt(g, p) || army;
+};
 export const blockingEnemy = (g, p = party(g)) =>
   isSouls(g, p) ? null : foeAt(g, p);
 export const allCities = (g) => g.sites.filter((s) => s.type === "city");
@@ -315,6 +325,7 @@ export function computeVisible(g, plane = 0) {
   return vis;
 }
 export function humanVisionSources(g) {
+  if ((g?.reputation || 0) >= 100) return [];
   const out = [];
   for (const s of g.sites || []) {
     if (s.type === "city" && s.factionId > 0)
@@ -554,6 +565,8 @@ function newParty(g, pos) {
     move: 24,
     fatigue: 0,
     blood: 0,
+    veilLoot: 0,
+    veilLootRem: 0,
     res: bag(),
   };
   g.parties.push(p);
@@ -750,6 +763,13 @@ export function newGame(
     stage: 0,
     closed: 0,
     gold: 0,
+    darkEssence: 0,
+    souls: 0,
+    reputation: 0,
+    magicUnlocked: false,
+    pathChoiceSeen: false,
+    magicHintShown: false,
+    essenceMigrated: true,
     forge: Gear.fresh(),
     nextParty: 1,
     nextCompany: 1,
@@ -797,14 +817,22 @@ export function moveCost(g, a, b) {
     if (hasRoad(g, p)) return v / 2;
     return v;
   };
-  return Math.max(1, Math.round(cost(a) + cost(b)));
+  const normal = Math.max(1, Math.round(cost(a) + cost(b)));
+  if (a?.id && isAllMonsterHumans(g, a)) {
+    if (hasRoad(g, b) || siteAt(g, b)?.type === "city") return 1;
+    return Math.min(2, normal);
+  }
+  return normal;
 }
 function restore(g, p, hours) {
   if (p?.plane === 1) return;
-  if (enemyAt(g, p)) return;
+  if (enemyAt(g, p) && !hasVeilFriend(g, p)) return;
   const mult = 1 + (siteAt(g, p)?.resourseLevel?.herbs || 0);
   const team = crew(g, p.id);
-  for (const h of team) healWounds(h, h.health.mainStat * hours * mult);
+  for (const h of team) {
+    if (Gear.hasDemonEffect(h, 4)) continue; // Cannibal curse blocks rest & herb healing
+    healWounds(h, h.health.mainStat * hours * mult);
+  }
   syncHealth(team);
   // An incapacitated commander temporarily removes the leadership bonus.
   // Keep its spent HP until the commander can act again.
@@ -942,6 +970,30 @@ const FAIL = {
   foreignCity: pair(
     "Это чужое поселение — здесь доступна только торговля и отдых.",
     "This is a foreign settlement — only trade and resting are available here.",
+  ),
+  essence: pair(
+    "Недостаточно Тёмной Эссенции.",
+    "Not enough Dark Essence.",
+  ),
+  soulsLow: pair(
+    "Недостаточно Душ.",
+    "Not enough Souls.",
+  ),
+  gold: pair(
+    "Недостаточно золота.",
+    "Not enough gold.",
+  ),
+  noDistrust: pair(
+    "Недоверие королевств уже на нуле — золотом можно снять только недоверие.",
+    "Kingdom distrust is already at zero — gold can only reduce distrust.",
+  ),
+  pilgrimageSite: pair(
+    "Приведите отряд в столицу одного из 3 крупнейших королевств (в мире с вами).",
+    "Bring a company to the capital of one of the 3 largest kingdoms (at peace with you).",
+  ),
+  noSpot: pair(
+    "Нет подходящей свободной клетки.",
+    "No suitable free tile found.",
   ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
@@ -1467,20 +1519,40 @@ function checkShadowSuperboss(g) {
   }
   return spawned;
 }
+function addShadowLoot(p, cleared) {
+  if (!p || cleared <= 0) return 0;
+  p.veilLoot = p.veilLoot || 0;
+  p.veilLootRem = (p.veilLootRem || 0) + cleared;
+  const gained = Math.floor(p.veilLootRem / 1000);
+  if (gained > 0) {
+    p.veilLoot += gained;
+    p.veilLootRem -= gained * 1000;
+  }
+  return gained;
+}
+export function wipeShadowLoot(g, p) {
+  if (!p) return 0;
+  const lost = p.veilLoot || 0;
+  p.veilLoot = 0;
+  p.veilLootRem = 0;
+  return lost;
+}
 function cleanseStep(g, p) {
-  if (!isShadow(p) || isSouls(g, p)) return { cleared: 0, tiles: 0 };
+  if (!isShadow(p) || isSouls(g, p)) return { cleared: 0, tiles: 0, essence: 0 };
   ensureShadowState(g);
   const k = idx(p.x, p.y, g);
   let cleared = 0,
-    tiles = 0;
+    tiles = 0,
+    essence = 0;
   if (g.veil[k] > 0) {
     cleared = g.veil[k];
     g.veil[k] = 0;
     tiles = 1;
     g.shadow.cleansed += cleared;
+    essence = addShadowLoot(p, cleared);
     checkShadowSuperboss(g);
   }
-  return { cleared, tiles };
+  return { cleared, tiles, essence };
 }
 function consecrateArea(g, p) {
   ensureShadowState(g);
@@ -1513,7 +1585,11 @@ function consecrateArea(g, p) {
       dirtyCleared++;
     }
   }
-  if (cleared > 0) g.shadow.cleansed += cleared;
+  let essence = 0;
+  if (cleared > 0) {
+    g.shadow.cleansed += cleared;
+    essence = addShadowLoot(p, cleared);
+  }
   // Consecration counter-spawn: 1 Shadow monster on a random non-zero Veil tile, capped at living power
   let spawned = null;
   const active = [];
@@ -1554,7 +1630,7 @@ function consecrateArea(g, p) {
     }
   }
   const bosses = checkShadowSuperboss(g);
-  return { power, tiles: chosen.length, dirtyCleared, cleared, spawned, bosses };
+  return { power, tiles: chosen.length, dirtyCleared, cleared, essence, spawned, bosses };
 }
 function spawnTear(g) {
   const towns = allCities(g);
@@ -1999,12 +2075,12 @@ function magic(g, p, action) {
   }
   return jumpWorld(g, "auto", true);
 }
-export function jumpWorld(g, target = "auto", alreadySpent = false) {
-  const err = alreadySpent ? null : can(g, "exit");
+export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = null) {
+  const err = alreadySpent || fromCity ? null : can(g, "exit");
   if (err) return refusal(err);
   const p = party(g);
-  const s = siteAt(g, p);
-  if (s?.type !== "exit") return refusal("stage");
+  const s = fromCity || siteAt(g, p);
+  if (!fromCity && s?.type !== "exit") return refusal("stage");
   const allAtGate = g.parties.every(
     (q) => !q.plane && q.x === s.x && q.y === s.y && !blockingEnemy(g, q),
   );
@@ -2209,18 +2285,44 @@ export function act(g, key) {
     }
     case "leaveVeil": {
       spend(p, 2);
+      const alive = !isSouls(g, p);
+      let banked = 0;
+      let firstMagicUnlock = false;
+      let firstPathChoice = false;
+      if (alive) {
+        banked = p.veilLoot || 0;
+        if (banked > 0) {
+          ensureDarkState(g);
+          const wasUnlocked = !!g.magicUnlocked;
+          g.darkEssence = (g.darkEssence || 0) + banked;
+          p.veilLoot = 0;
+          g.magicUnlocked = true;
+          if (!wasUnlocked) firstMagicUnlock = true;
+          if (!g.pathChoiceSeen) firstPathChoice = true;
+        }
+      } else {
+        wipeShadowLoot(g, p);
+      }
       p.plane = 0;
       reveal(g, p);
-      const foe = enemyAt(g, p);
+      const foe = blockingEnemy(g, p);
       return done(
         g,
         partyName(p, "ru") +
           " вышел из Пелены обратно в мир." +
+          (banked > 0 ? " Добыто Тёмной Эссенции: +" + banked + "." : "") +
           (foe ? " Столкновение с врагом силы " + foe.level + "!" : ""),
         partyName(p, "en") +
           " emerged from the Shadow World back to the surface." +
+          (banked > 0 ? " Banked Dark Essence: +" + banked + "." : "") +
           (foe ? " Encounter with enemy strength " + foe.level + "!" : ""),
-        { kind: foe ? "contact" : "veil", planeSwitch: true },
+        {
+          kind: foe ? "contact" : "veil",
+          planeSwitch: true,
+          banked,
+          firstMagicUnlock,
+          firstPathChoice,
+        },
       );
     }
     case "consecrate": {
@@ -2429,6 +2531,13 @@ export function declareWarOn(g, kingdomId) {
   if (!k) return refusal("stage");
   k.manualWar = true;
   setWar(g, 0, k.id, true);
+  // Breaking peace while in green Sanctity immediately strips 50% of the green bar.
+  let sanctityLost = 0;
+  if ((g.reputation || 0) < 0) {
+    const prev = g.reputation;
+    g.reputation = Math.min(0, prev + 50);
+    sanctityLost = g.reputation - prev;
+  }
   // Push any surface company standing inside this kingdom's city outside the gates
   for (const q of g.parties) {
     if (q.plane) continue;
@@ -2451,14 +2560,34 @@ export function declareWarOn(g, kingdomId) {
   }
   return done(
     g,
-    "Вы объявили войну державе «" + kingdomTitle(g, k, "ru") + "»!",
-    'You declared war on "' + kingdomTitle(g, k, "en") + '"!',
+    "Вы объявили войну державе «" +
+      kingdomTitle(g, k, "ru") +
+      "»!" +
+      (sanctityLost ? " Святость снижена на " + sanctityLost + "%." : ""),
+    'You declared war on "' +
+      kingdomTitle(g, k, "en") +
+      '"!' +
+      (sanctityLost ? " Sanctity reduced by " + sanctityLost + "%." : ""),
     { kind: "siege" },
   );
 }
 export function proposePeace(g, kingdomId) {
   const k = kingdomById(g, Number(kingdomId));
   if (!k || !isAtWar(g, k.id, 0)) return refusal("stage");
+  if ((g.reputation || 0) >= 100) {
+    return {
+      ok: false,
+      rejected: true,
+      ru:
+        "Мир отвергнут! Недоверие мира достигло " +
+        g.reputation +
+        "% — королевства считают вас порождением Пелены. Снизьте недоверие ниже 100%.",
+      en:
+        "Peace rejected! World distrust is at " +
+        g.reputation +
+        "% — kingdoms view you as spawn of the Veil. Lower distrust below 100%.",
+    };
+  }
   const myTowns = cities(g);
   const foeTowns = factionCities(g, k.id);
   let minDist = Infinity;
@@ -2601,7 +2730,14 @@ function updateCity(g, s, report, ctx = null) {
   const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
   if (isPlayer) recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
   stock.food -= consumption;
-  if (stock.food > 0) s.humans += s.growth + lv.wood;
+  const plagued = g.parties.some(
+    (q) =>
+      !q.plane &&
+      q.x === s.x &&
+      q.y === s.y &&
+      crew(g, q.id).some((h) => Gear.hasDemonEffect(h, 5)),
+  );
+  if (stock.food > 0 && !plagued) s.humans += s.growth + lv.wood;
   if (stock.food < 0) {
     s.humans = Math.max(0, s.humans - roll(g, 1, 3));
     stock.food = 0;
@@ -2764,8 +2900,8 @@ function invaders(g) {
   // Eligible companies do not move during the invasion. Retain party order
   // for equal distances and keep city losses visible to subsequent enemies.
   const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
-  const playerTargets = g.parties.filter(p => !p.plane && able.has(p.id));
-  const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id));
+  const playerTargets = g.parties.filter(p => !p.plane && able.has(p.id) && !hasVeilFriend(g, p));
+  const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id) && !hasVeilFriend(g, p));
   const towns = allCities(g);
   const nearest = (e, items) =>
     items.reduce(
@@ -2812,7 +2948,16 @@ function invaders(g) {
     const forcedCity = e.targetCityId
       ? livingTowns.find((s) => s.id === e.targetCityId) || null
       : null;
-    const c = forcedCity || nearest(e, livingTowns);
+    let c = forcedCity || nearest(e, livingTowns);
+    if (e.preferKingdomCity && !forcedCity) {
+      const adjKingdom = livingTowns.find(
+        (s) => s.factionId > 0 && distance(e, s) <= 1,
+      );
+      const adjAny = livingTowns.find((s) => distance(e, s) <= 1);
+      const kTowns = livingTowns.filter((s) => s.factionId > 0);
+      c = adjKingdom || adjAny || nearest(e, kTowns) || nearest(e, livingTowns);
+      if (c) e.target = 1;
+    }
     const allTargets = [
       ...playerTargets,
       ...(g.armies || []).filter((a) => a.level > 0),
@@ -2953,7 +3098,9 @@ function spawnerTurn(g) {
       .filter((h) => h.health.damage < h.health.mainStat * 100)
       .map((h) => h.partyId),
   );
-  const healthyParties = g.parties.filter((q) => !q.plane && able.has(q.id));
+  const healthyParties = g.parties.filter(
+    (q) => !q.plane && able.has(q.id) && !hasVeilFriend(g, q),
+  );
   for (const sp of activeSpawners(g)) {
     let bestIdx = -1,
       bestVal = 0;
@@ -3256,6 +3403,11 @@ export function transfer(g, ids, targetId) {
   const blood = Math.floor((src.blood * chosen.length) / own.length);
   src.blood -= blood;
   target.blood += blood;
+  if (src.veilLoot) {
+    const movedLoot = Math.floor((src.veilLoot * chosen.length) / own.length);
+    src.veilLoot -= movedLoot;
+    target.veilLoot = (target.veilLoot || 0) + movedLoot;
+  }
   for (const h of chosen) {
     h.partyId = target.id;
     h.groupId = 0;
@@ -3275,15 +3427,29 @@ export function rebirthCandidates(g, hero) {
   const local = new Set(g.parties.filter(p => !distance(p,party(g))).map(p => p.id));
   return g.heroes.filter(h => h.id !== hero.id && local.has(h.partyId) && h.level >= minLevel);
 }
-export function rebirth(g, heroId, donorId) {
+export function rebirth(g, heroId, donorId, manualAlloc = null) {
   if (g.battle) return refusal("active");
   const hero = crew(g).find((h) => h.id === heroId);
   if (!hero) return refusal("donor");
   const donor = rebirthCandidates(g, hero).find((h) => h.id === donorId);
   if (!donor) return refusal("donor");
+  ensureDarkState(g);
+  let manualPts = 0;
+  if (manualAlloc && typeof manualAlloc === "object") {
+    for (const k of ["str", "dex", "mag", "chr"]) {
+      manualPts += Math.max(0, Math.trunc(manualAlloc[k] || 0));
+    }
+  }
+  const soulsCost = manualPts * DARK_COSTS.rebirthStat.souls;
+  if (soulsCost > 0 && (g.souls || 0) < soulsCost) return refusal("soulsLow");
   const source = g.parties.find((p) => p.id === donor.partyId);
-  const result = reincarnate(hero, donor, g.heroes, () => random(g));
+  const result = reincarnate(hero, donor, g.heroes, () => random(g), manualAlloc);
   if (!result.ok) return result;
+  const usedPts = result.manualPoints || 0;
+  if (usedPts > 0) {
+    g.souls = Math.max(0, (g.souls || 0) - usedPts * DARK_COSTS.rebirthStat.souls);
+    addDemonBlood(g, hero, usedPts * DARK_COSTS.rebirthStat.blood);
+  }
   for (const slot of Gear.slots) if (donor[slot].id) g.forge.store.push(donor[slot]);
   if (source && !crew(g, source.id).length) {
     const target = party(g);
@@ -3293,9 +3459,9 @@ export function rebirth(g, heroId, donorId) {
     target.fatigue = Math.max(target.fatigue, source.fatigue);
     g.parties = g.parties.filter((p) => p !== source);
   }
-  for (const id of new Set([hero.partyId,donor.partyId])) {
-    fillRanks(g,id);
-    syncHealth(crew(g,id));
+  for (const id of new Set([hero.partyId, donor.partyId])) {
+    fillRanks(g, id);
+    syncHealth(crew(g, id));
   }
   return done(g, "Перерождение завершено.", "Rebirth complete.", result);
 }
@@ -3553,6 +3719,7 @@ export function syncGroupBattle(g, enemy) {
       checkpointEnemy: enemy.level,
       remaining: enemy.level,
       wonGold: 0,
+      wonSouls: 0,
       activePartyId: null,
       activeSlice: 0,
       finishedDefeat: false,
@@ -3631,10 +3798,17 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     member.slice = 0;
     partyObj.groupBattle = 2;
     gb.wonGold += result.gold;
+    gb.wonSouls = (gb.wonSouls || 0) + (result.souls || 0);
     gb.remaining = Math.max(0, gb.remaining - battle.monsterLevel);
     if (gb.remaining <= 0) {
+      const finalSouls = gb.wonSouls || 0;
+      if (finalSouls > 0) g.souls = (g.souls || 0) + finalSouls;
       if (enemy) {
         if (enemy.factionId > 0) {
+          const totalKilled = gb.checkpointEnemy || battle.monsterLevel;
+          if (gb.members.some((m) => crew(g, m.partyId).some((h) => (h.demonBlood || 0) >= 100))) {
+            seedVeilFromMonsterHuman(g, partyObj.id, totalKilled, true);
+          }
           g.armies = (g.armies || []).filter((q) => q !== enemy);
         } else {
           guardianFell(g, enemy);
@@ -3642,7 +3816,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
         }
       }
       clearGroupBattle(g);
-      return { handled: true, reopen: false, finished: "victory" };
+      return { handled: true, reopen: false, finished: "victory", finalSouls };
     }
     if (enemy) enemy.level = gb.remaining;
     const pending = gb.members.filter((m) => m.status === "pending");
@@ -3679,6 +3853,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     }
     g.gold = Math.max(0, g.gold - gb.wonGold);
     gb.wonGold = 0;
+    gb.wonSouls = 0;
     gb.remaining = Math.max(1, gb.checkpointEnemy - killed);
     gb.checkpointEnemy = gb.remaining;
     if (enemy) {
@@ -3719,6 +3894,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.remaining = Math.max(1, gb.remaining - killed);
     gb.checkpointEnemy = gb.remaining;
     gb.wonGold = 0;
+    gb.wonSouls = 0;
     if (enemy) {
       enemy.level = gb.remaining;
       if (!enemy.boss && !enemy.plane) enemy.hold = true;
@@ -3738,4 +3914,469 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     return { handled: true, reopen: true, finished: "defeat" };
   }
   return { handled: true, reopen: true, finished: null };
+}
+
+export const DARK_COSTS = Object.freeze({
+  shadowPath: { essence: 5, rep: 1 },
+  enterVeil: { essence: 10, rep: 2 },
+  teleportCity: { essence: 15, rep: 2 },
+  raiseMonsters: { essencePer10: 1, humansPer1: 10, minStrength: 10, rep: 8 },
+  cityWaygate: { essence: 40, rep: 3 },
+  demonicForge: { essence: 30, humans: 200, rep: 5 },
+  bribe: { gold: 1000, rep: -10 },
+  pilgrimage: { essence: 120, rep: -25 },
+  rebirthStat: { souls: 50, blood: 10 },
+  childSex: { souls: 10, blood: 5 },
+  childRate: { souls: 5, blood: 2 },
+  childTalent: { souls: 10, blood: 5 },
+});
+
+export function ensureDarkState(g) {
+  if (!g) return;
+  if (!Number.isSafeInteger(g.darkEssence) || g.darkEssence < 0) g.darkEssence = 0;
+  if (!Number.isSafeInteger(g.souls) || g.souls < 0) g.souls = 0;
+  if (!Number.isSafeInteger(g.reputation) || g.reputation < -100 || g.reputation > 200)
+    g.reputation = 0;
+  g.magicUnlocked = !!(g.magicUnlocked || g.darkEssence > 0 || g.souls > 0);
+  g.pathChoiceSeen = !!g.pathChoiceSeen;
+  g.magicHintShown = !!g.magicHintShown;
+  for (const p of g.parties || []) {
+    if (!Number.isSafeInteger(p.veilLoot) || p.veilLoot < 0) p.veilLoot = 0;
+    if (!Number.isSafeInteger(p.veilLootRem) || p.veilLootRem < 0) p.veilLootRem = 0;
+  }
+  for (const h of g.heroes || []) {
+    if (!Number.isSafeInteger(h.demonBlood) || h.demonBlood < 0) h.demonBlood = 0;
+    if (h.demonBlood > 100) h.demonBlood = 100;
+    h.monsterHuman = !!(h.monsterHuman || h.demonBlood >= 100);
+  }
+  // TEMPORARY v0.13 MIGRATION: convert already-cleansed Shadow Veil at 1000:1 into Dark Essence once.
+  // Remove this block in a future release once existing test saves are migrated.
+  if (!g.essenceMigrated) {
+    const converted = Math.floor((g.shadow?.cleansed || 0) / 1000);
+    if (converted > 0) {
+      g.darkEssence += converted;
+      g.magicUnlocked = true;
+    }
+    g.essenceMigrated = true;
+  }
+}
+
+export function adjustReputation(g, delta) {
+  ensureDarkState(g);
+  const prev = g.reputation || 0;
+  const next = Math.max(-100, Math.min(200, prev + Math.trunc(delta || 0)));
+  g.reputation = next;
+  if (prev < 100 && next >= 100) {
+    for (const k of g.kingdoms || []) setWar(g, k.id, 0, true);
+    note(
+      g,
+      "Недоверие мира достигло 100%! Все королевства объявили вам войну, а Солидарность людей больше не открывает монстров.",
+      "World distrust reached 100%! All kingdoms declared war on you, and Human Solidarity no longer reveals monsters.",
+      "siege",
+    );
+  }
+  if (prev < 200 && next >= 200) {
+    for (const k of g.kingdoms || []) {
+      setWar(g, k.id, 0, true);
+      k.wars = (k.wars || []).filter((w) => w === 0);
+    }
+    note(
+      g,
+      "Недоверие достигло 200%! Королевства прекратили междоусобицы и объединились в крестовый поход против вас!",
+      "World distrust reached 200%! Kingdoms ceased fighting each other and united in a crusade against you!",
+      "siege",
+    );
+  }
+  if (prev > -100 && next <= -100) {
+    for (const k of g.kingdoms || []) {
+      k.manualWar = false;
+      setWar(g, k.id, 0, false);
+    }
+    note(
+      g,
+      "Достигнута полная Святость (−100%)! Все королевства заключили с вами мир и не станут строиться ближе 5 клеток от ваших городов.",
+      "Full Sanctity reached (−100%)! All kingdoms made peace with you and will not build within 5 tiles of your cities.",
+      "build",
+    );
+  }
+  return next;
+}
+
+export function addDemonBlood(g, hero, delta) {
+  if (!hero || delta <= 0) return false;
+  ensureDarkState(g);
+  hero.demonBlood = Math.min(100, (hero.demonBlood || 0) + Math.trunc(delta));
+  if (hero.demonBlood >= 100 && !hero.monsterHuman) {
+    hero.monsterHuman = true;
+    adjustReputation(g, 10);
+    note(
+      g,
+      (hero.name || "Герой") +
+        " достиг 100% крови демонов и стал Монстро-человеком! Недоверие мира +10%.",
+      (hero.name || "Hero") +
+        " reached 100% demon blood and became a Monster-Human! World distrust +10%.",
+      "veil",
+    );
+    return true;
+  }
+  return false;
+}
+
+export function seedVeilFromMonsterHuman(g, partyId, enemyLevel, force = false) {
+  if (!g || !enemyLevel || enemyLevel <= 0) return 0;
+  const hasMH = force || crew(g, partyId).some((h) => (h.demonBlood || 0) >= 100);
+  if (!hasMH || !Array.isArray(g.veil) || !g.veil.length) return 0;
+  const amount = Math.max(1, Math.trunc(enemyLevel));
+  const k = roll(g, 0, g.veil.length - 1);
+  g.veil[k] = (g.veil[k] || 0) + amount;
+  return amount;
+}
+
+export function topPilgrimageCapitals(g) {
+  if (!g || !Array.isArray(g.kingdoms)) return [];
+  const ranked = [];
+  for (const k of g.kingdoms) {
+    const towns = factionCities(g, k.id).filter((c) => c.humans > 0);
+    if (!towns.length) continue;
+    const pop = towns.reduce((a, c) => a + (c.humans || 0), 0);
+    const capital = towns.reduce((best, c) =>
+      c.humans > best.humans || (c.humans === best.humans && c.id < best.id)
+        ? c
+        : best,
+    );
+    ranked.push({
+      kingdom: k,
+      capital,
+      pop,
+      atWar: isAtWar(g, k.id, 0),
+    });
+  }
+  ranked.sort((a, b) => b.pop - a.pop || a.kingdom.id - b.kingdom.id);
+  return ranked.slice(0, 3);
+}
+
+export function pilgrimageCapitalAt(g, p = party(g)) {
+  if (!p || isShadow(p)) return null;
+  const s = siteAt(g, p);
+  if (!s || s.type !== "city" || !(s.factionId > 0)) return null;
+  const entry = topPilgrimageCapitals(g).find((e) => e.capital.id === s.id);
+  if (!entry || entry.atWar) return null;
+  return entry;
+}
+
+export function bribeReputation(g) {
+  ensureDarkState(g);
+  if (g.battle) return refusal("active");
+  if ((g.reputation || 0) <= 0) return refusal("noDistrust");
+  if ((g.gold || 0) < DARK_COSTS.bribe.gold) return refusal("gold");
+  g.gold -= DARK_COSTS.bribe.gold;
+  const prev = g.reputation;
+  g.reputation = Math.max(0, prev + DARK_COSTS.bribe.rep);
+  const diff = prev - g.reputation;
+  return done(
+    g,
+    "Дары королевствам (−" +
+      DARK_COSTS.bribe.gold +
+      " золота): недоверие снижено на " +
+      diff +
+      "% (теперь " +
+      g.reputation +
+      "%).",
+    "Gifts to the kingdoms (−" +
+      DARK_COSTS.bribe.gold +
+      " gold): distrust lowered by " +
+      diff +
+      "% (now " +
+      g.reputation +
+      "%).",
+    { kind: "build" },
+  );
+}
+
+function cityMagicCheck(g, essenceCost) {
+  ensureDarkState(g);
+  if (g.battle) return { err: refusal("active") };
+  const p = party(g);
+  if (!p || isShadow(p)) return { err: refusal("shadow") };
+  if (blockingEnemy(g, p)) return { err: refusal("occupied") };
+  const s = siteAt(g, p);
+  if (!s || s.type !== "city" || s.factionId > 0)
+    return { err: refusal(s?.type === "city" ? "foreignCity" : "city") };
+  if ((g.darkEssence || 0) < essenceCost) return { err: refusal("essence") };
+  return { p, city: s };
+}
+
+export function castShadowPath(g) {
+  const { err, p } = cityMagicCheck(g, DARK_COSTS.shadowPath.essence);
+  if (err) return err;
+  const ownCities = cities(g);
+  const okSpot = (pt) =>
+    valid(pt.x, pt.y, g) &&
+    tile(g, pt) !== 5 &&
+    !siteAt(g, pt) &&
+    !g.parties.some((q) => !q.plane && distance(q, pt) === 0) &&
+    !enemyAt(g, { ...pt, plane: 0 }) &&
+    ownCities.every((c) => distance(c, pt) >= 10);
+  let dest = null;
+  for (let i = 0; i < 6000; i++) {
+    const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
+    if (okSpot(pt)) {
+      dest = pt;
+      break;
+    }
+  }
+  if (!dest) {
+    for (let y = 1; y <= g.size && !dest; y++)
+      for (let x = 1; x <= g.size && !dest; x++)
+        if (okSpot({ x, y })) dest = { x, y };
+  }
+  if (!dest) return refusal("noSpot");
+  g.darkEssence -= DARK_COSTS.shadowPath.essence;
+  adjustReputation(g, DARK_COSTS.shadowPath.rep);
+  p.x = dest.x;
+  p.y = dest.y;
+  reveal(g, p);
+  return done(
+    g,
+    "Путь теней перенёс " +
+      partyName(p, "ru") +
+      " в (" +
+      dest.x +
+      ", " +
+      dest.y +
+      ") · Эссенция −" +
+      DARK_COSTS.shadowPath.essence +
+      ".",
+    "Shadow Path teleported " +
+      partyName(p, "en") +
+      " to (" +
+      dest.x +
+      ", " +
+      dest.y +
+      ") · Essence −" +
+      DARK_COSTS.shadowPath.essence +
+      ".",
+    { kind: "veil", dest },
+  );
+}
+
+export function castEnterVeilCity(g) {
+  const { err, p } = cityMagicCheck(g, DARK_COSTS.enterVeil.essence);
+  if (err) return err;
+  g.darkEssence -= DARK_COSTS.enterVeil.essence;
+  adjustReputation(g, DARK_COSTS.enterVeil.rep);
+  p.plane = 1;
+  ensureShadowState(g);
+  const stepRes = cleanseStep(g, p);
+  return done(
+    g,
+    partyName(p, "ru") +
+      " ушёл за Пелену из города (Эссенция −" +
+      DARK_COSTS.enterVeil.essence +
+      ")." +
+      (stepRes.cleared > 0 ? " Очищено: " + stepRes.cleared + "." : ""),
+    partyName(p, "en") +
+      " entered the Shadow World from the city (Essence −" +
+      DARK_COSTS.enterVeil.essence +
+      ")." +
+      (stepRes.cleared > 0 ? " Cleansed: " + stepRes.cleared + "." : ""),
+    { kind: "veil", planeSwitch: true },
+  );
+}
+
+export function castTeleportCity(g, cityId) {
+  const { err, p, city } = cityMagicCheck(g, DARK_COSTS.teleportCity.essence);
+  if (err) return err;
+  const target = cities(g).find((c) => c.id === Number(cityId));
+  if (!target || target.id === city.id) return refusal("city");
+  g.darkEssence -= DARK_COSTS.teleportCity.essence;
+  adjustReputation(g, DARK_COSTS.teleportCity.rep);
+  p.x = target.x;
+  p.y = target.y;
+  reveal(g, p);
+  return done(
+    g,
+    partyName(p, "ru") +
+      " переместился в " +
+      target.name.ru +
+      " · Эссенция −" +
+      DARK_COSTS.teleportCity.essence +
+      ".",
+    partyName(p, "en") +
+      " teleported to " +
+      target.name.en +
+      " · Essence −" +
+      DARK_COSTS.teleportCity.essence +
+      ".",
+    { kind: "veil", target },
+  );
+}
+
+export function castRaiseMonsters(g, rawStrength) {
+  const strength = Math.max(
+    DARK_COSTS.raiseMonsters.minStrength,
+    Math.trunc(Number(rawStrength) || 0),
+  );
+  const essenceCost = Math.max(
+    1,
+    Math.ceil(strength / 10) * DARK_COSTS.raiseMonsters.essencePer10,
+  );
+  const humansCost = strength * DARK_COSTS.raiseMonsters.humansPer1;
+  const { err, city } = cityMagicCheck(g, essenceCost);
+  if (err) return err;
+  if (city.humans < humansCost + 1) return refusal("people");
+  const kCities = allCities(g).filter((c) => c.factionId > 0 && c.humans > 0);
+  const nearestKingdom = kCities.reduce(
+    (best, c) => (!best || distance(city, c) < distance(city, best) ? c : best),
+    null,
+  );
+  const adj = STEPS.map(([dx, dy]) => ({ x: city.x + dx, y: city.y + dy })).filter(
+    (pt) =>
+      valid(pt.x, pt.y, g) &&
+      siteAt(g, pt)?.type !== "city" &&
+      !g.parties.some((q) => !q.plane && distance(q, pt) === 0),
+  );
+  if (!adj.length) return refusal("noSpot");
+  if (nearestKingdom) {
+    adj.sort((a, b) => distance(a, nearestKingdom) - distance(b, nearestKingdom));
+  }
+  const spawnPos = adj[0];
+  city.humans -= humansCost;
+  g.darkEssence -= essenceCost;
+  adjustReputation(g, DARK_COSTS.raiseMonsters.rep);
+  const old = enemyAt(g, { ...spawnPos, plane: 0 });
+  if (old) {
+    old.level += strength;
+    old.preferKingdomCity = true;
+    old.target = 1;
+    old.ai = roll(g, 1, 3);
+  } else {
+    g.enemies.push({
+      id: g.nextEnemy++,
+      x: spawnPos.x,
+      y: spawnPos.y,
+      level: strength,
+      ai: roll(g, 1, 3),
+      target: 1,
+      preferKingdomCity: true,
+      blood: 0,
+      hold: false,
+    });
+  }
+  return done(
+    g,
+    "Из жителей " +
+      city.name.ru +
+      " (−" +
+      humansCost +
+      ") обращена стая монстров силы " +
+      strength +
+      " в (" +
+      spawnPos.x +
+      ", " +
+      spawnPos.y +
+      ")! Эссенция −" +
+      essenceCost +
+      ", недоверие +" +
+      DARK_COSTS.raiseMonsters.rep +
+      "%.",
+    "Converted " +
+      humansCost +
+      " residents of " +
+      city.name.en +
+      " into a monster pack of strength " +
+      strength +
+      " at (" +
+      spawnPos.x +
+      ", " +
+      spawnPos.y +
+      ")! Essence −" +
+      essenceCost +
+      ", distrust +" +
+      DARK_COSTS.raiseMonsters.rep +
+      "%.",
+    { kind: "veil", spawnPos },
+  );
+}
+
+export function castCityWaygate(g, target = "auto") {
+  const { err, city } = cityMagicCheck(g, DARK_COSTS.cityWaygate.essence);
+  if (err) return err;
+  if (waygateDestination(g).mode === "none") return refusal("noOtherWorlds");
+  g.darkEssence -= DARK_COSTS.cityWaygate.essence;
+  adjustReputation(g, DARK_COSTS.cityWaygate.rep);
+  return jumpWorld(g, target, true, city);
+}
+
+export function forgeDemonicItem(g, kind) {
+  const { err, city } = cityMagicCheck(g, DARK_COSTS.demonicForge.essence);
+  if (err) return err;
+  if (!Gear.maximum(g)) return refusal("forge");
+  if (city.humans < DARK_COSTS.demonicForge.humans + 1) return refusal("people");
+  const k = Number.isInteger(kind) && kind >= 1 && kind <= 6 ? kind : roll(g, 1, 6);
+  city.humans -= DARK_COSTS.demonicForge.humans;
+  g.darkEssence -= DARK_COSTS.demonicForge.essence;
+  adjustReputation(g, DARK_COSTS.demonicForge.rep);
+  const created = Gear.forgeDemonic(g, k, () => random(g));
+  const title = created.slot === "weapon" ? weaponName : armourName;
+  const eff = created.demonEffect ? Gear.demonEffectInfo(created.demonEffect) : null;
+  return done(
+    g,
+    "Выкован Демонический предмет Т6: " +
+      title(created.equipmentClass, "ru") +
+      (eff ? " [" + eff.ru + "]" : "") +
+      " · Эссенция −" +
+      DARK_COSTS.demonicForge.essence +
+      ", жители −" +
+      DARK_COSTS.demonicForge.humans +
+      ", недоверие +" +
+      DARK_COSTS.demonicForge.rep +
+      "%.",
+    "Forged Demonic T6 item: " +
+      title(created.equipmentClass, "en") +
+      (eff ? " [" + eff.en + "]" : "") +
+      " · Essence −" +
+      DARK_COSTS.demonicForge.essence +
+      ", residents −" +
+      DARK_COSTS.demonicForge.humans +
+      ", distrust +" +
+      DARK_COSTS.demonicForge.rep +
+      "%.",
+    { kind: "veil", item: created },
+  );
+}
+
+export function pilgrimageConsecrate(g, kind = null) {
+  ensureDarkState(g);
+  if (g.battle) return refusal("active");
+  const entry = pilgrimageCapitalAt(g);
+  if (!entry) return refusal("pilgrimageSite");
+  if ((g.darkEssence || 0) < DARK_COSTS.pilgrimage.essence) return refusal("essence");
+  const k = Number.isInteger(kind) && kind >= 1 && kind <= 6 ? kind : roll(g, 1, 6);
+  g.darkEssence -= DARK_COSTS.pilgrimage.essence;
+  adjustReputation(g, DARK_COSTS.pilgrimage.rep);
+  const created = Gear.forgeSacred(g, k, () => random(g));
+  const title = created.slot === "weapon" ? weaponName : armourName;
+  return done(
+    g,
+    "Паломничество в " +
+      entry.capital.name.ru +
+      "! Освящена Пелена (−" +
+      DARK_COSTS.pilgrimage.essence +
+      " Эссенции): на склад поступила Священная вещь Т6 — " +
+      title(created.equipmentClass, "ru") +
+      ". Репутация " +
+      DARK_COSTS.pilgrimage.rep +
+      "%.",
+    "Pilgrimage to " +
+      entry.capital.name.en +
+      "! Consecrated the Veil (−" +
+      DARK_COSTS.pilgrimage.essence +
+      " Essence): received Sacred T6 " +
+      title(created.equipmentClass, "en") +
+      " in Storage. Reputation " +
+      DARK_COSTS.pilgrimage.rep +
+      "%.",
+    { kind: "build", item: created },
+  );
 }

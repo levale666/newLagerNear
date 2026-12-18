@@ -146,6 +146,7 @@ export const badge = (text) => '<span class="tag">' + esc(text) + "</span>";
 export const portrait = (h, cl = "") =>
   '<img class="portrait ' +
   cl +
+  ((h?.demonBlood || 0) >= 100 ? " mh-portrait" : "") +
   '" src="assets/' +
   (h.kingdomUnit ? "soldier" : h.groupId === 666 ? "enemy" : "hero") +
   "-" +

@@ -130,6 +130,67 @@
 .ig-card.tier-3,.ig-worn-chip.tier-3,.ig-reforge-group.tier-3 {--rarity:#7cbcff}
 .ig-card.tier-4,.ig-worn-chip.tier-4,.ig-reforge-group.tier-4 {--rarity:#d8a4ff}
 .ig-card.tier-5,.ig-worn-chip.tier-5,.ig-reforge-group.tier-5 {--rarity:#ffb94e}
+.ig-card.tier-6.is-demonic,.ig-worn-chip.tier-6.is-demonic {--rarity:#ff5e8e}
+.ig-card.tier-6.is-sacred,.ig-worn-chip.tier-6.is-sacred {--rarity:#7ef7ff}
+.ig-card.tier-6.is-demonic {
+  background:radial-gradient(ellipse at 12% 0%,#c026d338,transparent 78%),linear-gradient(155deg,#210d24,#110c1e 80%);
+  box-shadow:inset 0 0 22px #be185d22;
+}
+.ig-card.tier-6.is-sacred {
+  background:radial-gradient(ellipse at 12% 0%,#fde04730,transparent 78%),linear-gradient(155deg,#10283d,#0c1c2e 80%);
+  box-shadow:inset 0 0 22px #67e8f91e;
+}
+.ig-mod-siphon {color:#f0abfc !important;font-weight:600}
+.ig-demon-eff {
+  margin-top:4px;padding:5px 7px;border-radius:6px;
+  background:#2a1130b8;border:1px solid #d946ef66;font-size:.86em;line-height:1.3;
+}
+.ig-demon-eff.is-curse {background:#33111eb8;border-color:#f43f5e77}
+.ig-demon-eff b {display:block;color:#f5b7ff}
+.ig-demon-eff.is-curse b {color:#fda4af}
+.ig-demon-eff small {display:block;color:#d6c1e2;font-size:.92em;margin-top:2px}
+.ig-demon-merge-note {
+  padding:8px 10px;border-radius:7px;margin:8px 0;
+  background:#2b1233a8;border:1px solid #c084fc66;color:#f3d6ff;font-size:.88em;line-height:1.4;
+}
+.ig-tab-demon {border-color:#c084fc66 !important;color:#f0c6ff !important}
+.ig-tab-demon[aria-pressed=true] {background:linear-gradient(135deg,#9333ea,#be185d) !important;color:#fff !important;border-color:#f0abfc !important}
+.ig-demon-panel {
+  margin-top:12px;padding:16px;border-radius:10px;
+  background:linear-gradient(145deg,#1c0f28e0,#0d1526e8);
+  border:1px solid #c084fc55;display:flex;flex-direction:column;gap:14px;
+}
+.ig-demon-head {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ig-demon-head > div:first-child {flex:1 1 420px}
+.ig-demon-head h3 {margin:0 0 4px;color:#f3c6ff}
+.ig-demon-stats {display:flex;gap:10px;flex-wrap:wrap}
+.ig-demon-stats span {
+  padding:7px 12px;border-radius:8px;background:#0a1120b8;border:1px solid #a855f744;
+  min-width:110px;display:flex;flex-direction:column;gap:2px;
+}
+.ig-demon-stats small {font-size:.78em;color:#b8a5cf}
+.ig-demon-stats b {font-size:1.05em;color:#f5d0fe}
+.ig-demon-kinds {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+@media(max-width:900px){.ig-demon-kinds{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.ig-demon-kind {
+  display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 8px;
+  border-radius:9px;background:#10182b;border:1px solid #a855f73d;color:#e5dcf2;cursor:pointer;text-align:center;
+}
+.ig-demon-kind[aria-pressed=true] {
+  border-color:#f0abfc;background:linear-gradient(155deg,#3b164e,#1c1230);
+  box-shadow:0 0 0 2px #d946ef66;
+}
+.ig-demon-kind b {color:#fae8ff;font-size:.96em}
+.ig-demon-kind small {font-size:.78em;color:#c4b0db}
+.ig-demon-footer {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-top:12px;border-top:1px solid #a855f733;
+}
+.ig-demon-cost {display:flex;flex-direction:column;gap:3px;color:#e6d5f7}
+.ig-demon-cost b {color:#f9a8d4}
+.ig-demon-why {color:#fda4af !important}
+.ig-demon-btn {background:linear-gradient(135deg,#a855f7,#e11d48) !important;color:#fff !important;border-color:#f5b7ff !important}
+.ig-demon-result {border-color:#e879f999}
 .ig-card .ig-title {display:flex;gap:9px;color:var(--rarity);margin-bottom:3px}
 .ig-title .ic {margin-left:auto;flex:none}
 .ig-title strong {font-size:1.02em}
@@ -258,6 +319,7 @@
 .ig-grid.ig-view-compact .ig-card .ig-base,
 .ig-grid.ig-view-compact .ig-card .ig-hero-val,
 .ig-grid.ig-view-compact .ig-card .ig-mod,
+.ig-grid.ig-view-compact .ig-card .ig-demon-eff,
 .ig-grid.ig-view-compact .ig-card .ig-t5-note {
   display: none;
 }
@@ -310,6 +372,7 @@
 .ig-grid.ig-view-icons .ig-card .ig-base,
 .ig-grid.ig-view-icons .ig-card .ig-hero-val,
 .ig-grid.ig-view-icons .ig-card .ig-mod,
+.ig-grid.ig-view-icons .ig-card .ig-demon-eff,
 .ig-grid.ig-view-icons .ig-card .ig-t5-note {
   display: none;
 }

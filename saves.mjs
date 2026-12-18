@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState } from "./world.mjs";
 import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -131,6 +131,7 @@ export function decode(text, external = false) {
     }
     delete g.veilSealed;
     ensureExit(g);
+    ensureDarkState(g);
     revealHumanSeen(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
@@ -155,7 +156,8 @@ const unit = h => typeof h.name === "string" && typeof h.surname === "string" &&
   [h.weapon,h.armour].every(v => number(v.level) && number(v.equipmentClass,3)) &&
   h.weapon.equipmentClass > 0 && number(h.partyPosition,5) &&
   Array.isArray(h.talentList) && h.talentList.length <= 21 &&
-  h.talentList.every(t => !t || (number(t.bonusLevel,5) && number(t.bonusType,4) && number(t.talentType,6)));
+  h.talentList.every(t => !t || (number(t.bonusLevel,6) && number(t.bonusType,4) && number(t.talentType,6))) &&
+  number(h.demonBlood ?? 0, 100);
 
 // File data is untrusted. Reject markup and malformed nested structures before preview.
 function safeTree(v, depth = 0) {
@@ -189,6 +191,9 @@ function validImport(g) {
   }
   if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms))) return false;
   if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId)))) return false;
+  if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
+  if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
+  if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation < -100 || g.reputation > 200)) return false;
   if (schema(g) >= 3 && (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&

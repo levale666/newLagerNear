@@ -263,6 +263,8 @@ export function createHero(options = {}, rng = Math.random) {
     generation: 0,
     parent1: 0,
     parent2: 0,
+    demonBlood: Math.max(0, Math.min(100, Math.trunc(options.demonBlood || 0))),
+    monsterHuman: (options.demonBlood || 0) >= 100,
     weapon: { equipmentClass: 0, level: 0 },
     armour: { equipmentClass: 0, level: 0 },
     talentList: Array(TALENT_SLOTS + 1).fill(null),
@@ -308,8 +310,9 @@ export function talentSlot(level) {
 export function addTalent(hero, level, reroll = false, rng = Math.random) {
   const slot = talentSlot(level);
   const existing = hero.talentList[slot];
+  const maxRank = (hero?.demonBlood || 0) >= 100 ? 6 : 5;
   if (!reroll && existing?.bonusLevel) {
-    existing.bonusLevel = Math.min(5, existing.bonusLevel + 1);
+    existing.bonusLevel = Math.min(maxRank, existing.bonusLevel + 1);
     return existing;
   }
   const talentType = integer(1, 6, rng);
@@ -590,16 +593,20 @@ function distribute(points, candidates, cap, rng) {
 }
 
 export function makeChild(first, second, options = {}, rng = Math.random) {
-  const { id, party, settlement, portrait } = options;
+  const { id, party, settlement, portrait, overrides = null } = options;
   const reason = familyStatus(first, second, party, settlement, options.parties);
   if (reason) return { ok: false, reason };
+  const chosenSex =
+    overrides?.sex === 1 || overrides?.sex === 2 ? overrides.sex : undefined;
   const hero = createHero(
     {
       id,
       partyId: first.partyId,
       groupId: 0,
       level: 0,
+      sex: chosenSex,
       portrait,
+      demonBlood: options.demonBlood || 0,
       campaign: options.campaign ?? { heroes: [first, second] },
       surname: first.surname,
     },
@@ -615,14 +622,36 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
     surname: parent.surname,
   }));
   const plan = inheritance(first, second);
-  for (const {key, range} of plan.attributes) hero[key] = integer(...range, rng);
-  const rates = plan.rates.map(({key, rate, range}) => {
+  for (const { key, range } of plan.attributes) hero[key] = integer(...range, rng);
+  const rates = plan.rates.map(({ key, rate, range }) => {
     hero[key][rate] = integer(...range, rng);
     return [hero[key], rate];
   });
-  distribute(plan.points, rates, 10, rng);
-  for (const {slot, choices} of plan.talents)
-    if (choices.length) hero.talentList[slot] = { ...pick(choices, rng) };
+  let manualRatePts = 0;
+  if (overrides?.ratePoints && typeof overrides.ratePoints === "object") {
+    for (const { key, rate } of plan.rates) {
+      const k = key + ":" + rate;
+      const req = Math.max(0, Math.trunc(overrides.ratePoints[k] || 0));
+      if (!req) continue;
+      const budget = Math.max(0, plan.points - manualRatePts);
+      const room = Math.max(0, 10 - hero[key][rate]);
+      const add = Math.min(req, budget, room);
+      if (add > 0) {
+        hero[key][rate] += add;
+        manualRatePts += add;
+      }
+    }
+  }
+  distribute(Math.max(0, plan.points - manualRatePts), rates, 10, rng);
+  for (const { slot, choices } of plan.talents) {
+    if (!choices.length) continue;
+    const pickIdx = overrides?.talents?.[slot];
+    if (choices.length === 2 && (pickIdx === 0 || pickIdx === 1)) {
+      hero.talentList[slot] = { ...choices[pickIdx] };
+    } else {
+      hero.talentList[slot] = { ...pick(choices, rng) };
+    }
+  }
   hero.weapon.equipmentClass = preferredWeapon(hero, rng);
   hero.maxHp = hero.currentHp = maxHealth(hero);
   first.fertility--;
@@ -659,7 +688,13 @@ export function rebirthGain(h) {
   return Math.floor((h?.level || 0) / 10);
 }
 
-export function reincarnate(survivor, donor, heroes, rng = Math.random) {
+export function reincarnate(
+  survivor,
+  donor,
+  heroes,
+  rng = Math.random,
+  manualAlloc = null,
+) {
   if (!survivor || !donor) return { ok: false, reason: "selectTwo" };
   if (survivor.id === donor.id) return { ok: false, reason: "sameHero" };
   const index = heroes.findIndex((hero) => hero.id === donor.id);
@@ -670,19 +705,33 @@ export function reincarnate(survivor, donor, heroes, rng = Math.random) {
   if (donor.level < rebirthMinDonorLevel(survivor))
     return { ok: false, reason: "donorLevel" };
   const initial = ATTRIBUTES.map((key) => survivor[key]);
-  distribute(
-    gain,
-    ATTRIBUTES.map((key) => [survivor, key]),
-    Infinity,
-    rng,
-  );
+  let manualPoints = 0;
+  if (manualAlloc && typeof manualAlloc === "object") {
+    for (const key of ATTRIBUTES) {
+      const add = Math.max(0, Math.trunc(manualAlloc[key] || 0));
+      const allowed = Math.min(add, Math.max(0, gain - manualPoints));
+      if (allowed > 0) {
+        survivor[key] += allowed;
+        manualPoints += allowed;
+      }
+    }
+  }
+  const randomLeft = Math.max(0, gain - manualPoints);
+  if (randomLeft > 0) {
+    distribute(
+      randomLeft,
+      ATTRIBUTES.map((key) => [survivor, key]),
+      Infinity,
+      rng,
+    );
+  }
   survivor.currentExp = 0;
   survivor.level = 0;
   heroes.splice(index, 1);
   const bonuses = Object.fromEntries(
     ATTRIBUTES.map((key, i) => [key, survivor[key] - initial[i]]),
   );
-  return { ok: true, bonuses };
+  return { ok: true, bonuses, manualPoints };
 }
 
 export function recruitmentCost(allPlayerHeroes, partyId) {

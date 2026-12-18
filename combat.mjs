@@ -284,10 +284,34 @@ const ATB_THRESHOLD = 1000;
 const ROUND_CLOCK = 10;
 const QUEUE_LENGTH = 10;
 
+export function effectiveAttr(unit, key) {
+  let val = unit?.[key] || 0;
+  if (Gear.hasDemonEffect(unit, 7)) {
+    if (key === "str" || key === "dex" || key === "mag") val += 5;
+    else if (key === "chr") val = Math.max(1, val - 10);
+  }
+  return val;
+}
+
+export function effectiveSkill(unit, key) {
+  let val = unit?.[key]?.mainStat || 0;
+  const isAtk = ATTACK.includes(key);
+  const isDef = DEFENSE.includes(key);
+  if (Gear.hasDemonEffect(unit, 8)) {
+    if (isDef) val += 20;
+    else if (isAtk) val = Math.max(1, val - 10);
+  }
+  if (Gear.hasDemonEffect(unit, 9)) {
+    if (isAtk) val *= 2;
+    else if (isDef) val = 1;
+  }
+  return val;
+}
+
 export function initiative(unit) {
   const weapon = unit.weapon.equipmentClass;
-  return unit.level + unit[ATTACK[weapon]].mainStat + unit[ATTRIBUTE[weapon]]*2 +
-    Gear.stats(unit.weapon,"weapon",unit).initiative + Gear.stats(unit.armour,"armour",unit).initiative;
+  return unit.level + effectiveSkill(unit, ATTACK[weapon]) + effectiveAttr(unit, ATTRIBUTE[weapon]) * 2 +
+    Gear.stats(unit.weapon, "weapon", unit).initiative + Gear.stats(unit.armour, "armour", unit).initiative;
 }
 
 // Smooth, strictly monotonic speed curve for continuous turn order.
@@ -390,29 +414,39 @@ function initAtb(battle, rng) {
 
 function stepAtb(battle) {
   syncSpeeds(battle);
-  const living = battle.units.filter((unit) => unit.currentHp > 0);
-  if (!living.length) {
-    battle.order = [];
+  for (let guard = 0; guard < 24; guard++) {
+    const living = battle.units.filter((unit) => unit.currentHp > 0);
+    if (!living.length) {
+      battle.order = [];
+      battle.cursor = 0;
+      return;
+    }
+    const entries = living.map((unit) => ({
+      id: unit.id,
+      groupId: unit.groupId,
+      raw: battle.initiative[unit.id],
+      speed: battle.speed[unit.id],
+      gauge: battle.gauge[unit.id] ?? 0,
+    }));
+    const { best, minDt } = nextTurnDt(entries);
+    if (minDt > 0) {
+      battle.clock += minDt;
+      for (const e of entries) battle.gauge[e.id] = e.gauge + e.speed * minDt;
+    }
+    battle.gauge[best.id] = ATB_THRESHOLD;
+    battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
+    battle.round = battle.completedRounds + 1;
+    const readyUnit = getUnit(battle, best.id);
+    if (readyUnit?.stun > 0) {
+      readyUnit.stun--;
+      addEvent(battle, "stunned", readyUnit, null, readyUnit.stun);
+      battle.gauge[best.id] = Math.max(0, battle.gauge[best.id] - ATB_THRESHOLD);
+      continue;
+    }
+    battle.order = buildQueue(battle, best.id);
     battle.cursor = 0;
     return;
   }
-  const entries = living.map((unit) => ({
-    id: unit.id,
-    groupId: unit.groupId,
-    raw: battle.initiative[unit.id],
-    speed: battle.speed[unit.id],
-    gauge: battle.gauge[unit.id] ?? 0,
-  }));
-  const { best, minDt } = nextTurnDt(entries);
-  if (minDt > 0) {
-    battle.clock += minDt;
-    for (const e of entries) battle.gauge[e.id] = e.gauge + e.speed * minDt;
-  }
-  battle.gauge[best.id] = ATB_THRESHOLD;
-  battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
-  battle.round = battle.completedRounds + 1;
-  battle.order = buildQueue(battle, best.id);
-  battle.cursor = 0;
 }
 
 function addEvent(battle, code, actor, target, value) {
@@ -455,6 +489,7 @@ export function createBattle(
     enemyPartyId,
     enemyArmy: !!kingdomArmy,
     enemyFactionId: enemyFactionId || 0,
+    soulsEarned: 0,
     partyId: fighters[0].partyId,
     status: "active",
     log: [],
@@ -514,7 +549,7 @@ function damageBonus(unit, allies) {
   const slot = unit.partyPosition;
   const idealPosition = slot === type || slot === type + 1;
   return (
-    10 * (unit[ATTACK[type]].mainStat + unit[ATTRIBUTE[type]]) +
+    10 * (effectiveSkill(unit, ATTACK[type]) + effectiveAttr(unit, ATTRIBUTE[type])) +
     (idealPosition ? 50 : 0) +
     leadershipBonus(allies)
   );
@@ -556,16 +591,19 @@ export function forecast(battle, attackerOrId, targetOrId) {
     talentBonus(attacker, 1, allies, target);
   const dmgPct = Gear.value(attacker.weapon, "damage") + Gear.value(attacker.armour, "fervor");
   const ward = Gear.value(target.armour, "ward");
-  const rawDamage = Math.floor((damageWithSet(attacker, base, bonus) * (100 + dmgPct)) / 100);
+  const flame = Gear.hasDemonEffect(attacker, 3);
+  let rawDamage = Math.floor((damageWithSet(attacker, base, bonus) * (100 + dmgPct)) / 100);
+  if (flame) rawDamage = Math.floor(rawDamage * 0.7);
   const damage = Math.max(1, Math.floor((rawDamage * (100 - ward)) / 100));
   const crit = Gear.value(attacker.weapon, "crit");
   const attack =
-    attacker[ATTRIBUTE[weapon]] + attacker[ATTACK[weapon]].mainStat;
-  const defense = target[ATTRIBUTE[weapon]] + target[DEFENSE[weapon]].mainStat;
+    effectiveAttr(attacker, ATTRIBUTE[weapon]) + effectiveSkill(attacker, ATTACK[weapon]);
+  const defense = effectiveAttr(target, ATTRIBUTE[weapon]) + effectiveSkill(target, DEFENSE[weapon]);
   let chance =
     50 +
     5 * (attack - defense) +
     (counter ? 25 : 0) +
+    (flame ? -20 : 0) +
     talentBonus(attacker, 2, allies, target) -
     talentBonus(target, 3, defenders, attacker) +
     Gear.value(attacker.weapon, "accuracy") +
@@ -575,7 +613,7 @@ export function forecast(battle, attackerOrId, targetOrId) {
   if (chance > 90) chance = Math.min(99, 90 + Math.trunc((chance - 90) / 5));
   if (chance < 10) chance = Math.max(1, 10 - Math.trunc((10 - chance) / 5));
   const expected = Math.round((chance * damage * (100 + crit)) / 10000);
-  return { chance, damage, crit, counter, expected };
+  return { chance, damage, crit, counter, expected, aoe: flame };
 }
 
 export function allowedTargets(battle, action) {
@@ -622,7 +660,21 @@ export function takeDamage(target, damage) {
   if (debt)
     target.health.peakDebt = Math.max(target.health.peakDebt || 0, debt);
 }
-function strike(battle, actor, target, rng) {
+function healLifesteal(unit, amount) {
+  const gain = Math.min(Math.max(0, unit.maxHp - unit.currentHp), Math.max(0, amount));
+  if (gain <= 0) return 0;
+  unit.currentHp += gain;
+  const baseHeal = Math.min(unit.health.damage || 0, gain);
+  unit.health.damage -= baseHeal;
+  const bonusHeal = gain - baseHeal;
+  if (bonusHeal > 0) {
+    unit.bonusLeft = (unit.bonusLeft || 0) + bonusHeal;
+    unit.health.bonusDamage = Math.max(0, (unit.health.bonusDamage || 0) - bonusHeal);
+  }
+  return gain;
+}
+
+function strikeOne(battle, actor, target, rng) {
   const { chance, damage, crit } = forecast(battle, actor, target);
   const hit = roll(rng, 1, 100) <= chance;
   const isCrit = hit && crit > 0 && roll(rng, 1, 100) <= crit;
@@ -639,8 +691,27 @@ function strike(battle, actor, target, rng) {
     hit ? dealt : undefined,
   );
   if (!hit) return;
+  const prevHp = target.currentHp;
   takeDamage(target, dealt);
-  if (target.currentHp > 0) return;
+  const applied = Math.max(0, prevHp - target.currentHp);
+  if (applied > 0 && Gear.hasDemonEffect(actor, 1)) {
+    const healed = healLifesteal(actor, Math.round(applied * 0.25));
+    if (healed > 0) addEvent(battle, "vampirism", actor, target, healed);
+  }
+  if (applied > 0 && battle.enemyArmy && actor.groupId === PLAYER) {
+    const siphon = Gear.soulSiphonValue(actor);
+    if (siphon > 0) {
+      const mult = Gear.hasDemonEffect(actor, 5) ? 2 : 1;
+      battle.soulsEarned = (battle.soulsEarned || 0) + (applied / 100) * (siphon / 100) * mult;
+    }
+  }
+  if (target.currentHp > 0) {
+    if (Gear.hasDemonEffect(actor, 2)) {
+      target.stun = 2;
+      addEvent(battle, "paralyze", actor, target, 2);
+    }
+    return;
+  }
   addEvent(battle, "down", target);
   if (actor.groupId === PLAYER) actor.currentExp += battle.monsterLevel;
   const leader = side(battle.units, target).find(
@@ -651,6 +722,20 @@ function strike(battle, actor, target, rng) {
     exchange(leader, target);
     addEvent(battle, "reinforce", leader, target, leader.partyPosition);
   }
+}
+
+function strike(battle, actor, target, rng) {
+  if (Gear.hasDemonEffect(actor, 3)) {
+    const others = battle.units.filter(
+      (u) => u.groupId !== actor.groupId && u.partyPosition < 5 && u.currentHp > 0 && u.id !== target.id,
+    );
+    const list = [target, ...others];
+    for (const enemy of list) {
+      if (enemy.currentHp > 0) strikeOne(battle, actor, enemy, rng);
+    }
+    return;
+  }
+  strikeOne(battle, actor, target, rng);
 }
 
 function advance(battle, actorId) {
@@ -759,6 +844,7 @@ export function applyBattleResult(
     hours,
     fatigue: hours * 2,
     gold: won ? (Math.floor((battle.monsterLevel + 1) / 10) + 1) * 5 : 0,
+    souls: won && battle.enemyArmy ? Math.floor(battle.soulsEarned || 0) : 0,
     blood: won && portalStage === 1 ? battle.monsterLevel : 0,
     experience: won ? Math.max(2, battle.monsterLevel * 5) : 0,
     enemyRemaining: won
@@ -789,6 +875,11 @@ export function applyBattleResult(
     // Preserve zero and negative real HP even when vitality grew during this battle.
     if (fighter.health.damage >= fighter.battleBase)
       hero.health.damage = baseHp(hero) + woundDebt(fighter);
+    if (won && battle.enemyArmy && Gear.hasDemonEffect(hero, 4)) {
+      hero.health.damage = 0;
+      hero.health.bonusDamage = 0;
+      hero.health.peakDebt = 0;
+    }
     hero.partyPosition = startRanks.get(hero.id) ?? fighter.partyPosition;
     const previous = hero.level;
     if (won)
@@ -833,6 +924,18 @@ export function formatBattleEvent(battle, event, lang = "ru") {
     bandage: [
       `${actor} перевязывает раны и восстанавливает ${n} здоровья.`,
       `${actor} applies a bandage and recovers ${n} health.`,
+    ],
+    vampirism: [
+      `${actor} вытягивает ${n} здоровья (Вампиризм).`,
+      `${actor} drains ${n} health (Vampirism).`,
+    ],
+    paralyze: [
+      `${target} парализован на ${n} ход(а)!`,
+      `${target} is paralyzed for ${n} turns!`,
+    ],
+    stunned: [
+      `${actor} парализован и пропускает ход.`,
+      `${actor} is paralyzed and skips the turn.`,
     ],
     wait: [`${actor} пропускает ход.`, `${actor} waits.`],
     victory: ["Ваш отряд одержал победу.", "Your party won."],

@@ -9,9 +9,17 @@ const lv = n => t("ур. ", "Lv. ") + n;
 const tierMark = n => (n === 1 ? "T1" : n === 5 ? t("Все", "All") : "≤T" + n);
 const title = k => (k > 3 ? H.armourName(k - 3, lang) : H.weaponName(k, lang));
 const slotName = s => (s === "weapon" ? t("Оружие", "Weapons") : t("Броня", "Armour"));
-const tier = n =>
-  t(["", "Белый", "Зелёный", "Синий", "Фиолетовый", "Легендарный"],
-    ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"])[n];
+const tier = (n, i = null) => {
+  if (n === 6) {
+    if (i?.demonic) return t("Демонический", "Demonic");
+    if (i?.sacred) return t("Священный", "Sacred");
+    return t("Мифический", "Mythic");
+  }
+  return t(
+    ["", "Белый", "Зелёный", "Синий", "Фиолетовый", "Легендарный"],
+    ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"],
+  )[n];
+};
 const plus = n => (n > 0 ? "+" + n : String(n));
 const gold = n => icon("coins", 16) + " " + n;
 const name = h => esc(H.heroName(h, lang));
@@ -46,6 +54,7 @@ function bonusLabel(b) {
     ward: [t("Поглощение урона", "Damage absorb"), "+"],
     lightness: [t("Вес брони", "Armour weight"), "−"],
     fervor: [t("Урон", "Damage"), "+"],
+    soulSiphon: [t("Высасывание жизни", "Life siphon"), ""],
   };
   const [label, sign] = labels[b.key] || [b.key, "+"];
   return label + " " + sign + b.value + "%";
@@ -73,8 +82,10 @@ function saveViewMode(v) {
 function itemTip(i) {
   const k = i.equipmentClass + (i.slot === "armour" ? 3 : 0);
   const label = i.equipmentClass ? title(k) : t("Без доспеха", "Unarmoured");
-  const head = label + (i.tier ? " · " + t("Тир ", "Tier ") + i.tier + " (" + tier(i.tier) + ")" : "");
+  const head = label + (i.tier ? " · " + t("Тир ", "Tier ") + i.tier + " (" + tier(i.tier, i) + ")" : "");
   const mods = I.sortedBonuses(i).map(({ b }) => bonusLabel(b));
+  const eff = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
+  if (eff) mods.push((eff.curse ? "☠ " : "✦ ") + (lang === "ru" ? eff.ru + ": " + eff.descRu : eff.en + ": " + eff.descEn));
   return esc([head, ...mods].join("\n"));
 }
 function card(i, h = null, slot = i.slot, detail = false) {
@@ -91,18 +102,20 @@ function card(i, h = null, slot = i.slot, detail = false) {
       ].filter(Boolean).join(" · ")
     : "";
   const v = h ? I.stats(i, slot, h) : null;
-  return `<span class="ig-card tier-${i.tier || 0}">
+  const eff = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
+  const variantCls = i.demonic ? " is-demonic" : i.sacred ? " is-sacred" : "";
+  return `<span class="ig-card tier-${i.tier || 0}${variantCls}">
     <span class="ig-title">${i.equipmentClass ? art(k) : icon("shield", 28)}
       <span class="ig-title-text"><strong>${label}</strong>
-      <small>${i.tier ? t("Тир ", "Tier ") + i.tier + " · " + tier(i.tier) : t("Без предмета", "Empty slot")}</small></span>
+      <small>${i.tier ? t("Тир ", "Tier ") + i.tier + " · " + tier(i.tier, i) : t("Без предмета", "Empty slot")}</small></span>
       ${i.locked ? icon("lock", 17) : ""}</span>
     ${i.tier ? `<span class="ig-tier-pill" aria-hidden="true">T${i.tier}</span>` : ""}
     ${traits ? `<span class="ig-base">${traits}</span>` : ""}
     ${v && (i.tier || i.level)
       ? `<small class="ig-hero-val">${slot === "weapon" ? t("На герое: база ", "On hero: base ") : t("На герое: HP ", "On hero: HP ")}<b>${v.base}</b> · ${t("Иниц. ", "Init. ")}<b>${plus(v.initiative)}</b>${detail ? " (" + t("вес ", "wt ") + v.weight + (v.initGain ? ", +" + v.initGain : "") + ")" : ""}</small>`
       : ""}
-    ${I.sortedBonuses(i, slot).map(({ b }) => '<span class="ig-mod">' + bonusLabel(b) + "</span>").join("")}
-    ${i.tier === 5 ? '<small class="ig-t5-note">' + t("Особый навык · пока пусто", "Unique skill · empty") + "</small>" : ""}
+    ${I.sortedBonuses(i, slot).map(({ b }) => '<span class="ig-mod' + (b.key === "soulSiphon" ? " ig-mod-siphon" : "") + '">' + bonusLabel(b) + "</span>").join("")}
+    ${eff ? `<span class="ig-demon-eff${eff.curse ? " is-curse" : ""}"><b>${eff.curse ? "☠ " : "✦ "}${esc(lang === "ru" ? eff.ru : eff.en)}</b><small>${esc(lang === "ru" ? eff.descRu : eff.descEn)}</small></span>` : ""}
   </span>`;
 }
 
@@ -114,6 +127,7 @@ const tabNames = () => ({
   pile: t("Кузня", "Smithy"),
   store: t("Хранилище", "Storage"),
   work: t("Мастерская", "Workshop"),
+  demon: t("Демоническая кузня", "Demonic Forge"),
 });
 const selectedHero = (g, u) => I.inTown(g) && (W.crew(g).find(h => h.id === u.hero) || W.crew(g)[0]);
 function find(g, id) {
@@ -126,7 +140,7 @@ function find(g, id) {
 }
 
 function filtered(g, u, h) {
-  if (u.tab === "work" && u.workMode === "reforge") return [];
+  if ((u.tab === "work" && u.workMode === "reforge") || u.tab === "demon") return [];
   const wornIds = new Set(h ? I.slots.map(s => h[s]?.id).filter(Boolean) : []);
   const list = u.tab === "work"
     ? [...g.forge.pile, ...g.forge.store, ...(h ? I.slots.map(s => h[s]).filter(i => i.id) : [])]
@@ -201,7 +215,7 @@ function roster(g, u, h) {
         (s === "armour" && wrongArmour(h.weapon, i) ? '<b class="ig-mismatch">' + t("Нет комплекта", "No set bonus") + "</b>" : ""),
         u.selected === i.id && !!i.id,
         false,
-        "ig-worn-chip tier-" + (i.tier || 0),
+        "ig-worn-chip tier-" + (i.tier || 0) + (i.demonic ? " is-demonic" : i.sacred ? " is-sacred" : ""),
       );
     }).join("")}</div></div>`;
 }
@@ -321,8 +335,12 @@ function selection(g, u, h, i) {
 function mergePanel(g, u, i) {
   const wearer = I.owner(g, i);
   const candidates = [...g.forge.pile, ...g.forge.store].filter(d => I.compatible(i, d));
-  const d = candidates.find(q => q.id === u.donor), price = I.mergePrice(i);
+  const d = candidates.find(q => q.id === u.donor);
   const picks = d ? [...i.bonuses, ...d.bonuses] : [];
+  const hasSiphonPick = !i.demonic || u.picks.some(x => picks[x]?.key === "soulSiphon");
+  const canConfirmMerge = u.picks.length === i.tier - 1 && hasSiphonPick;
+  const effA = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
+  const effB = d?.demonEffect ? I.demonEffectInfo(d.demonEffect) : null;
   return `<div class="ig-work">
     <div>${card(i, wearer, i.slot, true)}
       <div class="ig-line">${lock(i)}${button("back", t("Другой предмет", "Change item"))}</div>
@@ -336,6 +354,10 @@ function mergePanel(g, u, i) {
       : `<small>${t("Донор исчезнет. Выберите предмет.", "The donor will be consumed. Choose one.")}</small>
         <div class="ig-donors">${candidates.map(q => itemButton(g, q, d === q, true, "donor")).join("")}</div>
         ${d ? `<h4>${t("Оставить свойства", "Keep bonuses")} · ${u.picks.length}/${i.tier - 1}</h4>
+          ${i.demonic ? `<div class="ig-demon-merge-note">${t(
+            "Демоническое слияние: «Высасывание жизни» обязательно должно быть выбрано (нельзя удалить — только усилить).",
+            "Demonic merge: Life Siphon is mandatory (cannot be removed, only upgraded).",
+          )}${effA && effB ? "<br>" + t("Уникальное свойство (случайно 50/50): ", "Unique effect (50/50 random): ") + "<b>" + esc(lang === "ru" ? effA.ru : effA.en) + "</b> / <b>" + esc(lang === "ru" ? effB.ru : effB.en) + "</b>" : ""}</div>` : ""}
           <div class="ig-choices">${[i, d].map((q, n) => "<div><small>" + (n ? t("Донор", "Donor") : t("Основа", "Base item")) + "</small>" +
             I.sortedBonuses(q).map(({ b, idx: j }) => {
               const k = n * i.bonuses.length + j;
@@ -343,9 +365,65 @@ function mergePanel(g, u, i) {
                 u.picks.length >= i.tier - 1 && !u.picks.some(x => picks[x].key === b.key));
             }).join("") + "</div>").join("")}</div>
           <div class="ig-line">${button(u.confirm === "merge" ? "merge" : "ask:merge",
-            u.confirm === "merge" ? t("Подтвердить слияние", "Confirm merge") : t("Объединить · Бесплатно", "Merge · Free"), "hammer", u.picks.length === i.tier - 1, "primary")}
+            u.confirm === "merge" ? t("Подтвердить слияние", "Confirm merge") : t("Объединить · Бесплатно", "Merge · Free"), "hammer", canConfirmMerge, "primary")}
             ${u.confirm === "merge" ? button("cancel", t("Отмена", "Cancel")) : ""}</div>` : ""}`}
     </div></div>`;
+}
+
+function demonicForgePanel(g, u) {
+  const c = W.siteAt(g);
+  const inOwnCity = !W.isShadow(W.party(g)) && c?.type === "city" && !(c.factionId > 0);
+  const cost = W.DARK_COSTS.demonicForge;
+  const ess = g.darkEssence || 0;
+  const pop = inOwnCity ? c.humans : 0;
+  const kind = Number(u.demonKind) >= 1 && Number(u.demonKind) <= 6 ? Number(u.demonKind) : 1;
+  const canForge = inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
+  const created = u.demonForged ? find(g, u.demonForged) : null;
+  const resultBox = created
+    ? `<div class="ig-inspect ig-forged ig-demon-result">
+        <div class="ig-forged-head"><b>${t("Выковано в Демонической кузне · добавлено в Хранилище", "Forged in Demonic Forge · added to Storage")}</b>
+          <div class="ig-line">${lock(created)}${button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag")}</div></div>
+        ${card(created, null, created.slot, true)}</div>`
+    : "";
+  const why = !inOwnCity
+    ? t("Заведите выбранный отряд в своё поселение.", "Bring the selected company into one of your cities.")
+    : !I.maximum(g)
+      ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
+      : ess < cost.essence
+        ? t("Недостаточно Тёмной Эссенции (" + ess + "/" + cost.essence + ").", "Not enough Dark Essence (" + ess + "/" + cost.essence + ").")
+        : pop < cost.humans + 1
+          ? t("В этом городе мало жителей (" + pop + ", нужно от " + (cost.humans + 1) + ").", "Not enough residents here (" + pop + ", need at least " + (cost.humans + 1) + ").")
+          : "";
+  return `${resultBox}
+    <div class="ig-demon-panel">
+      <div class="ig-demon-head">
+        <div>
+          <h3>${t("Демоническая кузня · Тир 6", "Demonic Forge · Tier 6")}</h3>
+          <small>${t(
+            "Ковка вплавляет Тёмную Эссенцию и жертву жителей в снаряжение 6-го тира. У оружия и доспехов один стат заменяется обязательным «Высасыванием жизни» (добыча Душ с армий королевств). Демоническое оружие также получает 1 из 9 уникальных свойств (даров или проклятий).",
+            "Infuses Dark Essence and sacrificed residents into Tier 6 gear. One affix on both weapons and armour becomes mandatory Life Siphon (harvests Souls from kingdom armies). Demonic weapons also roll 1 of 9 unique effects (boons or curses).",
+          )}</small>
+        </div>
+        <div class="ig-demon-stats">
+          <span><small>${t("Тёмная Эссенция", "Dark Essence")}</small><b>${ess}</b></span>
+          <span><small>${inOwnCity ? esc(W.siteName(c, lang)) : t("Город", "City")}</small><b>${inOwnCity ? pop + t(" жит.", " pop") : "—"}</b></span>
+          <span><small>${t("Недоверие", "Distrust")}</small><b>${(g.reputation || 0) > 0 ? "+" + g.reputation : (g.reputation || 0)}%</b></span>
+        </div>
+      </div>
+      <div class="ig-demon-kinds">${[1, 2, 3, 4, 5, 6].map(k => `
+        <button type="button" class="ig-demon-kind" data-act="ig:demonKind:${k}" aria-pressed="${kind === k}">
+          ${art(k)}
+          <b>${title(k)}</b>
+          <small>${k <= 3 ? t("Оружие · +свойство", "Weapon · +effect") : t("Доспех · высасывание", "Armour · siphon")}</small>
+        </button>`).join("")}</div>
+      <div class="ig-demon-footer">
+        <div class="ig-demon-cost">
+          <span>${t("Цена: ", "Cost: ")}<b>${cost.essence} ${t("Эссенции", "Essence")}</b> · <b>${cost.humans} ${t("жителей", "residents")}</b> · <b>+${cost.rep}% ${t("недоверия", "distrust")}</b></span>
+          ${why ? `<small class="ig-demon-why">${why}</small>` : ""}
+        </div>
+        ${button("forgeDemon", t("Выковать ", "Forge ") + title(kind) + " (T6)", "hammer", canForge, "primary ig-demon-btn")}
+      </div>
+    </div>`;
 }
 
 function itemButton(g, i, on, source, action = "item") {
@@ -461,9 +539,15 @@ export function forgeDialog(g, ui) {
   const work = u.tab === "work", workMode = u.workMode || "reforge";
   const batch = u.tab === "store" && u.recycle;
   const list = filtered(g, u, h);
+  const hasDemonTab = !!(max && (g.magicUnlocked || (g.darkEssence || 0) > 0));
+  const visibleTabs = max
+    ? hasDemonTab
+      ? ["pile", "store", "work", "demon"]
+      : ["pile", "store", "work"]
+    : ["store"];
   const tabLabel = k =>
-    tabs[k] + (k === "pile" ? " · " + f.pile.length + "/150" : k === "store" ? " · " + f.store.length : k === "work" && reforgeCount ? " · " + reforgeCount : "");
-  const toolbar = `<div class="ig-top"><div class="ig-line">${(max ? ["pile", "store", "work"] : ["store"]).map(k => chip("tab:" + k, tabLabel(k), u.tab === k)).join("")}</div>
+    tabs[k] + (k === "pile" ? " · " + f.pile.length + "/150" : k === "store" ? " · " + f.store.length : k === "work" && reforgeCount ? " · " + reforgeCount : k === "demon" ? " · " + (g.darkEssence || 0) : "");
+  const toolbar = `<div class="ig-top"><div class="ig-line">${visibleTabs.map(k => chip("tab:" + k, tabLabel(k), u.tab === k, false, k === "demon" ? "ig-tab-demon" : "")).join("")}</div>
     <b>${gold(g.gold)}</b></div>`;
   const storeBar = u.tab === "store"
     ? `<div class="ig-store-bar"><small>${t("Содержимое хранилища переходит в следующий мир.", "Storage travels to the next world.")}</small>${f.store.length ? chip("recycle", batch ? t("Выйти без утилизации", "Exit without recycling") : t("Утилизация", "Recycle"), !!batch) : ""}</div>`
@@ -494,6 +578,7 @@ export function forgeDialog(g, ui) {
   </div>`;
   const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], kindPressed(k))).join("")}</div>${viewSwitch}</div>`;
 
+  if (u.tab === "demon") return `<div class="ig">${toolbar}${demonicForgePanel(g, u)}</div>`;
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
   if (work && workMode === "reforge") return `<div class="ig">${toolbar}${workBar}${filters}${reforgePanel(g, u)}</div>`;
   return `<div class="ig">
@@ -537,7 +622,19 @@ export function handleForge(g, ui, cmd, arg) {
   switch (cmd) {
     case "tab":
       if (arg !== "store" && !I.maximum(g)) return;
-      u.tab = arg; u.kind = ""; u.recycle = null; u.forged = 0; reset(u); break;
+      u.tab = arg; u.kind = ""; u.recycle = null; u.forged = 0; u.demonForged = 0; reset(u); break;
+    case "demonKind":
+      if (n >= 1 && n <= 6) u.demonKind = n;
+      break;
+    case "forgeDemon": {
+      const k = Number(u.demonKind) >= 1 && Number(u.demonKind) <= 6 ? Number(u.demonKind) : 1;
+      const res = W.forgeDemonicItem(g, k);
+      if (res.ok && res.item) {
+        u.demonForged = res.item.id;
+        changed = true;
+      }
+      break;
+    }
     case "workMode":
       if (!["reforge", "merge"].includes(arg)) return;
       u.workMode = arg; u.forged = 0; reset(u); break;
@@ -673,7 +770,7 @@ export function handleForge(g, ui, cmd, arg) {
       break;
     }
     case "merge":
-      if (confirm === "merge" && i && I.merge(g, i, find(g, u.donor), u.picks)) { reset(u, i.id); changed = true; }
+      if (confirm === "merge" && i && I.merge(g, i, find(g, u.donor), u.picks, () => W.random(g))) { reset(u, i.id); changed = true; }
       break;
   }
   const cur = selectedHero(g, u);
