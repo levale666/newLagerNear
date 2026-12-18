@@ -204,7 +204,10 @@
 .ig-card .ig-title {display:flex;gap:9px;color:var(--rarity);margin-bottom:3px}
 .ig-title .ic {margin-left:auto;flex:none}
 .ig-title strong {font-size:1.02em}
-.ig-art {width:45px;height:45px;flex:none;color:inherit;filter:drop-shadow(0 2px 2px #0009)}
+.ig-art {width:46px;height:46px;flex:none;color:inherit;filter:drop-shadow(0 2px 3px #000a)}
+.ig-art-img {border-radius:7px;object-fit:cover;background:#0a1524;border:1px solid color-mix(in srgb,var(--rarity,#93b2d2) 55%,#16263a)}
+.ig-demon-kind .ig-art-img {width:68px;height:68px;border-radius:9px;border-color:#d946ef66}
+.ig-worn .ig-art-img {border-radius:5px}
 .ig-card .ig-title small {color:inherit;font-size:.88em}
 .ig-card .ig-scaled {color:#ffd08a}
 .ig-card .ig-base {border-top:1px solid #baced32e;padding-top:5px;font-size:.94em}
@@ -375,8 +378,8 @@
   justify-content: center;
 }
 .ig-grid.ig-view-icons .ig-card .ig-art {
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
 }
 .ig-grid.ig-view-icons .ig-card .ig-title-text,
 .ig-grid.ig-view-icons .ig-card .ig-base,

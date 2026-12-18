@@ -30,17 +30,9 @@ const button = (action, label, ic = "", enabled = true, cls = "soft") =>
 const options = (action, list, current, label) =>
   list.map(n => chip(action + ":" + n, label(n), current === n)).join("");
 
-const gearArt = [
-  "",
-  '<path fill="#b1d6ef" d="M21 37 46 9 59 5 55 18 27 43Z"/><path fill="#53709a" d="M25 40 59 5 55 18 27 43Z"/><path d="M23 37 52 10" stroke="white"/><path fill="#754025" d="m7 52 14-15 6 6-15 14Z"/><path fill="#edbc59" d="M10 31 17 32 32 47 33 54 27 51 25 45 19 39 13 37ZM4 54 10 50 14 57 8 61Z"/><path fill="currentColor" d="m19 39 3-3 6 5-5 4Z"/>',
-  '<path stroke="#eee4b8" fill="none" d="M9 7 55 54"/><path fill="#ae6430" stroke="#f3c672" d="M8 5Q4 13 12 21T18 43L27 49Q36 42 45 51T58 54Q48 52 44 44L30 40 23 33 19 20Q8 12 8 5Z"/><path stroke="#ffe29c" stroke-width="3" d="m7 57 45-45"/><path fill="#d0e6fd" d="m43 13 15-7-7 15-1-8Z"/><path fill="currentColor" d="m6 60 2-10 8-6-2 6 6-2-6 9Z"/>',
-  '<path stroke="#824624" stroke-width="6" d="M6 59 44 21"/><path fill="#f3cb77" stroke-width="2" d="M5 57 43 19"/><path fill="#d3983f" d="m28 31 7-7-4-10 6-9-1 12 11 10 12-1-10 6-10-3-6 7Z"/><path fill="currentColor" stroke="#fae8c0" d="m41 9 15-5-3 15-9 2-5-5Z"/><path fill="#fff" d="m44 12 9-5-4 9Z"/>',
-  '<path fill="#637da1" d="M18 8 27 5 32 12 38 5 47 8 59 22 49 28 47 55 32 60 17 55 15 28 5 22Z"/><path fill="#b8d8ef" d="M14 18 28 19 32 26 37 19 50 18 46 35 32 42 18 35Z"/><path fill="#465679" d="M32 26 46 21 44 33 32 42Z"/><path stroke="#ffd179" fill="none" stroke-width="3" d="M18 40 32 46 46 40M17 49 32 55 47 49M18 8 32 19 47 8"/><path fill="currentColor" d="m32 23 5 6-5 7-5-7Z"/>',
-  '<path fill="#9d542c" d="M17 5 27 7 32 20 38 7 47 5 51 17 45 28 49 54 35 59 32 54 29 59 15 54 19 28 13 17Z"/><path fill="#603423" d="m17 5 15 15 15-15-3 16-12 10-12-10Z"/><path stroke="#df9f50" fill="none" stroke-width="3" d="m20 9 12 19 12-19M18 28l28 12m0-12L18 40M16 46h32"/><rect fill="currentColor" x="27" y="40" width="10" height="10"/>',
-  '<path fill="#4b4389" d="M22 6 32 3 42 6 45 15 54 20 61 42 49 46 42 31 51 58 13 58 22 31 15 46 3 42 10 20 19 15Z"/><path fill="#151635" d="m22 16 4-7 6-2 6 2 4 7-10 9Z"/><path d="M19 15 32 28 45 15M20 37h24M25 58l7-21 7 21M5 38l11 4m32 0 11-4" fill="none" stroke="#efbe6b" stroke-width="2"/><path fill="currentColor" d="m32 22 5 6-5 7-5-7Z"/>',
-];
-function art(k) {
-  return '<svg class="ig-art" aria-hidden="true" viewBox="0 0 64 64" stroke="#151e2c" stroke-linejoin="round">' + gearArt[k] + "</svg>";
+function art(k, i = null) {
+  const prefix = i?.demonic ? "gear-demon" : i?.sacred ? "gear-sacred" : "gear";
+  return '<img class="ig-art ig-art-img" src="assets/' + prefix + "-" + k + '.webp" alt="" draggable="false">';
 }
 
 function bonusLabel(b) {
@@ -105,7 +97,7 @@ function card(i, h = null, slot = i.slot, detail = false) {
   const eff = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
   const variantCls = i.demonic ? " is-demonic" : i.sacred ? " is-sacred" : "";
   return `<span class="ig-card tier-${i.tier || 0}${variantCls}">
-    <span class="ig-title">${i.equipmentClass ? art(k) : icon("shield", 28)}
+    <span class="ig-title">${i.equipmentClass ? art(k, i) : icon("shield", 28)}
       <span class="ig-title-text"><strong>${label}</strong>
       <small>${i.tier ? t("Тир ", "Tier ") + i.tier + " · " + tier(i.tier, i) : t("Без предмета", "Empty slot")}</small></span>
       ${i.locked ? icon("lock", 17) : ""}</span>
@@ -210,7 +202,7 @@ function roster(g, u, h) {
       const i = h[s], k = i.equipmentClass + (s === "weapon" ? 0 : 3);
       return chip(
         "slot:" + s,
-        (i.equipmentClass ? art(k) : icon("shield")) +
+        (i.equipmentClass ? art(k, i) : icon("shield")) +
         (i.equipmentClass ? title(k) + (i.tier ? " · T" + i.tier : "") : t("Без брони", "No armour")) +
         (s === "armour" && wrongArmour(h.weapon, i) ? '<b class="ig-mismatch">' + t("Нет комплекта", "No set bonus") + "</b>" : ""),
         u.selected === i.id && !!i.id,
@@ -414,7 +406,7 @@ function demonicForgePanel(g, u) {
       </div>
       <div class="ig-demon-kinds">${[1, 2, 3, 4, 5, 6].map(k => `
         <button type="button" class="ig-demon-kind" data-act="ig:demonKind:${k}" aria-pressed="${kind === k}">
-          ${art(k)}
+          ${art(k, { demonic: true })}
           <b>${title(k)}</b>
           <small>${k <= 3 ? t("Оружие · +свойство", "Weapon · +effect") : t("Доспех · высасывание", "Armour · siphon")}</small>
         </button>`).join("")}</div>

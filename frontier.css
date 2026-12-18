@@ -3416,6 +3416,35 @@
   border-color: #e879f9 !important;
   box-shadow: 0 0 0 1.5px #ef444499, 0 0 12px #a855f788;
 }
+.portrait.boss-portrait {
+  border-color: #f43f5e !important;
+  box-shadow: 0 0 0 2px #a855f7aa, 0 0 16px #e11d4899;
+}
+.kingdoms-head {
+  background:
+    linear-gradient(95deg, #0d1a2de0 12%, #14223999 54%, #0d1a2de0 100%),
+    url(assets/kingdoms-banner.webp) 50% 46% / cover !important;
+  border-color: #d6b26f55 !important;
+}
+.kingdoms-head.is-crusade {
+  background:
+    linear-gradient(95deg, #240914e0 12%, #310d1b88 54%, #1d0812e0 100%),
+    url(assets/crusade-banner.webp) 50% 40% / cover !important;
+  border-color: #f43f5e88 !important;
+}
+.k-crusade-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.58em;
+  font-weight: 800;
+  vertical-align: middle;
+  background: #6b0f24;
+  color: #ffd0d9;
+  border: 1px solid #fb7185aa;
+  letter-spacing: 0.02em;
+}
 .mh-badge {
   display: inline-block;
   padding: 1px 7px;
@@ -3663,7 +3692,10 @@
 }
 .rep-panel.rep-crusade {
   border-color: #f43f5eaa;
-  box-shadow: inset 0 0 24px #be123c28;
+  background:
+    linear-gradient(95deg, #240914e0 10%, #2a0c1888 55%, #160914e6 100%),
+    url(assets/crusade-banner.webp) 50% 42% / cover;
+  box-shadow: inset 0 0 24px #be123c33;
 }
 .rep-top {
   display: flex;

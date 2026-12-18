@@ -2700,6 +2700,8 @@ function action(value) {
         enemyPartyId: e.id,
         kingdomArmy: isArmy,
         enemyFactionId: e.factionId || 0,
+        boss: !isArmy && !!e.boss,
+        shadowBoss: !isArmy && !!e.shadowBoss,
         rng,
       });
       if (b.status === "invalid") {

@@ -66,6 +66,13 @@ export const kingdomSoldiers = [
   [3, "Верховный архимаг", "High archmage"],
 ];
 
+export const bossBestiary = [
+  [0, "Страж Врат", "Rift Guardian"],
+  [1, "Владыка миазмов", "Miasma Overlord"],
+  [2, "Жнец Пелены", "Veil Reaper"],
+  [3, "Астральный архидемон", "Astral Archdemon"],
+];
+
 const ruleText = {
   fiveFighters: [
     "Поставьте в строй от одного до пяти героев.",
@@ -215,6 +222,7 @@ export function createMonsterPack(
   enemyPartyId = -1,
   rng = Math.random,
   kingdomArmy = false,
+  { boss = false, shadowBoss = false } = {},
 ) {
   const { globalLevel, smallLevel } = monsterLevels(strength);
   const available = [[], [], [], []];
@@ -276,6 +284,11 @@ export function createMonsterPack(
     const [portrait] = pool.splice(roll(() => appearance, 0, pool.length - 1), 1);
     const [, nameRu, nameEn] = bestiary[portrait];
     Object.assign(monster, { portrait, nameRu, nameEn, name: nameRu });
+    if ((boss || shadowBoss) && partyPosition === 1) {
+      const bp = shadowBoss ? 1 + (Math.abs(Math.trunc(enemyPartyId || 0)) % 3) : 0;
+      const [, bRu, bEn] = bossBestiary[bp];
+      Object.assign(monster, { bossPortrait: bp, nameRu: bRu, nameEn: bEn, name: bRu });
+    }
     return monster;
   });
 }
@@ -465,7 +478,7 @@ function addEvent(battle, code, actor, target, value) {
 export function createBattle(
   heroes,
   monsterLevel,
-  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, enemyFactionId = 0 } = {},
+  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, enemyFactionId = 0, boss = false, shadowBoss = false } = {},
 ) {
   const fighters = structuredClone(fightersOf(heroes, partyId));
   assignFormation(fighters, partyId);
@@ -478,7 +491,7 @@ export function createBattle(
       log: [],
     };
   const strength = Math.max(0, Math.trunc(monsterLevel));
-  const monsters = createMonsterPack(strength, enemyPartyId, rng, kingdomArmy);
+  const monsters = createMonsterPack(strength, enemyPartyId, rng, kingdomArmy, { boss, shadowBoss });
   const battle = {
     units: [...fighters, ...monsters],
     round: 1,

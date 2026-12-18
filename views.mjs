@@ -2690,13 +2690,19 @@ export function kingdomsView(g, ui) {
       ) +
       "</p>";
 
+  const isCrusade = (g.reputation || 0) >= 200;
   return (
     '<main class="page kingdoms-page' +
     (tab === "map" ? " polmap-mode" : "") +
     '">' +
-    '<div class="kingdoms-head"><h2>' +
+    '<div class="kingdoms-head' +
+    (isCrusade ? " is-crusade" : "") +
+    '"><h2>' +
     t("Королевства мира #", "Kingdoms of World #") +
     W.worldNumber(g) +
+    (isCrusade
+      ? ' <span class="k-crusade-badge">' + t("⚔ Крестовый поход (+200%)", "⚔ Crusade (+200%)") + "</span>"
+      : "") +
     '</h2><div class="kingdoms-summary">' +
     "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
     "<span>" + t("Городов: ", "Towns: ") + "<b>" + allAiCities.length + "</b></span>" +
