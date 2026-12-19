@@ -937,55 +937,17 @@ export function advice(g) {
 
 export function cargo(p) {
   return W.RES.filter((k) => p.res[k])
-    .map((k) => resource(k) + " × " + p.res[k])
+    .map((k) => resource(k) + ": " + p.res[k])
     .join(" · ");
 }
 export function delivery(g, c) {
-  const p = party(g),
-    block = townBlock(g, c);
-  if (!sum(p.res))
-    return t(
-      "Рюкзаки пусты. Соберите местный ресурс.",
-      "Bags empty. Gather local supplies.",
-    );
-  const keys = W.RES.filter((k) => p.res[k]);
-  const ready = keys.filter(
-    (k) => p.res[k] + c.resourseCurrent[k] >= c.resourseNeed[k],
-  );
-  const change = {
-    food: t("Расход еды −1 в день", "Food use −1 per day"),
-    wood: t(
-      "Прирост с едой +1 житель в день",
-      "Growth with food +1 resident per day",
-    ),
-    ore: t("Кузница · ур. ", "Smithy · Lv. ") + (c.resourseLevel.ore + 1),
-    herbs: t("Быстрее лечение на отдыхе", "Faster healing at rest"),
-    gems: t("Оборона +1", "Defence +1"),
-    stones: t("Дороги · ур. ", "Roads · Lv. ") + (c.resourseLevel.stones + 1),
-  };
-  const forecast = ready.length
-    ? t("По текущим ценам хватит на ", "At current costs, enough for ") +
-      ready.map((k) => change[k]).join(" · ")
-    : "";
-  return (
-    t("Весь груз · ", "Entire cargo · ") +
-    cargo(p) +
-    "<br>" +
-    t("В городе · ", "Town · ") +
-    keys
-      .map(
-        (k) =>
-          resource(k) +
-          " " +
-          c.resourseCurrent[k] +
-          " → " +
-          (c.resourseCurrent[k] + p.res[k]) +
-          " / " +
-          c.resourseNeed[k],
-      )
-      .join(" · ") +
-    (block || forecast ? "<br>" + (block || forecast) : "")
-  );
+  const p = party(g);
+  if (!sum(p.res)) return t("Рюкзаки пусты. Соберите местный ресурс.", "Bags empty. Gather local supplies.");
+  const ready = W.RES.filter(k => p.res[k] && c.resourseCurrent[k] < c.resourseNeed[k] &&
+    p.res[k] + c.resourseCurrent[k] >= c.resourseNeed[k]);
+  return t("Весь груз: ", "Entire cargo: ") + cargo(p) +
+    (ready.length && !c.hub && !townBlock(g,c)
+      ? "<br>" + t("Даст прирост: ", "Will upgrade: ") + ready.map(k => resource(k)).join(", ") : "");
 }
 function reportLine(kind, text) {
   const symbol = {battle:"swords",heal:"heart",build:"castle",stock:"bag",time:"clock",event:"book"}[kind];

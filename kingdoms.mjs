@@ -413,27 +413,8 @@ export function defaultPoliticalCam(g, cssW, cssH, mode = "seen") {
   };
 }
 
-export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
-  if (!canvas || !g) return { hotspots: [], cam: null };
-  const rect = canvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(320, Math.floor(rect.width || 1100));
-  const cssH = Math.max(320, Math.floor(rect.height || 680));
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
+export function influenceGrid(g) {
   const N = g.size;
-  const view = cam || defaultPoliticalCam(g, cssW, cssH, "seen");
-  const cell = view.scale;
-  const mapPx = N * cell;
-  const ox = cssW / 2 - (view.cx - 0.5) * cell;
-  const oy = cssH / 2 - (view.cy - 0.5) * cell;
-
-  ctx.fillStyle = "#08111f";
-  ctx.fillRect(0, 0, cssW, cssH);
-
   // Build faction lookup and influence ownership grid (-1 = unclaimed, 0 = player, >0 = kingdomId)
   const owner = new Int32Array(N * N).fill(-1);
   const bestD2 = new Float32Array(N * N).fill(1e9);
@@ -465,6 +446,89 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
       }
     }
   }
+
+  return { owner, allCities, colorByFaction };
+}
+
+// Draw exposed tile edges only. Both maps use the same ownership calculation.
+export function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds, selected = null) {
+  const n = g.size, paths = new Map(), front = new Path2D();
+  const colors = new Map([[0, "#efc76c"], ...g.kingdoms.map(k => [k.id,k.color])]);
+  ctx.save();
+  for (let y = bounds.top; y <= bounds.bottom; y++) {
+    for (let x = bounds.left; x <= bounds.right; x++) {
+      const i = (y - 1) * n + x - 1, id = owner[i];
+      if (id < 0 || !g.seen[i] || (selected != null && id !== selected)) continue;
+      const l = ox + (x-1)*cell, t = oy + (y-1)*cell, r = l+cell, b = t+cell;
+      if (!paths.has(id)) paths.set(id, new Path2D());
+      const path = paths.get(id);
+      let contested = false;
+      function edge(j, x1,y1,x2,y2) {
+        const other = owner[j] ?? -1;
+        if (id === other) return;
+        path.moveTo(x1,y1);
+        path.lineTo(x2,y2);
+        if (selected == null && other >= 0 && g.seen[j] && isAtWar(g,id,other)) contested = true;
+      }
+      edge(x > 1 ? i-1 : -1,l,t,l,b);
+      edge(x < n ? i+1 : -1,r,t,r,b);
+      edge(i-n,l,t,r,t);
+      edge(i+n,l,b,r,b);
+      if (selected != null) {
+        ctx.fillStyle = colors.get(id) + "2e";
+        ctx.fillRect(l,t,cell,cell);
+      } else if (contested) {
+        ctx.fillStyle = "#ff153f66";
+        ctx.fillRect(l,t,cell,cell);
+        front.moveTo(l,b); front.lineTo(r,t);
+        front.moveTo(l,t+cell/2); front.lineTo(l+cell/2,t);
+        front.moveTo(l+cell/2,b); front.lineTo(r,t+cell/2);
+      }
+    }
+  }
+  ctx.lineCap = "round";
+  for (const [id,path] of paths) {
+    if (selected != null) {
+      ctx.strokeStyle = "#0a1422";
+      ctx.lineWidth = 5;
+      ctx.stroke(path);
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        ctx.globalAlpha = .82 + .18 * Math.sin(performance.now()/400);
+      ctx.shadowBlur = 8;
+      ctx.shadowColor = colors.get(id);
+    }
+    ctx.strokeStyle = colors.get(id);
+    ctx.lineWidth = selected == null ? 1.4 : 3;
+    ctx.stroke(path);
+  }
+  ctx.strokeStyle = "#ff4359";
+  ctx.lineWidth = Math.min(3, Math.max(1.3, cell * .13));
+  ctx.stroke(front);
+  ctx.restore();
+}
+
+export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
+  if (!canvas || !g) return { hotspots: [], cam: null };
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(320, Math.floor(rect.width || 1100));
+  const cssH = Math.max(320, Math.floor(rect.height || 680));
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const N = g.size;
+  const view = cam || defaultPoliticalCam(g, cssW, cssH, "seen");
+  const cell = view.scale;
+  const mapPx = N * cell;
+  const ox = cssW / 2 - (view.cx - 0.5) * cell;
+  const oy = cssH / 2 - (view.cy - 0.5) * cell;
+
+  ctx.fillStyle = "#08111f";
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  const { owner, allCities, colorByFaction } = influenceGrid(g);
 
   // Paint map pixel buffer cleanly onto an offscreen N×N canvas then upscale crisply
   const off = document.createElement("canvas");
@@ -533,6 +597,15 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
   ctx.strokeRect(ox, oy, mapPx, mapPx);
   ctx.restore();
 
+  const overlay = canvas.parentElement?.querySelector(".political-fronts");
+  if (overlay) {
+    overlay.width = canvas.width;
+    overlay.height = canvas.height;
+    const lines = overlay.getContext("2d");
+    lines.setTransform(dpr,0,0,dpr,0,0);
+    paintFrontiers(lines, g, owner, cell, ox, oy, { left:1, top:1, right:N, bottom:N });
+  }
+
   // Collect centroids of explored cities per faction for crisp labels & click hotspots
   const groups = new Map();
   for (const c of allCities) {
@@ -563,6 +636,28 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
     if ((c.humans || 0) > (grp.best.humans || 0)) grp.best = c;
   }
 
+  // Mark how many more tiles would trigger a border conflict.
+  const nearPairs = new Map();
+  const known = allCities.filter(c => g.seen[(c.y-1)*N+c.x-1]);
+  for (let i = 0; i < known.length; i++) for (let j = 0; j < i; j++) {
+    const a = known[i], b = known[j], u = a.factionId || 0, v = b.factionId || 0;
+    const gap = Math.abs(a.x-b.x) + Math.abs(a.y-b.y) - 5;
+    if (u === v || gap < 1 || gap > 3 || isAtWar(g,u,v)) continue;
+    const key = Math.min(u,v) + ":" + Math.max(u,v);
+    if ((nearPairs.get(key)?.gap ?? 4) > gap) nearPairs.set(key,{a,b,gap});
+  }
+  ctx.save();
+  ctx.font = "bold 12px system-ui";
+  ctx.textAlign = "center";
+  for (const {a,b,gap} of nearPairs.values()) {
+    const x = ox + (a.x+b.x-1)*cell/2, y = oy + (a.y+b.y-1)*cell/2;
+    ctx.fillStyle = "#241a0e";
+    ctx.fillRect(x-11,y-9,22,18);
+    ctx.fillStyle = "#ffd179";
+    ctx.fillText("+" + gap,x,y+4);
+  }
+  ctx.restore();
+
   // Draw active war lines between centroids of discovered factions
   ctx.save();
   ctx.strokeStyle = "rgba(255, 86, 110, 0.78)";
@@ -589,8 +684,8 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
   // Draw faction labels & return clickable hotspots
   const hotspots = [];
   for (const grp of groups.values()) {
-    const cx = grp.sx / grp.w,
-      cy = grp.sy / grp.w;
+    const cx = grp.sx / grp.w;
+    let cy = grp.sy / grp.w;
     if (cx < -120 || cx > cssW + 120 || cy < -40 || cy > cssH + 40) continue;
     const k = grp.fid > 0 ? kingdomById(g, grp.fid) : null;
     const label =
@@ -606,6 +701,16 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const tw = ctx.measureText(label).width + 18;
+    // Keep neighbouring labels and click targets separate on a zoomed-out map.
+    for (let j = 0; j < 8; j++) {
+      const y = cy + (j % 2 ? 1 : -1) * Math.ceil(j/2) * 28;
+      if (y >= 12 && y <= cssH-12 && !hotspots.some(h =>
+          Math.abs(h.x-cx) < (tw+h.w)/2 + 4 && Math.abs(h.y-y) < 27)) {
+        cy = y;
+        break;
+      }
+    }
+    if (overlay) overlay.getContext("2d").clearRect(cx-tw/2,cy-12,tw,24);
     ctx.fillStyle = "rgba(10, 20, 34, 0.88)";
     ctx.strokeStyle = atWarWithPlayer ? "#ff5b77" : col;
     ctx.lineWidth = atWarWithPlayer ? 2.2 : 1.5;
@@ -780,6 +885,7 @@ export function kingdomsTurn(g, api) {
         colorDark: pal[1],
         emblem: [e0, e1],
         wars: [],
+        favor: 0,
         bonusRoads: 0,
         lastExpandDay: g.day,
       };
@@ -998,8 +1104,7 @@ export function kingdomsTurn(g, api) {
   // +200%: kingdoms cease fighting each other and unite in a crusade against the player.
   if (fullSanctity) {
     for (const k of g.kingdoms) {
-      k.manualWar = false;
-      setWar(g, k.id, 0, false);
+      if (!k.manualWar && !(k.favor < 0)) setWar(g, k.id, 0, false);
     }
   } else if (allHostile) {
     for (const k of g.kingdoms) {
@@ -1096,7 +1201,7 @@ export function kingdomsTurn(g, api) {
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
         // End border war automatically if not manually declared by player, rep < 100%, and border is clear
-        if (foe && !foe.manualWar && !allHostile && d > 5) {
+        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > 5) {
           setWar(g, aId, bId, false);
           note(
             g,
@@ -1152,6 +1257,7 @@ export function kingdomsTurn(g, api) {
     const home = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
     g.armies.push({
       id: g.nextArmy++,
+      victories: 0,
       factionId: k.id,
       x: home.x,
       y: home.y,
@@ -1173,6 +1279,7 @@ export function kingdomsTurn(g, api) {
       null,
     );
 
+  const myPlayerTowns = new Set(factionCities(g, 0).map(c => c.id));
   for (const a of g.armies) {
     if (a.level <= 0) continue;
     const k = kingdomById(g, a.factionId);
@@ -1220,6 +1327,7 @@ export function kingdomsTurn(g, api) {
           const hit = Math.min(a.level, rawDef);
           targetCity.humans -= loss;
           a.level -= hit;
+          if (!a.level) api.playerVictory(g, a);
           if (hit > 0) {
             for (const h of garrison(g, targetCity))
               if (h.groupId === 1) gainExperience(h, hit, () => random(g));
@@ -1245,6 +1353,7 @@ export function kingdomsTurn(g, api) {
             "siege",
           );
           if (targetCity.humans <= 0) {
+            if (a.level > 0) a.victories = (a.victories || 0) + 1;
             g.sites = g.sites.filter((s) => s !== targetCity);
             note(
               g,
@@ -1292,6 +1401,7 @@ export function kingdomsTurn(g, api) {
           const hit = Math.min(a.level, rawDef);
           targetCity.humans -= loss;
           a.level -= hit;
+          if (!a.level && !targetCity.factionId) api.playerVictory(g, a);
           if ((targetCity.factionId || 0) === 0 && hit > 0) {
             for (const h of garrison(g, targetCity))
               if (h.groupId === 1) gainExperience(h, hit, () => random(g));
@@ -1319,6 +1429,7 @@ export function kingdomsTurn(g, api) {
             );
           }
           if (targetCity.humans <= 0) {
+            if (a.level > 0) a.victories = (a.victories || 0) + 1;
             g.sites = g.sites.filter((s) => s !== targetCity);
             if ((targetCity.factionId || 0) === 0 || g.seen[idx(targetCity.x, targetCity.y, g)]) {
               note(
@@ -1358,6 +1469,7 @@ export function kingdomsTurn(g, api) {
       a.level -= loss;
       e.level -= loss;
       if (e.level <= 0) {
+        if (a.level > 0) a.victories = (a.victories || 0) + 1;
         e.gone = true;
         guardianFell(g, e);
       }
@@ -1371,6 +1483,8 @@ export function kingdomsTurn(g, api) {
       const loss = Math.min(a.level, o.level);
       a.level -= loss;
       o.level -= loss;
+      const winner = a.level > 0 ? a : o.level > 0 ? o : null;
+      if (winner) winner.victories = (winner.victories || 0) + 1;
     }
     // Resolve tile clash vs hostile Player Militia
     if (a.level > 0 && isAtWar(g, a.factionId, 0)) {
@@ -1380,6 +1494,8 @@ export function kingdomsTurn(g, api) {
         const loss = Math.min(a.level, m.level);
         a.level -= loss;
         m.level -= loss;
+        if (!a.level && myPlayerTowns.has(m.cityId)) api.playerVictory(g, a);
+        if (a.level > 0 && !m.level) a.victories = (a.victories || 0) + 1;
       }
     }
   }
@@ -1395,6 +1511,7 @@ export function kingdomsTurn(g, api) {
       return true;
     }
     host.level += a.level;
+    host.victories = Math.max(host.victories || 0, a.victories || 0);
     return false;
   });
   g.enemies = g.enemies.filter((e) => !e.gone && e.level > 0);

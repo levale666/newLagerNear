@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState } from "./world.mjs";
 import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -131,6 +131,7 @@ export function decode(text, external = false) {
     }
     delete g.veilSealed;
     ensureExit(g);
+    ensureKingdomState(g);
     ensureDarkState(g);
     revealHumanSeen(g);
     g.forge.autoTier ??= 0;
@@ -189,11 +190,12 @@ function validImport(g) {
     c.policy = cityPolicy(c);
     if (c.capital) c.hub = false;
   }
-  if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms))) return false;
-  if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId)))) return false;
+  if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms) ||
+      !g.kingdoms.every(k => Number.isSafeInteger(k.favor ?? 0) && number(k.civilianLoss ?? 0, 99)))) return false;
+  if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId) && number(a.victories ?? 0, 100000)))) return false;
   if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
   if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
-  if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation < -100 || g.reputation > 200)) return false;
+  if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation > 200)) return false;
   if (schema(g) >= 3 && (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&

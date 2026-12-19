@@ -25,7 +25,7 @@ import {
   townView,
   magicView,
   kingdomsView,
-  kingdomDossierDialog,
+  kingdomDossierDialog, warTable, bribeButton,
   guide,
   cityAt,
   cityDetail,
@@ -33,7 +33,7 @@ import {
   terrainName,
   hr,
 } from "./views.mjs";
-import { familyDialog, familySelection, startFamily, familyOverridesSummary, resetChildOpt } from "./family.mjs";
+import { trainingRanking, familyDialog, familySelection, startFamily, familyOverridesSummary, resetChildOpt } from "./family.mjs";
 import {
   heroesView,
   chosenHero,
@@ -125,6 +125,18 @@ let ui = {
   heroId: null,
   cell: null,
 };
+const warningKey = "wayfarers.expedition.landWarning";
+const landWarning = { enabled: true, threshold: 5 };
+try {
+  const saved = JSON.parse(localStorage.getItem(warningKey));
+  if (saved && Number.isInteger(saved.threshold) && saved.threshold >= 1 && saved.threshold <= 10) {
+    landWarning.enabled = saved.enabled !== false;
+    landWarning.threshold = saved.threshold;
+  }
+} catch {}
+function saveWarning() {
+  try { localStorage.setItem(warningKey, JSON.stringify(landWarning)); } catch {}
+}
 const pauseKey = "wayfarers.expedition.pauseHidden";
 let pauseHidden = false,
   animating = null,
@@ -467,6 +479,7 @@ function render() {
         labelScale: D.labelScale,
         path: () => ui.path,
         roads: () => ui.roads,
+        border: () => ui.border,
         rich: () => ui.rich,
         plane: () => ui.peekPlane ?? null,
       });
@@ -523,16 +536,14 @@ function render() {
               Math.abs(my - h.y) <= h.h / 2 + 6,
           );
           if (hit?.city) {
-            setCell(hit.city, true);
-            navigation("map");
+            showSurface(hit.city);
             return;
           }
           if (state.mapPx > 0) {
             const gx = Math.floor(((mx - state.ox) / state.mapPx) * state.N) + 1;
             const gy = Math.floor(((my - state.oy) / state.mapPx) * state.N) + 1;
             if (W.valid(gx, gy, g) && g.seen[W.idx(gx, gy, g)]) {
-              setCell({ x: gx, y: gy }, true);
-              navigation("map");
+              showSurface({ x: gx, y: gy });
             }
           }
         };
@@ -551,7 +562,15 @@ function render() {
     scrollTarget = "";
   }
 }
+function showSurface(p) {
+  const onMap = ui.view === "map";
+  ui.peekPlane = W.isShadow(W.party(g)) ? 0 : null;
+  setCell(p, true);
+  navigation("map");
+  if (onMap) updateMap();
+}
 function setCell(p, center = false) {
+  ui.border = null;
   ui.cell = { x: p.x, y: p.y };
   setInspect(ui.cell);
   if (center) centerOn(p);
@@ -661,6 +680,14 @@ function act(key, confirmed = false) {
       navigation("map");
     }
     return;
+  }
+  if (!confirmed && (key === "build" || key === "tower")) {
+    const p = W.party(g), rich = g.rich[W.idx(p.x,p.y,g)];
+    if (key === "tower" ? rich >= 8 : landWarning.enabled && rich < landWarning.threshold) {
+      ui.pendingBuild = { key, rich, party: p.id, x:p.x, y:p.y };
+      modal("confirmLand");
+      return;
+    }
   }
   if (key === "family" || key === "forge") {
     if (key === "family") startFamily(g, ui);
@@ -851,6 +878,7 @@ function finishBattle() {
     .map((h) => ({
       id: h.id,
       level: h.level,
+      hp: T.healthPair(g, h)[0],
       xp: h.currentExp,
       limit: H.xpForLevel(h),
     }));
@@ -871,6 +899,7 @@ function finishBattle() {
     else p.blood += r.blood;
   }
   g.gold += r.gold;
+  if (e && b.enemyArmy && r.status === "defeat") e.victories = (e.victories || 0) + 1;
   const gr = b.groupSlice
     ? W.resolveGroupBattleStep(g, b, p, e, r)
     : { handled: false };
@@ -880,6 +909,7 @@ function finishBattle() {
     else r.souls = 0;
   } else if (e) {
     if (r.enemyRemaining === null) {
+      r.bounty = W.playerVictory(g, e);
       if (b.enemyArmy) {
         if (r.souls > 0) g.souls = (g.souls || 0) + r.souls;
         W.seedVeilFromMonsterHuman(g, p.id, b.monsterLevel);
@@ -995,6 +1025,10 @@ function drawDialog() {
           : tab === "progress"
             ? progressControls()
             : D.displayControls() +
+              `<div class="land-warning"><label class="pause-option"><input type="checkbox" data-change="warnLand" ${landWarning.enabled ? "checked" : ""}>
+              ${t("Предупреждать при основании поселения, если ресурс ниже", "Warn before founding a town when yield is below")}
+              <output>${(landWarning.threshold / 5).toFixed(1)}</output></label>
+              <input type="range" aria-label="${t("Порог ресурса","Yield threshold")}" data-land-threshold min="0.2" max="2" step="0.2" value="${landWarning.threshold / 5}" ${landWarning.enabled ? "" : "disabled"}></div>` +
               '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
               (pauseHidden ? "checked" : "") +
               ">" +
@@ -1010,6 +1044,29 @@ function drawDialog() {
         btn("settingsDone", t("Готово", "Done"), "check", "primary");
       break;
     }
+    case "confirmLand": {
+      title = t("Место строительства", "Building site") + " · ×" + (ui.pendingBuild.rich / 5).toFixed(1);
+      body = "<p>" + (ui.pendingBuild.key === "tower" ?
+        t("Форпост расположен на выгодном месте. Продолжить стройку?", "This outpost occupies a productive tile. Continue building?") :
+        t("На этой клетке мало ресурсов. Основать поселение?", "This tile has a low yield. Found a settlement here?")) +
+        '</p><div class="dialog-actions">' + btn("confirmBuild",t("Продолжить", "Continue"),"hammer","primary") +
+        btn("close",t("Отмена", "Cancel")) + "</div>";
+      break;
+    }
+    case "passiveRank":
+      title = t("Рейтинг обучения", "Training ranking");
+      wide = true;
+      body = trainingRanking(g, ui) + (ui.rankFamily ? btn("returnFamily", t("Вернуться к семье", "Back to family"), "undo") : "");
+      break;
+    case "warList":
+      title = t("Войны экспедиции", "Expedition wars");
+      body = warTable(g);
+      break;
+    case "bribeList":
+      title = t("Взятка королевству", "Bribe a kingdom");
+      body = '<p>' + t("100 золота за 1%. Погашение долга не снижает недоверие мира.", "100 gold per 1%. Repaying debt does not reduce world distrust.") + '</p>' +
+        g.kingdoms.map(k => '<div class="favor-row"><b>' + esc(W.kingdomTitle(g,k,lang)) + ' · ' + (k.favor || 0) + '%</b>' + bribeButton(g,k) + '</div>').join("");
+      break;
     case "confirmResetPortals": {
       const guardians = g ? g.enemies.filter((e) => e.blood > 0 || e.boss).length : 0;
       const spawners = g ? W.activeSpawners(g).length : 0;
@@ -1230,14 +1287,8 @@ function drawDialog() {
           ? t(
               "Заклинание потратит " +
                 W.DARK_COSTS.cityWaygate.essence +
-                " Тёмной Эссенции и +" +
-                W.DARK_COSTS.cityWaygate.rep +
-                "% недоверия. Текущий мир встанет на паузу.",
-              "Costs " +
-                W.DARK_COSTS.cityWaygate.essence +
-                " Dark Essence and +" +
-                W.DARK_COSTS.cityWaygate.rep +
-                "% distrust. The current world pauses.",
+                " Тёмной Эссенции. Репутация останется в текущем мире.",
+              "Costs " + W.DARK_COSTS.cityWaygate.essence + " Dark Essence. Reputation stays in this world.",
             )
           : t(
               "Текущий мир со всеми городами, картой и таймером встанет на паузу.",
@@ -1602,6 +1653,7 @@ function drawDialog() {
           "Are you sure you want to offer peace to this kingdom? Peace will be rejected if your settlements still violate the 5-tile border rule.",
         ) +
         '</p><div class="dialog-actions confirm-actions">' +
+        (W.peaceCost(k) ? '<b class="kd-war-txt">' + t("Выплата за мир · ", "Peace payment · ") + W.peaceCost(k) + t(" золота → репутация 0%", " gold → standing 0%") + "</b>" : "") +
         btn("confirmPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +
         "</div>";
@@ -1976,6 +2028,45 @@ function action(value) {
       }
       return;
     }
+    case "confirmBuild": {
+      if (ui.modal !== "confirmLand") return;
+      const job = ui.pendingBuild, p = W.party(g);
+      close();
+      if (job.party === p.id && job.x === p.x && job.y === p.y) act(job.key, true);
+      return;
+    }
+    case "townTab":
+      ui.townTab = arg;
+      render();
+      return;
+    case "loadCargo": {
+      const amounts = Object.fromEntries([...screen.querySelectorAll("[data-load]")].map(el => [el.dataset.load, Number(el.value)]));
+      if (showResult(W.loadCargo(g, Number(arg), amounts))) {
+        persist();
+        render();
+      }
+      return;
+    }
+    case "passiveRank":
+      ui.rankFamily = ui.modal === "family";
+      ui.trainingSort = "total";
+      modal("passiveRank");
+      return;
+    case "sortTraining":
+      ui.trainingSort = arg;
+      drawDialog();
+      return;
+    case "returnFamily":
+      modal("family");
+      return;
+    case "warList":
+    case "bribeList":
+      modal(key);
+      return;
+    case "border":
+      ui.border = ui.border === Number(arg) ? null : Number(arg);
+      updateMap();
+      return;
     case "world":
       act(arg);
       return;
@@ -2026,7 +2117,7 @@ function action(value) {
       navigation("magic");
       return;
     case "bribeRep": {
-      const r = W.bribeReputation(g);
+      const r = W.bribeReputation(g, Number(arg));
       if (showResult(r)) {
         persist();
         render();
@@ -2106,6 +2197,7 @@ function action(value) {
         const own = W.isShadow(W.party(g)) ? 1 : 0;
         const cur = ui.peekPlane ?? own;
         const next = cur === 1 ? 0 : 1;
+        ui.border = null;
         ui.peekPlane = next === own ? null : next;
         updateMap();
         return;
@@ -2175,6 +2267,7 @@ function action(value) {
         j.roadRead = !!j.track && J.completed(g)[4];
         j.passSmith = j.passExpand = j.passHeal = false;
       }
+      ui.peekPlane = null;
       setCell(W.party(g), true);
       persist();
       const wasMap = ui.view === "map";
@@ -2188,6 +2281,7 @@ function action(value) {
       return;
     }
     case "localTown":
+      ui.townTab = "manage";
       ui.cityId = cityAt(g)?.id;
       navigation("town");
       return;
@@ -2224,10 +2318,19 @@ function action(value) {
       return;
     }
     case "kingdomTab":
-      ui.kingdomTab = arg === "map" ? "map" : "list";
+      ui.kingdomTab = ["orders","map"].includes(arg) ? arg : "list";
       if (ui.kingdomTab === "map") ui.polCam = null;
       render();
       return;
+    case "orderSort":
+      ui.orderSort = arg;
+      render();
+      return;
+    case "gotoTarget": {
+      const target = g.enemies.find(e => e.id === Number(arg) && !e.plane);
+      if (target) showSurface(target);
+      return;
+    }
     case "kingdomSort":
       if (ui.kingdomSort === arg) {
         ui.kingdomDir = ui.kingdomDir === "asc" ? "desc" : "asc";
@@ -2264,9 +2367,7 @@ function action(value) {
     case "gotoCity": {
       const c = (g.sites || []).find((s) => s.type === "city" && s.id === Number(arg));
       if (!c) return;
-      close();
-      setCell(c, true);
-      navigation("map");
+      showSurface(c);
       return;
     }
     case "focusKingdom": {
@@ -2284,8 +2385,7 @@ function action(value) {
         );
         return;
       }
-      setCell(seen[0], true);
-      navigation("map");
+      showSurface(seen[0]);
       return;
     }
     case "askWar":
@@ -2699,6 +2799,7 @@ function action(value) {
         partyId: g.selected,
         enemyPartyId: e.id,
         kingdomArmy: isArmy,
+        victories: e.victories || 0,
         enemyFactionId: e.factionId || 0,
         boss: !isArmy && !!e.boss,
         shadowBoss: !isArmy && !!e.shadowBoss,
@@ -2800,6 +2901,23 @@ dialog.addEventListener("cancel", (e) => {
 });
 document.addEventListener("input", (e) => {
   const input = e.target;
+  if (input.hasAttribute("data-land-threshold")) {
+    landWarning.threshold = Math.round(input.value * 5);
+    input.parentElement.querySelector("output").textContent = Number(input.value).toFixed(1);
+    saveWarning();
+    return;
+  }
+  if (input.dataset.load) {
+    const panel = input.closest(".cargo-panel");
+    const others = [...panel.querySelectorAll("[data-load]")].reduce((s, el) => s + (el === input ? 0 : Number(el.value)), 0);
+    input.value = Math.min(Number(input.value), Number(panel.dataset.free) - others);
+    input.nextElementSibling.textContent = input.value;
+    const total = others + Number(input.value);
+    const out = panel.querySelector("[data-cargo-total]");
+    if (out) out.textContent = total;
+    panel.querySelector("button").disabled = !out || !total;
+    return;
+  }
   if (input.dataset.gbSlider && g?.groupBattle) {
     const pid = Number(input.dataset.gbSlider);
     if (W.adjustGroupSlider(g, pid, input.value)) {
@@ -2838,6 +2956,17 @@ document.addEventListener("change", (e) => {
   if (k === "townGlint") {
     D.setDisplay("glint",c.checked);
     refreshMap();
+    return;
+  }
+  if (k === "warnLand") {
+    landWarning.enabled = c.checked;
+    dialog.querySelector("[data-land-threshold]").disabled = !c.checked;
+    saveWarning();
+    return;
+  }
+  if (k === "demonCity") {
+    ui.inventory.demonCity = Number(c.value);
+    drawDialog();
     return;
   }
   if (k === "pauseHidden") {

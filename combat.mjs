@@ -222,12 +222,14 @@ export function createMonsterPack(
   enemyPartyId = -1,
   rng = Math.random,
   kingdomArmy = false,
-  { boss = false, shadowBoss = false } = {},
+  { boss = false, shadowBoss = false, fighters = [], victories = 0 } = {},
 ) {
   const { globalLevel, smallLevel } = monsterLevels(strength);
   const available = [[], [], [], []];
   bestiary.forEach(([type], id) => available[type].push(id));
-  return ALL_SLOTS.map((partyPosition) => {
+  const count = kingdomArmy ? 8 + victories : ALL_SLOTS.length;
+  const poolUnits = Array.from({ length: count }, (_, index) => {
+    const partyPosition = index + 1;
     // Draw at the original point in the RNG stream to keep combat stats intact.
     const appearance = rng();
     const monster = {
@@ -270,7 +272,8 @@ export function createMonsterPack(
       if (specialty(type) > specialty(monster.weapon.equipmentClass))
         monster.weapon.equipmentClass = type;
     }
-    if (monster.armour.level > 0)
+    if (kingdomArmy) monster.armour.equipmentClass = monster.weapon.equipmentClass;
+    else if (monster.armour.level > 0)
       monster.armour.equipmentClass = roll(rng, 1, 3);
     if (kingdomArmy) {
       const cls = monster.weapon.equipmentClass; // 1=melee, 2=ranged, 3=magic
@@ -291,6 +294,52 @@ export function createMonsterPack(
     }
     return monster;
   });
+  return kingdomArmy ? selectRoyalLine(poolUnits, fighters) : poolUnits;
+}
+
+// Weapon 1 counters 2, 2 counters 3, 3 counters 1. Keep natural specialties.
+// Try all class arrangements (at most 3^4), preferring counters, then good slots.
+function selectRoyalLine(pool, fighters) {
+  const demand = [0, 0, 0, 0];
+  for (const h of fighters) {
+    if (h.partyPosition === 5 || severelyWounded(h)) continue;
+    demand[(h.weapon.equipmentClass + 1) % 3 + 1]++;
+  }
+  const quality = h => {
+    const type = h.weapon.equipmentClass;
+    return h[ATTRIBUTE[type]] + h[ATTACK[type]].mainStat + h.health.mainStat;
+  };
+  const byClass = [[], [], [], []];
+  for (const h of pool) byClass[h.weapon.equipmentClass].push(h);
+  for (const list of byClass) list.sort((a,b) => quality(b) - quality(a));
+  let best, score;
+  const line = [], used = [0, 0, 0, 0];
+  function place(slot, counters, fit, power) {
+    if (slot === 5) {
+      if (!best || counters > score.counters ||
+          (counters === score.counters && (fit > score.fit ||
+            (fit === score.fit && power > score.power)))) {
+        best = [...line];
+        score = { counters, fit, power };
+      }
+      return;
+    }
+    for (let type = 1; type <= 3; type++) {
+      const h = byClass[type][used[type]];
+      if (!h) continue;
+      used[type]++;
+      line.push(h);
+      place(slot + 1, counters + Number(used[type] <= demand[type]),
+        fit - Math.max(0, type - slot, slot - type - 1), power + quality(h));
+      line.pop();
+      used[type]--;
+    }
+  }
+  place(1, 0, 0, 0);
+  const remaining = pool.filter(h => !best.includes(h));
+  best.push(remaining.sort((a,b) => b.leadership.mainStat + b.chr - a.leadership.mainStat - a.chr)[0]);
+  best.forEach((h, i) => { h.partyPosition = i + 1; h.id = -h.partyPosition; });
+  return best;
 }
 
 const ATB_THRESHOLD = 1000;
@@ -478,7 +527,7 @@ function addEvent(battle, code, actor, target, value) {
 export function createBattle(
   heroes,
   monsterLevel,
-  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, enemyFactionId = 0, boss = false, shadowBoss = false } = {},
+  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, victories = 0, enemyFactionId = 0, boss = false, shadowBoss = false } = {},
 ) {
   const fighters = structuredClone(fightersOf(heroes, partyId));
   assignFormation(fighters, partyId);
@@ -491,7 +540,7 @@ export function createBattle(
       log: [],
     };
   const strength = Math.max(0, Math.trunc(monsterLevel));
-  const monsters = createMonsterPack(strength, enemyPartyId, rng, kingdomArmy, { boss, shadowBoss });
+  const monsters = createMonsterPack(strength, enemyPartyId, rng, kingdomArmy, { boss, shadowBoss, fighters, victories });
   const battle = {
     units: [...fighters, ...monsters],
     round: 1,

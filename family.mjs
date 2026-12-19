@@ -86,12 +86,42 @@ export function familySelection(g,ui) {
   return {team, partners, a, b: partners.find(h => h.id === ui.parentB)};
 }
 
+export function trainingStats(h) {
+  const score = key => h[key].expingPlus + h[key].expingMinus;
+  const sum = keys => keys.reduce((n, k) => n + score(k), 0);
+  return {
+    total: sum(H.SKILLS), main: score(H.ATTACK_SKILLS[h.weapon.equipmentClass]),
+    attack: sum(H.ATTACK_SKILLS.slice(1)), defence: sum(H.DEFENCE_SKILLS.slice(1)),
+  };
+}
+
+export function trainingRanking(g, ui) {
+  const sort = ui.trainingSort || "total";
+  const headers = [
+    ["total", t("Всего", "Total")], ["main", t("Осн. атака", "Main attack")],
+    ["attack", t("Все атаки", "All attacks")], ["defence", t("Вся защита", "All defences")],
+  ];
+  const rows = g.heroes.map(h => ({h, ...trainingStats(h)}))
+    .sort((a,b) => b[sort] - a[sort] || b.total - a.total || a.h.id - b.h.id);
+  return `<p>${t("Сумма очков за успех и неудачу. Основная атака зависит от оружия. В общий итог входят выносливость и лидерство.",
+    "Success and failure points combined. Equipped weapons determine the main attack. Totals include health and leadership.")}</p>
+    <div class="k-table-wrap"><table class="k-table training-table"><thead><tr><th>${t("Герой", "Hero")}</th>
+    ${headers.map(([key,label]) => '<th>' + btn("sortTraining:" + key, label + (key === sort ? " ↓" : ""), "", key === sort ? "primary" : "soft") + '</th>').join("")}
+    </tr></thead><tbody>${rows.map(r => '<tr><td class="col-name"><b>' + name(r.h) + '</b><small> · ' + company(g,r.h) + '</small></td>' +
+      headers.map(([key]) => '<td class="num">' + r[key] + '</td>').join("") + '</tr>').join("")}</tbody></table></div>`;
+}
+
+const rateLabels = () => lang === "ru"
+  ? ["Ближ.", "Дальн.", "Магия", "От меча", "От стрел", "От магии", "Лидер.", "Выносл."]
+  : ["Melee", "Ranged", "Magic", "vs melee", "vs bows", "vs magic", "Leader", "Stamina"];
+
 function column(g, list, selected, first) {
   const side = first ? "parentB" : "parentA";
   const heading = first ? t("Второй родитель","Second parent") : t("Все герои города","All heroes in town");
   const caption = first
     ? (first.sex === 1 ? t("Женщины","Women") : t("Мужчины")) + t(" · поколение "," · generation ") + first.generation
     : t("Выберите первого родителя","Choose the first parent");
+  const labels = rateLabels();
   const rows = list.map(h => {
     const kin = first && H.closelyRelated(first,h);
     const chosen = selected === h;
@@ -99,11 +129,13 @@ function column(g, list, selected, first) {
     return `<button type="button" data-act="${side}:${h.id}" class="parent-row" aria-pressed="${chosen}" ${kin ? "disabled" : ""}>
       ${portrait(h)}
       <span><strong><i aria-label="${sex}" title="${sex}">${h.sex === 1 ? "♂" : "♀"}</i> ${name(h)}</strong>
-      <small>${company(g,h)} · ${t("ур. ","Lv. ")}${h.level} · ${t("пок. ","gen. ")}${h.generation}</small></span>
+      <small>${company(g,h)} · ${t("ур. ","Lv. ")}${h.level} · ${t("пок. ","gen. ")}${h.generation}</small>
+      <small class="parent-rates" title="${t("Успех / неудача", "Success / failure")}">${H.SKILLS.map((key,i) => '<span title="' + esc(H.label(key,lang)) + '">' + labels[i] + ' ' + h[key].expingPlus + '/' + h[key].expingMinus + '</span>').join("")}</small></span>
+      <span class="parent-points">${t("Сумма", "Total")}<b>${trainingStats(h).total}</b></span>
       <span class="parent-points ${kin || !h.fertility ? "low" : ""}">${kin ? t("Родство","Related") : t("Плодовитость","Fertility") + "<b>"+h.fertility+"</b>"}</span>
     </button>`;
   }).join("");
-  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption}</p>
+  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption} · ${t("Успех / неудача", "Success / failure")}</p>
     <div class="parent-list">${rows || '<p>'+t("В городе нет подходящего героя. Выберите другого родителя или приведите ещё один отряд.","No match here. Choose another parent or bring another company to town.")+'</p>'}</div></section>`;
 }
 
@@ -143,6 +175,7 @@ function training(g, plan, summary, showControls) {
       : ""}
     <table><thead><tr><th>${t("Навык", "Skill")}</th><th>${t("Успех", "Success")}</th><th>${t("Неудача", "Failure")}</th></tr></thead>
     <tbody>${rows.join("")}</tbody></table>
+    ${btn("passiveRank", t("Рейтинг обучения", "Training ranking"), "star", "soft full")}
   </section>`;
 }
 
@@ -252,7 +285,7 @@ function heir(g, a, b, ui) {
         <p>${company(g, a)} · ${t("пок. ", "gen. ")}${a.generation + 1} · ${t("ур. 0", "Lv. 0")}</p></div>
       <div class="heir-stats">
         <div class="heir-attrs">${attrs}</div>
-        <div class="heir-cost"><b>${t("К обучению", "Training bonus")} ${pointsLabel(summary.maxBonus)}</b> · ${t("0 ч, −1 к плодовитости у каждого", "0 h, −1 fertility each")}</div>
+        <div class="heir-cost"><b>${t("К обучению", "Training bonus")} ${pointsLabel(summary.maxBonus)}</b> · ${t("12 ч без усталости, −1 к плодовитости у каждого", "12 h, no fatigue, −1 fertility each")}</div>
       </div>
       ${btn("makeChild", t("Завести наследника", "Welcome an heir"), "family", "primary", reason || !enoughSouls ? "disabled" : "")}
     </div>

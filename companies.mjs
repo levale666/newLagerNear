@@ -367,6 +367,7 @@ function heroDetail(g, h, ui) {
         h[k].expingMinus +
         "</small></div>",
     ).join("") +
+    btn("passiveRank", t("Рейтинг обучения", "Training ranking"), "star", "soft full") +
     "</details>" +
     '<details data-section="talent" data-topic="talent"' + openAttr("talent", false) + "><summary>" +
     t("Пассивные таланты", "Passive talents") +
@@ -990,7 +991,7 @@ export function dummyDialog(g, ui) {
 export function groupForecastBadge(g, partyId, slice) {
   if (!slice || slice <= 0)
     return '<span class="gb-chance gb-risk-4">—</span>';
-  const est = T.estimateParty(g, partyId, slice);
+  const est = T.estimateParty(g, partyId, slice, g.groupBattle?.isArmy ? g.armies.find(a => a.id === g.groupBattle.enemyId) : null);
   if (est.invalid)
     return (
       '<span class="gb-chance gb-risk-4" title="' +
@@ -1549,6 +1550,7 @@ export function battleReport(g, r) {
     .map((old) => {
       const hero = g.heroes.find((h) => h.id === old.id);
       const [hp, max] = T.healthPair(g, hero);
+      const lost = Math.max(0, (old.hp ?? hp) - hp);
       const gained = hero.currentExp - old.xp +
         50 * (hero.level - old.level) * (hero.level + old.level + 1);
       const prev = Math.min(100, (100 * old.xp) / old.limit);
@@ -1561,12 +1563,12 @@ export function battleReport(g, r) {
       if (talents) gains.unshift(t("Таланты · улучшений ", "Talent advances ") + talents);
       return `<article class="result-hero">${portrait(hero)}
  <div><div class="result-name"><b>${nm(hero)}</b><span class="${up ? "gain" : ""}">${t("ур. ", "Lv. ")}${up ? old.level + " → " : ""}${hero.level}</span></div>
- <div class="result-metrics"><div>HP ${hp} / ${max}${meter(hp, max, hp ? "health" : "red")}${T.woundBar([hero], true)}</div>
+ <div class="result-metrics"><div>HP ${hp} / ${max}${lost ? ' <strong class="hp-lost">−' + lost + '</strong>' : ""}<span class="meter hp-change"><i style="width:${100 * hp / max}%"></i><i style="width:${100 * Math.min(max - hp, lost) / max}%"></i></span>${T.woundBar([hero], true)}</div>
  <div>${t("Опыт", "XP")} ${hero.currentExp} / ${H.xpForLevel(hero)} <strong>+${gained}</strong>${up ? experienceTrack(prev, 100) + experienceTrack(0, end) : experienceTrack(prev, end)}</div></div>
  ${gains.length ? '<small class="gain">↑ ' + gains.join(" · ") + "</small>" : ""}</div></article>`;
     })
     .join("");
-  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.souls ? '<b class="souls-gain">' + t("Души", "Souls") + " +" + r.souls + "</b>" : ""}${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
+  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.bounty ? '<b class="gain">' + t("Приказ", "Order") + " +" + r.bounty + "</b>" : ""}${r.souls ? '<b class="souls-gain">' + t("Души", "Souls") + " +" + r.souls + "</b>" : ""}${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
 <div class="result-team">${cards}</div>
 ${won ? "<p>" + t("Здоровье после боя без временных HP перевязок. Отдых сначала снимает красные ранения.", "Health after temporary bandages expire. Rest clears red wounds first.") + "</p>" : T.rescue(g)}
 ${W.captured(g) ? "" : btn("close", t("Продолжить поход", "Continue expedition"), "flag", "primary")}`;

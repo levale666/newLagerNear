@@ -4227,3 +4227,66 @@
   opacity: 0.45;
   cursor: default;
 }
+
+/* Kingdom diplomacy, supply and training */
+.status-set .war-alert { color:#ff8896; border-color:#c45970; background:#491e30; font-weight:800 }
+.status-set .war-alert .ic { color:inherit }
+#overlay[data-view="warList"], #overlay[data-view="bribeList"] { width:min(880px,96vw); max-width:none }
+#overlay[data-view="kingdomDossier"] { height:96dvh; max-height:96dvh; margin:1.5dvh auto auto }
+#overlay[data-view="kingdomDossier"] .dialog-body { flex:1; padding:14px 20px; overflow:auto }
+#overlay .kd-table-wrap { max-height:none; overflow:visible }
+#overlay .kd-cities { overflow:auto; max-height:65dvh }
+.kd-cities th,.training-table th { position:sticky; top:0; z-index:1 }
+.capital-mark,.biome-summary,.order-table td b { color:#ffdc93 }
+.capital-mark { font-size:.86em; margin-left:.45em }
+.biome-summary { font-size:.95em; margin:6px 0 12px }
+.favor-row,.town-head { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; margin:8px 0 }
+.favor-track { position:relative; height:10px; background:#071627; border:1px solid #415470; border-radius:8px; overflow:hidden; flex:1; min-width:110px }
+.favor-track i,.favor-track:after { position:absolute; height:100%; top:0; background:#72dcb1 }
+.favor-track:after { content:""; left:50%; width:1px; background:#d6cfb4 }
+.war-table { max-height:50dvh }
+.k-table .realm-link span { display:flex; align-items:center; gap:8px; text-align:left }
+.realm-link svg { flex:none }
+.k-table button { font-size:inherit; padding:7px 10px }
+.k-table td { vertical-align:middle }
+.army-info { display:grid; gap:7px; padding:10px; border:1px solid #406080; border-radius:10px; background:#11273d }
+.army-info small { color:#b2d3e2 }
+.map-side [data-act^="border:"][aria-pressed="true"] { background:#245252; border-color:#8ad5c4 }
+.political-fronts { position:absolute; pointer-events:none; top:8px; left:8px; width:calc(100% - 16px); height:max(540px,calc(100vh - 215px)); border-radius:10px }
+@media (prefers-reduced-motion:no-preference) {
+  .political-fronts { animation:political-pulse 1.65s ease-in-out infinite alternate }
+  @keyframes political-pulse { from { opacity:.52 } to { opacity:1 } }
+}
+.land-warning { padding:10px 0; margin:6px 0; border-block:1px solid #324963 }
+.land-warning input[type=range],.cargo-panel input { width:100%; min-width:0; accent-color:#e8bc72 }
+.land-warning output,.cargo-panel output { font-weight:700; color:#ffdc93; font-variant-numeric:tabular-nums }
+.game .town-window { margin:16px auto; width:min(1280px,96vw); padding:16px; border:1px solid #496079; background:linear-gradient(145deg,#152a42f7,#0c1829f5); border-radius:16px; max-height:calc(100dvh - 154px); overflow:auto }
+.town-head { margin:0 0 14px }
+.town-head h2 { margin:0 auto 0 0; color:#ffe2ad }
+.cargo-panel { max-width:740px; margin:0 auto; font-variant-numeric:tabular-nums }
+.cargo-panel label { display:grid; grid-template-columns:minmax(110px,1fr) 2fr 4em; gap:10px; align-items:center; padding:14px 0; border-bottom:1px solid #334966 }
+.cargo-panel output { text-align:right }
+.result-metrics .hp-lost { color:#ff8585 }
+.result-metrics .meter.hp-change { display:flex; overflow:hidden }
+.result-metrics .hp-change i:first-child { background:#66d299 }
+.result-metrics .hp-change i:last-child { background:#e55965 }
+@media(max-width:720px) {
+  .game .town-window { padding:8px; max-height:none }
+  .town-head h2 { width:100% }
+  .town-head { gap:5px }
+  .town-head button { padding:6px }
+  .cargo-panel label { grid-template-columns:1fr 3em }
+  .cargo-panel input { grid-row:2; grid-column:1 / -1 }
+  .status-set .war-alert { font-size:12px; padding:4px }
+}
+
+:is(.town-head,.kingdoms-tabs,.training-table) button.primary {
+  transition:none; color:#282014; background:linear-gradient(120deg,#fff0bb,#eabd71 60%,#f7d992)
+}
+.k-table th:has(button[data-act^="sortTraining"]),.war-table th:nth-child(2),.war-table th:nth-child(3),.order-table th:nth-child(n+3) { text-align:right }
+.k-table .realm-link { justify-content:flex-start }
+.k-table .capital-mark { display:inline-block }
+.kingdoms-list > p { margin:4px 0 14px; color:#c5d7ea }
+#overlay .war-table { overflow:auto }
+#overlay[data-view="passiveRank"] .k-table-wrap { max-height:62dvh; margin-bottom:12px }
+#overlay[data-view="kingdomDossier"] .kd-war-txt { color:#ff91a1 }

@@ -56,8 +56,8 @@ const text = {
   needRest: ["Отряду нужен отдых.", "The company needs to rest."],
   familyTown: ["Оба героя должны быть в этом поселении.", "Both heroes must be in this town."],
   familyHours: [
-    "Чтобы завести семью, отряду нужно не меньше 20 часов в запасе.",
-    "The company needs at least 20 available hours to start a family.",
+    "Чтобы завести семью, отряду нужно не меньше 12 часов в запасе.",
+    "The company needs at least 12 available hours to start a family.",
   ],
   matchingSex: [
     "Для появления наследника нужны мужчина и женщина.",
@@ -569,7 +569,7 @@ function atSettlement(party, settlement) {
 
 export function familyStatus(first, second, party, settlement, parties = [party]) {
   if (!atSettlement(party, settlement)) return "settlement";
-  if (party.move < 20) return "familyHours";
+  if (party.move < 12) return "familyHours";
   if (!first || !second) return "selectTwo";
   if (first.id === second.id) return "sameHero";
   const present = hero => parties.some(p => p.id === hero.partyId && atSettlement(p, settlement));
@@ -654,6 +654,8 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
   }
   hero.weapon.equipmentClass = preferredWeapon(hero, rng);
   hero.maxHp = hero.currentHp = maxHealth(hero);
+  party.move -= 12;
+  party.acted = true;
   first.fertility--;
   second.fertility--;
   return { ok: true, hero };

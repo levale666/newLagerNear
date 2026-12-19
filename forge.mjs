@@ -363,12 +363,12 @@ function mergePanel(g, u, i) {
 }
 
 function demonicForgePanel(g, u) {
-  const c = W.siteAt(g);
-  const inOwnCity = !W.isShadow(W.party(g)) && c?.type === "city" && !(c.factionId > 0);
   const cost = W.DARK_COSTS.demonicForge;
   const ess = g.darkEssence || 0;
-  const pop = inOwnCity ? c.humans : 0;
-  const kind = Number(u.demonKind) >= 1 && Number(u.demonKind) <= 6 ? Number(u.demonKind) : 1;
+  const towns = W.cities(g).sort((a,b) => b.humans - a.humans);
+  const c = towns.find(q => q.id === u.demonCity) || towns.find(q => q === W.siteAt(g) && q.humans > cost.humans) || towns[0];
+  u.demonCity = c?.id;
+  const inOwnCity = !!c, pop = c?.humans || 0;
   const canForge = inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
   const created = u.demonForged ? find(g, u.demonForged) : null;
   const resultBox = created
@@ -378,7 +378,7 @@ function demonicForgePanel(g, u) {
         ${card(created, null, created.slot, true)}</div>`
     : "";
   const why = !inOwnCity
-    ? t("Заведите выбранный отряд в своё поселение.", "Bring the selected company into one of your cities.")
+    ? t("Нужно собственное поселение.", "You need a settlement of your own.")
     : !I.maximum(g)
       ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
       : ess < cost.essence
@@ -404,18 +404,15 @@ function demonicForgePanel(g, u) {
           )}</small>
         </div>
       </div>
-      <div class="ig-demon-kinds">${[1, 2, 3, 4, 5, 6].map(k => `
-        <button type="button" class="ig-demon-kind" data-act="ig:demonKind:${k}" aria-pressed="${kind === k}">
-          ${art(k, { demonic: true })}
-          <b>${title(k)}</b>
-          <small>${k <= 3 ? t("Оружие · +свойство", "Weapon · +effect") : t("Доспех · высасывание", "Armour · siphon")}</small>
-        </button>`).join("")}</div>
+      <label class="form-field">${t("Поселение для жертвы", "Settlement providing residents")}
+        <select data-change="demonCity">${towns.map(q => '<option value="' + q.id + '"' + (q === c ? ' selected' : '') + '>' + esc(W.siteName(q, lang)) + ' · ' + q.humans + '</option>').join("")}</select>
+      </label>
       <div class="ig-demon-footer">
         <div class="ig-demon-cost">
           <span>${t("Цена: ", "Cost: ")}<b>${cost.essence} ${t("Эссенции", "Essence")}</b> · <b>${cost.humans} ${t("жителей", "residents")}</b> · <b>+${cost.rep}% ${t("недоверия", "distrust")}</b></span>
           ${why ? `<small class="ig-demon-why">${why}</small>` : ""}
         </div>
-        ${button("forgeDemon", t("Выковать ", "Forge ") + title(kind) + " (T6)", "hammer", canForge, "primary ig-demon-btn")}
+        ${button("forgeDemon", t("Случайный предмет T6", "Random T6 item"), "hammer", canForge, "primary ig-demon-btn")}
       </div>
     </div>`;
 }
@@ -617,12 +614,8 @@ export function handleForge(g, ui, cmd, arg) {
     case "tab":
       if (arg !== "store" && !I.maximum(g)) return;
       u.tab = arg; u.kind = ""; u.recycle = null; u.forged = 0; u.demonForged = 0; reset(u); break;
-    case "demonKind":
-      if (n >= 1 && n <= 6) u.demonKind = n;
-      break;
     case "forgeDemon": {
-      const k = Number(u.demonKind) >= 1 && Number(u.demonKind) <= 6 ? Number(u.demonKind) : 1;
-      const res = W.forgeDemonicItem(g, k);
+      const res = W.forgeDemonicItem(g, u.demonCity);
       if (res.ok && res.item) {
         u.demonForged = res.item.id;
         changed = true;

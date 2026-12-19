@@ -57,7 +57,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13b";
+export const VERSION = "0.13c";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1036,6 +1036,7 @@ export function can(g, action, target) {
   if (
     [
       "deliver",
+      "loadCargo",
       "recruit",
       "capital",
       "hub",
@@ -1147,6 +1148,10 @@ export function can(g, action, target) {
       hours = 24;
       maxFatigue = 23;
       break;
+    case "loadCargo":
+      hours = 3;
+      maxFatigue = 23;
+      break;
     case "deliver":
       if (!sum(p.res)) return "empty";
       hours = 3;
@@ -1159,7 +1164,7 @@ export function can(g, action, target) {
       maxFatigue = 20;
       break;
     }
-    // Viewing the roster is free. familyStatus checks the 20-hour reserve at confirmation.
+    // Viewing the roster is free. familyStatus checks the 12-hour reserve at confirmation.
     case "family":
       break;
     case "scry":
@@ -1200,6 +1205,12 @@ function assaultCity(g, p, hc) {
   const dmg = Math.max(1, partyLineLevel(g, p));
   const popLoss = Math.min(dmg, hc.humans);
   hc.humans -= popLoss;
+  if (fk) {
+    // Carry partial hundreds across attacks so damage split into small hits costs the same.
+    const loss = (fk.civilianLoss || 0) + popLoss;
+    changeFavor(fk, -Math.ceil(loss / 100) + (fk.civilianLoss ? 1 : 0));
+    fk.civilianLoss = loss % 100;
+  }
   const def = hostileCityDefense(g, hc);
   const line = crew(g, p.id).filter(
     (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
@@ -1218,7 +1229,8 @@ function assaultCity(g, p, hc) {
   let plunder = 0;
   const fell = hc.humans <= 0;
   if (fell) {
-    plunder = Math.max(50, townLevel(hc) * 20);
+    plunder = raidValue(hc);
+    if (fk) changeFavor(fk, -5 - Math.ceil(plunder / goldPerPoint()));
     g.gold += plunder;
     g.sites = g.sites.filter((o) => o !== hc);
     if (fk && !factionCities(g, fk.id).length) {
@@ -1890,6 +1902,7 @@ function snapshotCurrentWorld(g) {
     victoryDay: g.victoryDay ?? null,
     crisis: g.crisis ? structuredClone(g.crisis) : null,
     shadow: g.shadow ? structuredClone(g.shadow) : null,
+    reputation: g.reputation || 0,
     kingdoms: structuredClone(g.kingdoms || []),
     armies: structuredClone(g.armies || []),
     nextKingdom: g.nextKingdom || 1,
@@ -1922,6 +1935,7 @@ function restoreWorldSnapshot(g, snap) {
   else delete g.victoryDay;
   g.crisis = snap.crisis ? structuredClone(snap.crisis) : null;
   g.shadow = snap.shadow ? structuredClone(snap.shadow) : null;
+  g.reputation = Number.isSafeInteger(snap.reputation) ? snap.reputation : 0;
   g.kingdoms = structuredClone(snap.kingdoms || []);
   g.armies = structuredClone(snap.armies || []);
   g.nextKingdom = Math.max(g.nextKingdom || 1, snap.nextKingdom || 1);
@@ -2167,6 +2181,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.finished = false;
   g.crisis = null;
   g.shadow = null;
+  g.reputation = 0;
   g.kingdoms = [];
   g.armies = [];
   delete g.victoryDay;
@@ -2204,6 +2219,27 @@ function recordSupply(g, c, k, amount, kind, level) {
   if (entries.length > 12) entries.shift();
   if (k === "ore" && level === 1) c.smithyStart = entries.slice();
 }
+export function loadCargo(g, cityId, amounts) {
+  const reason = can(g, "loadCargo");
+  if (reason) return refusal(reason);
+  const p = party(g), city = siteAt(g, p);
+  if (city.id !== cityId) return refusal("city");
+  const quantities = RES.map(k => amounts?.[k] ?? 0);
+  if (quantities.some((n, i) => !Number.isSafeInteger(n) || n < 0 ||
+      n > (city.resourseCurrent[RES[i]] || 0))) return refusal("resources");
+  const total = quantities.reduce((a, n) => a + n, 0);
+  if (!total) return refusal("empty");
+  if (total + sum(p.res) > crew(g, p.id).length * 100) return refusal("capacity");
+  quantities.forEach((n, i) => {
+    if (!n) return;
+    recordSupply(g, city, RES[i], -n, "load");
+    city.resourseCurrent[RES[i]] -= n;
+    p.res[RES[i]] += n;
+  });
+  spend(p, 3);
+  return done(g, city.name.ru + " · Погружено " + total + " ед.", city.name.en + " · Loaded " + total + " units.");
+}
+
 export function act(g, key) {
   const err = can(g, key);
   if (err) return refusal(err);
@@ -2423,7 +2459,7 @@ export function act(g, key) {
         p.res[k],
       ]);
       const manifest = (i) =>
-        items.map(([idx, n]) => NAMES.res[idx][i] + " × " + n).join(", ");
+        items.map(([idx, n]) => NAMES.res[idx][i] + ": " + n).join(", ");
       for (const k of RES) {
         recordSupply(g, s, k, p.res[k], "delivery");
         s.resourseCurrent[k] += p.res[k];
@@ -2526,6 +2562,65 @@ export const townStage = (c) => {
   const lv = townLevel(c);
   return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
 };
+const raidValue = c => Math.max(50, townLevel(c) * 20);
+const goldPerPoint = () => DARK_COSTS.bribe.gold / -DARK_COSTS.bribe.rep;
+export const peaceCost = k => Math.max(0, -(k.favor || 0)) * goldPerPoint();
+function changeFavor(k, amount) {
+  if (k) k.favor = Math.min(100, (k.favor || 0) + amount);
+}
+
+// One issuer per target. The nearest threatened town sets the base price.
+// Recompute from the live world so dead or departed targets cannot be cashed twice.
+export function monsterOrders(g, enemies = g.enemies) {
+  if (!g.kingdoms?.length) return [];
+  const realms = new Map(g.kingdoms.map(k => [k.id, {
+    kingdom: k, towns: [], strongest: 0, budget: 0,
+  }]));
+  for (const c of g.sites) {
+    const info = realms.get(c.factionId);
+    if (!info || c.type !== "city" || c.humans <= 0) continue;
+    info.towns.push(c);
+    info.budget += raidValue(c) + c.humans;
+  }
+  for (const a of g.armies || []) {
+    const info = realms.get(a.factionId);
+    if (info) info.strongest = Math.max(info.strongest, a.level);
+  }
+  const orders = [];
+  for (const e of enemies) {
+    if (!e || e.plane || e.gone || e.level <= 0) continue;
+    let nearest = 9, city, issuer;
+    for (const realm of realms.values()) {
+      for (const c of realm.towns) {
+        const d = distance(c, e);
+        if (d < nearest) { nearest = d; city = c; issuer = realm; }
+      }
+    }
+    if (!issuer) continue;
+    const { kingdom, strongest, budget } = issuer;
+    const gap = Math.max(0, e.level - strongest);
+    const reward = Math.min(budget, raidValue(city) + 25 + 2 * e.level + 12 * gap);
+    orders.push({ enemy: e, kingdom, city, reward, range: distance(party(g), e) });
+  }
+  return orders;
+}
+
+export function playerVictory(g, enemy, level = enemy.level) {
+  if (enemy.factionId > 0) {
+    changeFavor(kingdomById(g, enemy.factionId), -10);
+    return 0;
+  }
+  const [order] = monsterOrders(g, [{ ...enemy, level }]);
+  if (!order) return 0;
+  const { kingdom, reward } = order;
+  const increase = Math.min(20, 100 - (kingdom.favor || 0));
+  changeFavor(kingdom, increase);
+  g.gold += reward;
+  note(g, kingdom.name.ru + " · Приказ выполнен. +" + reward + " золота, репутация +" + increase + "%.",
+    kingdom.name.en + " · Order completed. +" + reward + " gold, standing +" + increase + "%.", "build");
+  return reward;
+}
+
 export function declareWarOn(g, kingdomId) {
   const k = kingdomById(g, Number(kingdomId));
   if (!k) return refusal("stage");
@@ -2616,6 +2711,12 @@ export function proposePeace(g, kingdomId) {
         " tiles).",
     };
   }
+  const cost = peaceCost(k);
+  if (cost > g.gold) return { ...refusal("gold"), rejected: true,
+    ru: "Для заключения мира требуется " + cost + " золота.",
+    en: "Peace requires " + cost + " gold." };
+  g.gold -= cost;
+  if (cost) k.favor = 0;
   k.manualWar = false;
   setWar(g, 0, k.id, false);
   return done(
@@ -2915,6 +3016,7 @@ function invaders(g) {
       const loss = Math.min(a.level, e.level);
       a.level -= loss;
       e.level -= loss;
+      if (a.level && !e.level) a.victories = (a.victories || 0) + 1;
       if (e.level <= 0) {
         e.gone = true;
         guardianFell(g, e);
@@ -3311,6 +3413,7 @@ function endDay(g) {
       enemyAt,
       spawnEnemy,
       createKingdomCity,
+      playerVictory,
       defence,
       guardianFell,
       gainExperience,
@@ -3804,6 +3907,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
       const finalSouls = gb.wonSouls || 0;
       if (finalSouls > 0) g.souls = (g.souls || 0) + finalSouls;
       if (enemy) {
+        result.bounty = playerVictory(g, enemy, gb.checkpointEnemy || battle.monsterLevel);
         if (enemy.factionId > 0) {
           const totalKilled = gb.checkpointEnemy || battle.monsterLevel;
           if (gb.members.some((m) => crew(g, m.partyId).some((h) => (h.demonBlood || 0) >= 100))) {
@@ -3921,7 +4025,7 @@ export const DARK_COSTS = Object.freeze({
   enterVeil: { essence: 10, rep: 2 },
   teleportCity: { essence: 15, rep: 2 },
   raiseMonsters: { essencePer10: 1, humansPer1: 10, minStrength: 10, rep: 8 },
-  cityWaygate: { essence: 40, rep: 3 },
+  cityWaygate: { essence: 40 },
   demonicForge: { essence: 30, humans: 200, rep: 5 },
   bribe: { gold: 1000, rep: -10 },
   pilgrimage: { essence: 120, rep: -25 },
@@ -3935,7 +4039,7 @@ export function ensureDarkState(g) {
   if (!g) return;
   if (!Number.isSafeInteger(g.darkEssence) || g.darkEssence < 0) g.darkEssence = 0;
   if (!Number.isSafeInteger(g.souls) || g.souls < 0) g.souls = 0;
-  if (!Number.isSafeInteger(g.reputation) || g.reputation < -100 || g.reputation > 200)
+  if (!Number.isSafeInteger(g.reputation) || g.reputation > 200)
     g.reputation = 0;
   g.magicUnlocked = !!(g.magicUnlocked || g.darkEssence > 0 || g.souls > 0);
   g.pathChoiceSeen = !!g.pathChoiceSeen;
@@ -3964,7 +4068,7 @@ export function ensureDarkState(g) {
 export function adjustReputation(g, delta) {
   ensureDarkState(g);
   const prev = g.reputation || 0;
-  const next = Math.max(-100, Math.min(200, prev + Math.trunc(delta || 0)));
+  const next = Math.min(200, prev + Math.trunc(delta || 0));
   g.reputation = next;
   if (prev < 100 && next >= 100) {
     for (const k of g.kingdoms || []) setWar(g, k.id, 0, true);
@@ -3989,13 +4093,14 @@ export function adjustReputation(g, delta) {
   }
   if (prev > -100 && next <= -100) {
     for (const k of g.kingdoms || []) {
+      if (k.favor < 0) continue;
       k.manualWar = false;
       setWar(g, k.id, 0, false);
     }
     note(
       g,
-      "Достигнута полная Святость (−100%)! Все королевства заключили с вами мир и не станут строиться ближе 5 клеток от ваших городов.",
-      "Full Sanctity reached (−100%)! All kingdoms made peace with you and will not build within 5 tiles of your cities.",
+      "Достигнута полная Святость (−100%)! Королевства не строят в радиусе 5 клеток от ваших городов. Долги за войну сохраняются.",
+      "Full Sanctity reached (−100%)! Kingdoms keep a 5-tile buffer around your towns. War debts still apply.",
       "build",
     );
   }
@@ -4064,33 +4169,29 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
   return entry;
 }
 
-export function bribeReputation(g) {
+export function bribeTerms(g, k) {
+  const debt = peaceCost(k);
+  const cost = Math.min(debt || Infinity, DARK_COSTS.bribe.gold);
+  const gain = Math.min(100 - (k.favor || 0), cost / goldPerPoint());
+  // During the crusade there are no neutral kingdoms to receive a donation.
+  const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
+  const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), -DARK_COSTS.bribe.rep) : 0;
+  return { cost, gain, relief, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
+}
+
+export function bribeReputation(g, id) {
   ensureDarkState(g);
   if (g.battle) return refusal("active");
-  if ((g.reputation || 0) <= 0) return refusal("noDistrust");
-  if ((g.gold || 0) < DARK_COSTS.bribe.gold) return refusal("gold");
-  g.gold -= DARK_COSTS.bribe.gold;
-  const prev = g.reputation;
-  g.reputation = Math.max(0, prev + DARK_COSTS.bribe.rep);
-  const diff = prev - g.reputation;
-  return done(
-    g,
-    "Дары королевствам (−" +
-      DARK_COSTS.bribe.gold +
-      " золота): недоверие снижено на " +
-      diff +
-      "% (теперь " +
-      g.reputation +
-      "%).",
-    "Gifts to the kingdoms (−" +
-      DARK_COSTS.bribe.gold +
-      " gold): distrust lowered by " +
-      diff +
-      "% (now " +
-      g.reputation +
-      "%).",
-    { kind: "build" },
-  );
+  const k = id == null ? g.kingdoms.find(q => !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
+  if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
+  const { cost, gain, relief, allowed } = bribeTerms(g, k);
+  if (!allowed) return refusal("stage");
+  if (g.gold < cost) return refusal("gold");
+  g.gold -= cost;
+  changeFavor(k, gain);
+  g.reputation -= relief;
+  return done(g, k.name.ru + " · Репутация " + k.favor + "% · −" + cost + " золота.",
+    k.name.en + " · Standing " + k.favor + "% · −" + cost + " gold.");
 }
 
 function cityMagicCheck(g, essenceCost) {
@@ -4303,17 +4404,20 @@ export function castCityWaygate(g, target = "auto") {
   const { err, city } = cityMagicCheck(g, DARK_COSTS.cityWaygate.essence);
   if (err) return err;
   if (waygateDestination(g).mode === "none") return refusal("noOtherWorlds");
-  g.darkEssence -= DARK_COSTS.cityWaygate.essence;
-  adjustReputation(g, DARK_COSTS.cityWaygate.rep);
-  return jumpWorld(g, target, true, city);
+  const result = jumpWorld(g, target, true, city);
+  if (result.ok) g.darkEssence -= DARK_COSTS.cityWaygate.essence;
+  return result;
 }
 
-export function forgeDemonicItem(g, kind) {
-  const { err, city } = cityMagicCheck(g, DARK_COSTS.demonicForge.essence);
-  if (err) return err;
+export function forgeDemonicItem(g, cityId) {
+  ensureDarkState(g);
+  if (g.battle) return refusal("active");
+  const city = cities(g).find(c => c.id === cityId);
+  if (!city) return refusal("city");
   if (!Gear.maximum(g)) return refusal("forge");
+  if (g.darkEssence < DARK_COSTS.demonicForge.essence) return refusal("essence");
   if (city.humans < DARK_COSTS.demonicForge.humans + 1) return refusal("people");
-  const k = Number.isInteger(kind) && kind >= 1 && kind <= 6 ? kind : roll(g, 1, 6);
+  const k = roll(g, 1, 6);
   city.humans -= DARK_COSTS.demonicForge.humans;
   g.darkEssence -= DARK_COSTS.demonicForge.essence;
   adjustReputation(g, DARK_COSTS.demonicForge.rep);
@@ -4354,6 +4458,7 @@ export function pilgrimageConsecrate(g, kind = null) {
   if ((g.darkEssence || 0) < DARK_COSTS.pilgrimage.essence) return refusal("essence");
   const k = Number.isInteger(kind) && kind >= 1 && kind <= 6 ? kind : roll(g, 1, 6);
   g.darkEssence -= DARK_COSTS.pilgrimage.essence;
+  changeFavor(entry.kingdom, 30);
   adjustReputation(g, DARK_COSTS.pilgrimage.rep);
   const created = Gear.forgeSacred(g, k, () => random(g));
   const title = created.slot === "weapon" ? weaponName : armourName;

@@ -1,3 +1,4 @@
+import { influenceGrid, paintFrontiers } from "./kingdoms.mjs";
 import { mapForecasts, warning, colors, lineLevel } from "./tactics.mjs";
 import {
   cities,
@@ -444,6 +445,7 @@ export function mountMap(canvas, g, events) {
     zoomTimer = 0,
     revision = 0,
     yieldLayer = null,
+    borderGrid = null,
     routes = null,
     queued = 0,
     fading = null,
@@ -931,7 +933,7 @@ export function mountMap(canvas, g, events) {
         scheduleDraw();
       });
     }
-    return forecasts.get(v.level);
+    return forecasts.get(v);
   }
   function fillWarnings() {
     for (const node of document.querySelectorAll(".map-side [data-threat]")) {
@@ -943,7 +945,7 @@ export function mountMap(canvas, g, events) {
     forecasts?.stop();
     forecasts = null;
     fillWarnings();
-    if (key && key !== "move") routes = null;
+    if (key && key !== "move") routes = borderGrid = null;
     over = null;
     readout.hidden = true;
     const reset = lastTerrain !== g.seen;
@@ -1078,11 +1080,32 @@ export function mountMap(canvas, g, events) {
       ctx.fillText(text, x, y + 0.5);
       ctx.restore();
     };
+    const border = !inShadow && events.border?.();
+    if (border) {
+      borderGrid ??= influenceGrid(g).owner;
+      paintFrontiers(ctx, g, borderGrid, z, sx(.5), sy(.5), {left,top,right,bottom}, border);
+    }
     if (!inShadow && events.roads?.()) {
       ctx.save();
       if (!routes) {
         const towns = cities(g);
-        routes = { towns, links: new Map(towns.map(s => [s, roadLinks(g, s)])) };
+        const foreign = allCities(g).filter(c => c.factionId > 0);
+        routes = { towns, foreign, links: new Map([...towns,...foreign].map(s => [s, roadLinks(g, s)])) };
+      }
+      for (const s of routes.foreign) {
+        if (!g.seen[idx(s.x,s.y,g)]) continue;
+        for (const q of routes.links.get(s)) {
+          if (q.id < s.id || !g.seen[idx(q.x,q.y,g)]) continue;
+          ctx.beginPath();
+          ctx.moveTo(sx(s.x),sy(s.y));
+          ctx.lineTo(sx(q.x),sy(q.y));
+          ctx.strokeStyle = "#101d30cc";
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.strokeStyle = kingdomById(g, s.factionId)?.color || "#88b7bd";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
       }
       for (const s of routes.towns) {
         const r = s.resourseLevel.stones;
@@ -1504,15 +1527,15 @@ export function mountMap(canvas, g, events) {
           .map((q) => (ally ? (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)) : q.level))
           .join("+");
         const tag = boss ? "☠" : enemy || kArmyHostile ? "⚔" : kArmy ? "⚑" : souls ? "✦" : ally ? "⚑" : "⛨";
-        const ink = boss ? "#ffd9f2" : enemy || kArmyHostile ? "#ffffff" : kArmy ? "#fff4dc" : souls ? "#c6fbff" : ally ? "#c3faff" : "#a6ffdd";
+        const ink = boss ? "#ffd9f2" : enemy || kArmyHostile ? "#ffffff" : kArmy ? "#b9e1e3" : souls ? "#c6fbff" : ally ? "#c3faff" : "#a6ffdd";
         const bg = boss
           ? "#7a1149"
           : enemy
             ? colors[forecast(v)?.n ?? 4]
             : kArmy
               ? kArmyHostile
-                ? colors[forecast(v)?.n ?? 3]
-                : kFaction?.colorDark || "#243b57"
+                ? colors[forecast(v)?.n ?? 4]
+                : "#285662"
               : souls
                 ? "#1b4459"
                 : ally
@@ -1576,7 +1599,7 @@ export function mountMap(canvas, g, events) {
           14,
         ]);
     }
-    const wantAnim = glint() && lit && z >= 48;
+    const wantAnim = border || (glint() && lit && z >= 48);
     if (!wantAnim && glintTimer) {
       clearTimeout(glintTimer);
       glintTimer = 0;

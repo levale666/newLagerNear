@@ -178,6 +178,8 @@ export function shell(g, ui, body) {
             g.closed +
             "/3</span>"
           : "") +
+        (g.kingdoms?.some(k => W.isAtWar(g, 0, k.id))
+          ? btn("warList", t("Война", "War"), "swords", "report-top war-alert") : "") +
         (g.dawn
           ? btn("dawn", t("Итоги дня", "Day report"), "sun", "report-top")
           : "")
@@ -920,6 +922,7 @@ export function mapView(g, ui, overlay = "", plan) {
     selKey = W.idx(sel.x, sel.y, g),
     seen = shadow ? true : g.seen[selKey],
     liveVis = shadow ? W.isVisible(g, sel, 1) : seen && W.isVisible(g, sel, 0),
+    army = !shadow && liveVis ? W.armyAt(g, {x: sel.x, y: sel.y}) : null,
     veilVis = shadow ? liveVis : seen && (liveVis || W.isHumanVisible(g, sel)),
     local = !peeking && W.distance(sel, p) === 0,
     en = W.blockingEnemy(g, p),
@@ -1158,8 +1161,11 @@ export function mapView(g, ui, overlay = "", plan) {
           "soft full",
         )
       : "") +
+    (army ? '<div class="army-info"><b>' + esc(W.kingdomTitle(g, W.kingdomById(g, army.factionId), lang)) +
+      '</b><small>' + t("Сила ", "Strength ") + army.level + " · " + t("Ветеранство · побед ", "Veterancy · wins ") + (army.victories || 0) + '</small>' +
+      (army.factionId !== s?.factionId ? btn("inspectKingdom:" + army.factionId, t("О королевстве", "Kingdom info"), "info", "soft full") : "") + "</div>" : "") +
     (s?.type === "city" && s.factionId > 0 && seen
-      ? btn(
+      ? btn("border:" + s.factionId, t("Граница королевства", "Kingdom border"), "flagpost", "soft full", 'aria-pressed="' + (ui.border === s.factionId) + '"') + btn(
           "inspectKingdom:" + s.factionId,
           t("О королевстве · ", "Kingdom info · ") +
             esc(W.kingdomById(g, s.factionId)?.name?.[lang] || ""),
@@ -1296,11 +1302,7 @@ function townOrders(g, ui, here, list, cost, rec) {
   }
   const bag = W.sum(p.res);
   const transfer = bag
-    ? '<p class="bag-copy">' +
-      icon("bag", 17) +
-      J.cargo(p) +
-      "</p>" +
-      action(
+    ? action(
         g,
         "deliver",
         t("Передать ресурсы", "Deliver supplies"),
@@ -1388,15 +1390,11 @@ export function townView(g, ui) {
     cost = W.buildCost(g),
     rec = recruitmentCost(g.heroes, p.id);
   return (
-    '<main class="content-wrap">' +
-    titleBlock(
-      t("Поселения", "Settlements"),
-      t(
-        "Жители добывают местный ресурс. Доставьте остальные, чтобы открыть новые постройки.",
-        "Residents harvest a local resource. Deliver other supplies to unlock new facilities.",
-      ),
-    ) +
-    tutorial(g, true) +
+    '<main class="content-wrap town-window"><header class="town-head"><h2>' + t("Поселения", "Settlements") + "</h2>" +
+    btn("townTab:manage", t("Управление", "Management"), "castle", ui.townTab === "resources" ? "soft" : "primary") +
+    btn("townTab:resources", t("Ресурсы", "Resources"), "bag", ui.townTab === "resources" ? "primary" : "soft") +
+    ib("nav:map", t("К карте", "Back to map"), "cross") + "</header>" +
+    (ui.townTab === "resources" ? cargoPanel(g, here) :
     '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
     icon("castle") +
     "<h2>" +
@@ -1435,13 +1433,28 @@ export function townView(g, ui) {
           "Found a settlement on an empty tile. Plains provide food, forests yield wood, and mountains produce ore for the smithy.",
         ) +
         "</p></div>") +
-    "</section></div></main>"
+    "</section></div>") + "</main>"
   );
+}
+
+function cargoPanel(g, city) {
+  if (!city || W.isShadow(W.party(g))) return '<p class="panel">' + t("Для погрузки приведите отряд в своё поселение.", "Bring a company to one of your towns to load cargo.") + '</p>';
+  const keys = W.RES.filter(k => city.resourseCurrent[k] > 0);
+  const free = Math.max(0, W.crew(g).length * 100 - W.sum(W.party(g).res));
+  const err = W.can(g, "loadCargo");
+  return `<section class="panel cargo-panel" data-free="${free}"><h3>${esc(W.siteName(city,lang))} · ${esc(W.partyName(W.party(g),lang))}</h3>
+    ${keys.map(k => `<label><span>${resName(k)} · ${city.resourseCurrent[k]}</span>
+      <input type="range" min="0" max="${Math.min(free,city.resourseCurrent[k])}" value="0" data-load="${k}"><output>0</output></label>`).join("")}
+    <p>${!keys.length ? t("Склад пуст.", "Empty stockpile.") : err ? W.refusal(err)[lang] : !free ? W.refusal("capacity")[lang] :
+      t("К погрузке / свободно", "To load / free capacity") + ' <b data-cargo-total>0</b> / ' + free}</p>
+    ${btn("loadCargo:" + city.id, t("Подтвердить погрузку · 3 ч", "Confirm loading · 3 h"), "bag", "primary full", "disabled")}
+    </section>`;
 }
 function supplyRows(k, rows) {
   const labels = {
     harvest: t("Добыча", "Harvest"),
     delivery: t("Отряд", "Delivery"),
+    load: t("Погрузка", "Loading"),
     roads: t("Обмен по дорогам", "Road exchange"),
     capital: t("Снабжение столицы", "Capital supplies"),
     meals: t("Питание", "Meals"),
@@ -1992,7 +2005,7 @@ export function magicView(g, ui = {}) {
               : "neutral";
     const statusText =
       rep <= -100
-        ? t("Полная Святость (−100%) · вечный мир, королевства не строят в 5 кл.", "Full Sanctity (−100%) · full peace, kingdoms keep 5-tile buffer")
+        ? t("Полная Святость (" + -rep + "%) · королевства не строят в 5 кл.", "Full Sanctity (" + -rep + "%) · kingdoms keep a 5-tile buffer")
         : rep < 0
           ? t("Святость (" + rep + "%) · путь паломничества (цель −100%)", "Sanctity (" + rep + "%) · pilgrimage path (goal −100%)")
           : rep >= 200
@@ -2000,7 +2013,7 @@ export function magicView(g, ui = {}) {
             : rep >= 100
               ? t("Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · до +200% крестового похода", "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade")
               : t("Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)", "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)");
-    const bribeOk = rep > 0 && g.gold >= W.DARK_COSTS.bribe.gold;
+    const bribeOk = g.kingdoms.length > 0;
     return (
       '<section class="rep-panel rep-' +
       tone +
@@ -2045,19 +2058,7 @@ export function magicView(g, ui = {}) {
       (g.gold || 0).toLocaleString(lang) +
       "</b></div>" +
       btn(
-        "bribeRep",
-        t("Снять недоверие −10% · 1 000 з.", "Reduce distrust −10% · 1,000 g"),
-        "coins",
-        "soft",
-        (bribeOk ? "" : "disabled ") +
-          'title="' +
-          esc(
-            t(
-              "Золото снижает только недоверие (вплоть до 0%). В зелёную Святость можно уйти только Паломничеством.",
-              "Gold reduces distrust down to 0% only. Green Sanctity is earned through Pilgrimage.",
-            ),
-          ) +
-          '"',
+        "bribeList", t("Взятка королевству", "Bribe a kingdom"), "coins", "soft", bribeOk ? "" : "disabled",
       ) +
       "</div></section>"
     );
@@ -2364,9 +2365,7 @@ export function magicView(g, ui = {}) {
       dc.cityWaygate.essence +
       " " +
       t("Эсс.", "Ess.") +
-      " · +" +
-      dc.cityWaygate.rep +
-      "%</span></div><p>" +
+      "</span></div><p>" +
       t(
         "Открывает переход в любой сохранённый или новый мир прямо из города. Совет: соберите все отряды в этот город, чтобы при возвращении в открытый мир все вышли вместе у Врат исхода.",
         "Opens passage to any paused or new world directly from the city. Tip: gather all companies into this city so returning to a visited world lands everyone together at the Waygate.",
@@ -2474,8 +2473,8 @@ export function magicView(g, ui = {}) {
       "%</span></div>" +
       '<p class="veil-desc">' +
       t(
-        "Приведите любой отряд в столицу одного из 3 крупнейших королевств (в мире с вами) и освятите собранную Тёмную Эссенцию. В награду на склад поступит Священная вещь 6-го тира (уровень демонической без проклятий и со всеми 5 статами), а репутация сместится на −25% в сторону Святости. При −100% наступает полный мир и королевства не строят города ближе 5 клеток от ваших.",
-        "Bring any company to the capital of one of the 3 largest kingdoms (at peace with you) and consecrate your Dark Essence. You receive a Sacred Tier 6 item in Storage (equal to Demonic stats with all 5 normal affixes and zero curses) and −25% reputation toward Sanctity. At −100%, full peace reigns and kingdoms never build within 5 tiles of your cities.",
+        "Приведите любой отряд в столицу одного из 3 крупнейших королевств (в мире с вами) и освятите собранную Тёмную Эссенцию. В награду на склад поступит Священная вещь 6-го тира (уровень демонической без проклятий и со всеми 5 статами), а репутация сместится на −25% в сторону Святости. Репутация у принимающего королевства растёт на 30%. При −100% королевства не строят в радиусе 5 клеток от ваших городов. Избыток Святости сохраняется.",
+        "Bring any company to the capital of one of the 3 largest kingdoms (at peace with you) and consecrate your Dark Essence. You receive a Sacred Tier 6 item in Storage (equal to Demonic stats with all 5 normal affixes and zero curses) and −25% reputation toward Sanctity. Standing with the host improves by 30%. From −100% onward, kingdoms keep a 5-tile buffer around your towns. Surplus Sanctity is banked.",
       ) +
       "</p>" +
       rows +
@@ -2732,8 +2731,9 @@ export function kingdomsView(g, ui) {
       "map",
       tab === "map" ? "primary" : "soft",
     ) +
+    btn("kingdomTab:orders", t("Приказы", "Orders"), "swords", tab === "orders" ? "primary" : "soft") +
     "</div></div>" +
-    (tab === "map"
+    (tab === "orders" ? ordersView(g, ui) : tab === "map"
       ? '<section class="polmap-wrap"><div class="polmap-tools">' +
         btn("polZoom:in", "+", "", "soft") +
         btn("polZoom:out", "−", "", "soft") +
@@ -2741,10 +2741,10 @@ export function kingdomsView(g, ui) {
         btn("polZoom:all", t("Весь мир", "Whole world"), "compass", "soft") +
         '</div><canvas id="political-map" aria-label="' +
         t("Политическая карта королевств", "Political map of kingdoms") +
-        '"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
+         '"></canvas><canvas class="political-fronts" aria-hidden="true"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
         t("Ваше королевство", "Your realm") +
         '</span><span><i style="background:#ff5b77"></i>' +
-        t("Линии активных войн", "Active war fronts") +
+        t("Штриховка — фронт · +1…3 — клеток до конфликта", "Hatching marks fronts · +1…3 tiles to conflict") +
         "</span><small>" +
         t("Колесо — масштаб · Перетаскивание — обзор · Клик по державе — к столице", "Scroll to zoom · Drag to pan · Click a realm to jump to its capital") +
         "</small></div></section>"
@@ -2752,10 +2752,53 @@ export function kingdomsView(g, ui) {
     "</main>"
   );
 }
+function ordersView(g, ui) {
+  const rewardFirst = ui.orderSort === "reward";
+  const orders = W.monsterOrders(g).sort((a,b) => rewardFirst ? b.reward - a.reward || a.range - b.range : a.range - b.range || b.reward - a.reward);
+  return `<section class="kingdoms-list"><p>${t("Уничтожьте монстра в пределах 8 клеток от города. Награда и репутация начисляются автоматически. Приказы меняются при движении монстров.",
+    "Kill a monster within 8 tiles of a town to earn gold and standing automatically. Orders change as monsters move.")}</p>
+    ${orders.length ? `<div class="k-table-wrap"><table class="k-table order-table"><thead><tr>
+    <th>${t("Цель", "Target")}</th><th>${t("Королевство и город", "Kingdom and town")}</th>
+    <th>${btn("orderSort:range", t("Расстояние", "Distance") + (rewardFirst ? "" : " ↑"), "", "soft")}</th>
+    <th>${btn("orderSort:reward", t("Награда", "Reward") + (rewardFirst ? " ↓" : ""), "coins", "soft")}</th></tr></thead>
+    <tbody>${orders.map(({enemy:e, kingdom:k, city:c, range, reward}) => `<tr>
+    <td>${btn("gotoTarget:" + e.id, t("Монстр · сила ", "Monster · strength ") + e.level + " (" + e.x + ", " + e.y + ")", "swords", "soft")}</td>
+    <td>${btn("gotoCity:" + c.id, W.flagSvg(k,22) + esc(k.name[lang]) + " · " + esc(W.siteName(c,lang)), "", "soft realm-link")}</td>
+    <td class="num">${range}</td><td class="num"><b>${reward}</b></td></tr>`).join("")}</tbody></table></div>` :
+    '<p class="panel">' + t("Сейчас городам не угрожают монстры.", "No monsters currently threaten any town.") + '</p>'}</section>`;
+}
+
+export function warTable(g, owner = 0) {
+  const foes = [0, ...g.kingdoms.map(k => k.id)].filter(id => W.isAtWar(g, owner, id));
+  const rows = foes.map(id => {
+    const towns = W.factionCities(g,id);
+    const near = towns.sort((a,b) => W.distance(a,W.party(g)) - W.distance(b,W.party(g)) || a.id - b.id)[0];
+    return { k: W.kingdomById(g,id), near, pop: W.factionPop(g,id), armies: id ? W.factionArmies(g,id).length : g.parties.length };
+  }).sort((a,b) => b.pop - a.pop);
+  if (!rows.length) return "";
+  return `<div class="k-table-wrap war-table"><table class="k-table"><thead><tr><th>${t("Противник", "Opponent")}</th>
+    <th>${t("Население ↓", "Population ↓")}</th><th>${t("Армии", "Armies")}</th><th>${t("Ближайший город", "Nearest town")}</th>
+    </tr></thead><tbody>${rows.map(({k,near,pop,armies}) => `<tr><td class="col-name">${k ?
+      btn("inspectKingdom:" + k.id, W.flagSvg(k,22) + esc(W.kingdomTitle(g,k,lang)), "", "soft realm-link") : t("Ваша экспедиция", "Your expedition")}</td>
+      <td class="num">${pop}</td><td class="num">${armies}</td><td>${near ?
+      btn("gotoCity:" + near.id, esc(W.siteName(near,lang)) + " · " + W.distance(near,W.party(g)), "pin", "soft") : "—"}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+export function bribeButton(g,k) {
+  const { cost, gain, relief, allowed } = W.bribeTerms(g,k);
+  return btn("bribeRep:" + k.id, t("Взятка", "Bribe") + " · " + cost + " (+" + gain + "%)" +
+    (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : ""),
+    "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
+}
+
 export function kingdomDossierDialog(g, kingdomId) {
   const k = W.kingdomById(g, kingdomId);
   if (!k) return "";
-  const towns = W.factionCities(g, k.id).sort((a, b) => b.humans - a.humans);
+  const towns = W.factionCities(g, k.id).sort((a, b) => b.humans - a.humans || a.id - b.id);
+  const biomes = W.RES.map((_, i) => {
+    const count = towns.filter(c => W.tile(g,c) === i).length;
+    return count ? terrainName(i) + ": " + count : "";
+  }).filter(Boolean).join(" · ");
   const pop = W.factionPop(g, k.id);
   const totalLv = towns.reduce((a, c) => a + W.townLevel(c), 0);
   const smiths = W.factionSmiths(g, k.id);
@@ -2763,11 +2806,6 @@ export function kingdomDossierDialog(g, kingdomId) {
   const armyPow = W.factionArmyPower(g, k.id);
   const age = Math.max(1, g.day - (k.bornDay || 0));
   const warPlayer = W.isAtWar(g, k.id, 0);
-  const otherWars = (k.wars || [])
-    .filter((id) => id > 0)
-    .map((id) => W.kingdomById(g, id)?.name?.[lang])
-    .filter(Boolean);
-
   const cityRows =
     '<div class="k-table-wrap kd-table-wrap"><table class="k-table kd-table"><thead><tr>' +
     '<th class="col-name">' + t("Поселение", "Settlement") + "</th>" +
@@ -2791,6 +2829,7 @@ export function kingdomDossierDialog(g, kingdomId) {
           '<td class="col-name"><b>' +
           esc(W.siteName(c, lang)) +
           "</b>" +
+          (c === towns[0] ? '<span class="capital-mark"> ★ ' + t("Столица", "Capital") + '</span>' : "") +
           (seen ? '<small class="kd-coord"> ' + c.x + ", " + c.y + "</small>" : "") +
           "</td>" +
           "<td>" +
@@ -2814,26 +2853,6 @@ export function kingdomDossierDialog(g, kingdomId) {
       .join("") +
     "</tbody></table></div>";
 
-  const armyRows = armies.length
-    ? armies
-        .map((a, i) => {
-          const vis = W.isVisible(g, a, 0);
-          return (
-            '<div class="kd-army-pill">' +
-            "⚔ " +
-            t("Армия #", "Army #") +
-            (i + 1) +
-            " · <b>" +
-            a.level +
-            "</b>" +
-            " <small>(" +
-            (vis ? a.x + ", " + a.y : t("вне обзора", "out of sight")) +
-            ")</small></div>"
-          );
-        })
-        .join("")
-    : '<small class="kd-muted">' + t("Активных армий в поле нет.", "No active armies in the field.") + "</small>";
-
   return (
     '<div class="kd-head">' +
     '<div class="kd-title">' +
@@ -2847,9 +2866,6 @@ export function kingdomDossierDialog(g, kingdomId) {
     (warPlayer
       ? '<b class="kd-war-txt">' + t("Война с нами", "At war with us") + "</b>"
       : t("Мир с нами", "At peace with us")) +
-    (otherWars.length
-      ? " · " + t("Воюет с: ", "Fighting: ") + esc(otherWars.join(", "))
-      : "") +
     "</small></div></div>" +
     '<div class="kd-head-actions">' +
     (warPlayer
@@ -2863,11 +2879,14 @@ export function kingdomDossierDialog(g, kingdomId) {
     "<div><small>" + t("Сумма уровней", "Total town Lv.") + "</small><b>◆" + totalLv + "</b></div>" +
     "<div><small>" + t("Армии", "Armies") + "</small><b>" + armyPow + (armies.length ? " (" + armies.length + ")" : "") + "</b></div>" +
     "<div><small>" + t("Кузницы", "Smithies") + "</small><b>" + smiths + "</b></div>" +
-    "</div>" +
+    "<div><small>" + t("Войн", "Wars") + "</small><b>" + k.wars.length + "</b></div></div>" +
+    '<div class="biome-summary">' + biomes + '</div>' +
+    `<div class="favor-row"><b>${t("Репутация", "Standing")} ${(k.favor || 0) > 0 ? "+" : ""}${k.favor || 0}%</b>
+      <span class="favor-track"><i style="width:${Math.min(100,Math.abs(k.favor || 0))/2}%;${k.favor < 0 ? "right:50%;background:#f07580" : "left:50%"}"></i></span>
+      ${bribeButton(g,k)}</div>` +
+    (k.wars.length ? '<h4 class="kd-sub">' + t("Противники", "Opponents") + '</h4>' + warTable(g,k.id) : "") +
     '<h4 class="kd-sub">' + t("Поселения королевства", "Kingdom settlements") + " (" + towns.length + ")</h4>" +
-    '<div class="kd-cities">' + cityRows + "</div>" +
-    '<h4 class="kd-sub">' + t("Армии в поле", "Armies in the field") + " (" + armies.length + ")</h4>" +
-    '<div class="kd-armies">' + armyRows + "</div>"
+    '<div class="kd-cities">' + cityRows + "</div>"
   );
 }
 export function guide(page = "basics") {
@@ -2876,6 +2895,7 @@ export function guide(page = "basics") {
     ["terrain", t("Местность", "Terrain")],
     ["squad", t("Отряд и бой", "Company & combat")],
     ["settle", t("Поселения", "Settlements")],
+    ["realms", t("Королевства", "Kingdoms")],
     ["goal", t("Порталы", "Rifts")],
     ["capture", t("Плен", "Capture")],
   ];
@@ -2926,8 +2946,8 @@ export function guide(page = "basics") {
         "▲ marks a weapon advantage. Swords beat bows, bows beat staves and staves beat swords. Matching armour boosts final damage: sword with plate and bow with leather add +50% damage, while staff with robe adds +100% damage and +15% accuracy. Try combinations on the training dummy in Heroes. Skills learn from success and failure. Each level adds one initiative. Talents arrive at level 1 and multiples of five. Flags show total hero levels, swords show monster strength. Colours reflect this line.",
       ) +
       txt(
-        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Каждый отдаёт одно очко плодовитости. Для смены снаряжения войдите в любое поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или собрать нужные свойства за золото (2 → 1). Врата переносят хранилище и надетые вещи.",
-        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Each spends one fertility point. Change equipment in any town. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) for free or merge stats (2 → 1) for gold. Equipped and stored items cross the gate.",
+        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в любое поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или собрать нужные свойства за золото (2 → 1). Врата переносят хранилище и надетые вещи.",
+        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in any town. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) for free or merge stats (2 → 1) for gold. Equipped and stored items cross the gate.",
       ) + randomTalents();
   if (page === "settle")
     body =
@@ -2936,9 +2956,18 @@ export function guide(page = "basics") {
         "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       );
+  if (page === "realms") body =
+    txt("Выберите чужой город, чтобы увидеть границу королевства. На политической карте красная штриховка отмечает фронт. При расстоянии до 5 клеток между городами возможна война. Нажмите «Война» для перехода к ближайшим городам противников.",
+        "Select a foreign town to see its borders. Red hatching marks war fronts on the political map. Towns within 5 tiles may trigger a war. Select War to find the closest enemy towns.") +
+    txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Победа даёт до 20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
+        "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Victory grants up to 20% standing. Defeating an army costs 10%. Civilian casualties and razing towns carry separate penalties.") +
+    txt("Мир требует погасить долг по 100 золота за 1% репутации. Взятки работают по тому же курсу. Пока есть долг, они не снижают недоверие мира. Недоверие и Святость остаются в своём мире.",
+        "Peace requires repaying negative standing at 100 gold per 1%. Bribes use the same rate. Debt payments do not reduce world distrust. Distrust and Sanctity stay in their own world.") +
+    txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
+        "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")
     body =
       txt(
