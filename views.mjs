@@ -411,13 +411,7 @@ function field(g, ui) {
   }
   const here = !ui.cell || !W.distance(ui.cell, p);
   if (shadow) {
-    if (!here)
-      return btn(
-        "here",
-        t("К отряду", "Return to company") + " · " + p.x + ", " + p.y,
-        "focus",
-        "soft full",
-      );
+    if (!here) return "";
     const livePow = W.livingPower(g, p);
     const banner = souls
       ? '<div class="shadow-banner souls"><b>' +
@@ -716,13 +710,7 @@ function field(g, ui) {
         "soft full",
       )
     : "";
-  if (!here)
-    return btn(
-      "here",
-      t("К отряду", "Return to company") + " · " + p.x + ", " + p.y,
-      "focus",
-      "soft full",
-    );
+  if (!here) return "";
   const formatCost = (cost) =>
     Object.entries(cost)
       .map(([rk, n]) => resName(rk) + " " + (p.res[rk] || 0) + "/" + n)
@@ -994,7 +982,6 @@ export function mapView(g, ui, overlay = "", plan) {
     ib("map:roads", t("Дороги и снабжение", "Roads and supplies"), "map") +
     ib("map:plus", t("Приблизить", "Zoom in"), "plus") +
     ib("map:minus", t("Отдалить", "Zoom out"), "minus") +
-    ib("map:focus", t("К отряду", "Center on company"), "focus") +
     ib("map:fit", t("Весь мир", "World overview"), "compass") +
     (g.finished || W.activeTear(g) || g.parties.some(W.isShadow)
       ? ib(
@@ -1063,10 +1050,7 @@ export function mapView(g, ui, overlay = "", plan) {
           : local
             ? t("Клетка отряда", "Company tile")
             : t("Выбранная клетка", "Selected tile")) +
-    " · " +
-    sel.x +
-    ", " +
-    sel.y +
+    (seen && s?.type === "city" ? "" : " · " + sel.x + ", " + sel.y) +
     "</span><h3>" +
     esc(name) +
     "</h3>" +
@@ -1165,13 +1149,13 @@ export function mapView(g, ui, overlay = "", plan) {
       '</b><small>' + t("Сила ", "Strength ") + army.level + " · " + t("Ветеранство · побед ", "Veterancy · wins ") + (army.victories || 0) + '</small>' +
       (army.factionId !== s?.factionId ? btn("inspectKingdom:" + army.factionId, t("О королевстве", "Kingdom info"), "info", "soft full") : "") + "</div>" : "") +
     (s?.type === "city" && s.factionId > 0 && seen
-      ? btn("border:" + s.factionId, t("Граница королевства", "Kingdom border"), "flagpost", "soft full", 'aria-pressed="' + (ui.border === s.factionId) + '"') + btn(
+      ? btn(
           "inspectKingdom:" + s.factionId,
           t("О королевстве · ", "Kingdom info · ") +
             esc(W.kingdomById(g, s.factionId)?.name?.[lang] || ""),
           "info",
           "soft full",
-        )
+        ) + btn("border:" + s.factionId, t("Граница королевства", "Kingdom border"), "flagpost", "soft full", 'aria-pressed="' + (ui.border === s.factionId) + '"')
       : "") +
     (!peeking && !local && W.distance(p, sel) === 1
       ? (() => {
@@ -1276,7 +1260,6 @@ export function mapView(g, ui, overlay = "", plan) {
           : "") +
         "</div></section>"
       : "") +
-    (ui.roads ? J.network(g, s?.type === "city" ? s : null, true) : "") +
     "</aside></main>"
   );
 }
@@ -1296,8 +1279,7 @@ function townOrders(g, ui, here, list, cost, rec) {
       "<p>" +
       (order ? J.benefit(k) : esc(W.refusal(W.can(g, "build"))[lang])) +
       "</p>" +
-      order +
-      btn("here", t("К отряду на карте", "Back to company"), "map", "soft full")
+      order
     );
   }
   const bag = W.sum(p.res);
@@ -1375,12 +1357,7 @@ function townOrders(g, ui, here, list, cost, rec) {
       ) +
       "</section>"
     : "";
-  return (
-    transfer +
-    services +
-    advanced +
-    btn("here", t("К отряду на карте", "Back to company"), "map", "soft full")
-  );
+  return transfer + services + advanced;
 }
 export function townView(g, ui) {
   const p = W.party(g),
@@ -1401,10 +1378,6 @@ export function townView(g, ui) {
     t("На этой клетке", "At this location") +
     "</h2></div><p>" +
     esc(here ? W.siteName(here, lang) : terrainName(W.tile(g, p))) +
-    " · " +
-    p.x +
-    ", " +
-    p.y +
     "</p>" +
     townOrders(g, ui, here, list, cost, rec) +
     '</section><section class="panel"><div class="section-title">' +
@@ -1598,11 +1571,7 @@ export function cityDetail(g, c) {
   return (
     '<div class="city-title"><h3>' +
     esc(W.siteName(c, lang)) +
-    "</h3><span>" +
-    c.x +
-    ", " +
-    c.y +
-    "</span></div>" +
+    "</h3></div>" +
     labelLine(t("Уровень поселения", "Settlement level"), W.townLevel(c)) +
     labelLine(t("Жители", "Inhabitants"), c.humans) +
     labelLine(t("Гарнизон + укрепления","Garrison + fortifications"), (W.defence(g,c)-level.gems) + " + " + level.gems + " = " + W.defence(g,c)) +
@@ -2830,7 +2799,6 @@ export function kingdomDossierDialog(g, kingdomId) {
           esc(W.siteName(c, lang)) +
           "</b>" +
           (c === towns[0] ? '<span class="capital-mark"> ★ ' + t("Столица", "Capital") + '</span>' : "") +
-          (seen ? '<small class="kd-coord"> ' + c.x + ", " + c.y + "</small>" : "") +
           "</td>" +
           "<td>" +
           terrainName(tr) +
@@ -2908,8 +2876,8 @@ export function guide(page = "basics") {
         "One rider moves all ten heroes. Four fight, one leads and five stay in reserve. Everyone gathers and carries supplies. Click an adjacent tile with a move cost. Click an adjacent enemy to engage or an adjacent ally to move there or select their company. Right-click for a forecast.",
       ) +
       txt(
-        "Колесо мыши меняет масштаб под курсором. Тяните карту, чтобы осмотреться. Правый щелчок показывает клетку. На сенсорном экране используйте два пальца для масштаба. Кнопка с прицелом возвращает к отряду. На большом экране нажмите на мини-карту, чтобы перенести обзор, не расходуя время.",
-        "Scroll to zoom around the cursor, drag to pan, and right-click to inspect. On touchscreens pinch with two fingers. Use the crosshair to return to your company. On larger screens, click the minimap to look around without spending hours.",
+        "Колесо мыши меняет масштаб под курсором. Тяните карту, чтобы осмотреться. Правый щелчок показывает клетку. На сенсорном экране используйте два пальца для масштаба. Нажмите на отряд в списке, чтобы увидеть его на карте. На большом экране нажмите на мини-карту, чтобы перенести обзор, не расходуя время.",
+        "Scroll to zoom around the cursor, drag to pan, and right-click to inspect. On touchscreens pinch with two fingers. Select a company in the list to center the map on it. On larger screens, click the minimap to look around without spending hours.",
       ) +
       txt(
         "Стрелки или WASD двигают отряд. Цифры 1–9 выбирают отряд по порядку в списке. Перетащите отряд, чтобы изменить порядок. Зелёные часы отмечают тех, кто ещё не действовал. Флажок у завершения дня показывает число других отрядов с часами. Каждое действие сохраняется в этом браузере. В меню игры можно вернуться к предыдущему дню или начать заново.",

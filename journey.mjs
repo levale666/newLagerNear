@@ -386,7 +386,6 @@ export function advice(g) {
         "Resolve the encounter before nightfall.",
       ),
       "company:" + W.blockedParty(g).id,
-      t("К отряду", "Switch"),
     );
   if (chapter === 8) {
     const gate = g.sites.find((v) => v.type === "exit" && accessible(v)),
@@ -1519,46 +1518,18 @@ export function development(g, c) {
   );
 }
 
-export function network(g, c, overview = false) {
-  const towns = cities(g),
-    cap = towns.find((s) => s.capital);
-  const rows = (overview ? towns : [c])
-    .map((s) => {
-      const r = s.resourseLevel.stones,
-        food = Math.max(0, Math.floor(s.humans / 10) - s.resourseLevel.food);
-      const stocks = s.resourseCurrent;
-      const links = W.roadLinks(g, s).filter((q) => !cap || s === cap || q === cap);
-      const status = threatened(g, s)
-        ? t("Осада. Жители не работают.", "Under siege. Production paused.")
-        : stocks.food <= food
-          ? t("Для роста нужно ещё еды — ", "More food needed for growth — ") +
-            (food + 1 - stocks.food)
-          : t("Еды в запасе — ", "Food stored — ") + stocks.food;
-      const next =
-        cap && cap !== s
-          ? links.includes(cap)
-            ? null
-            : cap
-          : towns
-              .filter((q) => q !== s && !links.includes(q))
-              .sort((a, b) => distance(a, s) - distance(b, s))[0];
-      let advice = "";
-      if (next) {
-        const from = cap || (next.resourseLevel.stones > r ? next : s),
-          to = from === s ? next : s;
-        const steps = distance(from, to),
-          lvl = W.roadNeed(from, to);
-        const missing = Math.max(
-          0,
-          from.resourseNeed.stones - from.resourseCurrent.stones,
-        );
-        advice = `<p>${named(from)} → ${named(to)} · ${steps} ${t("кл.", "tiles")}</p><p>${t("Улучшите дороги в городе «", "Upgrade roads in “")}${named(from)}${t("» до уровня ", "” to level ")}${lvl}. ${from.hub ? t("Сначала отключите режим склада.", "Turn off hub mode first.") : missing ? t("До следующего уровня нужно ещё камня — ", "Stone still needed for the next level — ") + missing : t("На ближайшее улучшение камня хватает.", "Enough stone for the next upgrade.")}</p>`;
-      }
-      return `<div><b>${named(s)} · ${resource(W.RES[tile(g, s)])} ×${g.rich[idx(s.x, s.y, g)] / 5}</b><p>${status} · ${t("расход в день ", "daily use ")}${food}</p>
-   ${t("Дороги ур. ", "Roads Lv. ")}${r} · ${links.length ? t("Связь с ", "Linked to ") + links.map(named).join(", ") : cap && s!==cap ? t("Нет прямой связи со столицей", "No direct link to the capital") : t("Нет связи", "No link")}${advice}</div>`;
-    })
-    .join("");
-  return `<section class="supply">${rows || t("Начните с богатой равнины.", "Start on fertile plains.")}<details><summary>${t("Как соединить города", "Connecting towns")}</summary>
+export function network(g, s) {
+  const r = s.resourseLevel.stones,
+    food = Math.max(0, Math.floor(s.humans / 10) - s.resourseLevel.food);
+  const stocks = s.resourseCurrent;
+  const status = threatened(g, s)
+    ? t("Осада. Жители не работают.", "Under siege. Production paused.")
+    : stocks.food <= food
+      ? t("Для роста нужно ещё еды — ", "More food needed for growth — ") +
+        (food + 1 - stocks.food)
+      : t("Еды в запасе — ", "Food stored — ") + stocks.food;
+  return `<section class="supply"><div><b>${named(s)} · ${resource(W.RES[tile(g, s)])} ×${g.rich[idx(s.x, s.y, g)] / 5}</b><p>${status} · ${t("расход в день ", "daily use ")}${food}</p>
+   ${t("Дороги ур. ", "Roads Lv. ")}${r}</div><details><summary>${t("Как соединить города", "Connecting towns")}</summary>
  <p>${t("Если до соседа три клетки вправо и две вверх, достаточно дорог уровня 5 в любом из двух городов. Для соседних клеток нужен минимум уровень 2. Одинаковые уровни тоже подходят.", "Three tiles right and two up require level 5 roads in either town. Even adjacent towns need at least level 2. Equal levels work too.")}</p>
  <p>${t("Золотые линии показывают маршруты снабжения. Без столицы города делят запасы каждое утро.", "Gold lines show supply routes. Without a capital, towns share their stocks each morning.")}</p></details>
  <details><summary>${t("Когда нужна столица", "When to choose a capital")}</summary>

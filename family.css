@@ -42,11 +42,11 @@
 .parent-row {
   width:100%;
   display:grid;
-  grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-columns:auto minmax(0,1fr) auto auto;
   text-align:left;
   align-items:center;
   gap:10px;
-  padding:7px 9px;
+  padding:4px 8px;
   border:1px solid transparent;
   border-bottom-color:#94b9df21;
   border-radius:6px;
@@ -54,9 +54,10 @@
   color:#f1f5ff;
   background:none;
 }
-.parent-row .portrait {
-  width:46px;
-  height:46px;
+.parent-row .portrait,.training-hero .portrait {
+  width:34px;
+  height:34px;
+  flex:none;
   object-fit:cover;
   border-radius:50%;
   border:1px solid #938362;
@@ -67,13 +68,17 @@
   border-color:#eab85e;
   color:var(--warm);
 }
-.parent-row strong,.parent-row small,.parent-points b,.heir-attrs strong { display:block }
+.parent-row strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.parent-row > b,.parent-points { white-space:nowrap }
+.heir-attrs strong { display:block }
 .parent-row i { font:600 1.05em system-ui; color:var(--warm) }
-.parent-row small { color:#c9d9e9; font-size:.88em }
+.parent-row small { color:#c9d9e9; font-size:.88em; font-weight:400 }
 .parent-points { font-size:.84em; text-align:center; color:var(--mint); line-height:1.2 }
-.parent-points b { font-size:1.43em }
+.parent-points b { margin-left:.35em; font-size:1.1em }
 .parent-row:disabled { opacity:.7 }
-.heir-sheet,.family-room .family-help { margin-top:12px; border-top:1px solid #deb67968; padding-top:12px }
+.heir-sheet { margin-top:12px; border-top:1px solid #deb67968; padding-top:12px }
+.family-rank { position:sticky; bottom:0; z-index:1; background:#203750 }
+.training-hero { display:flex; gap:10px; align-items:center }
 .heir-summary {
   display:grid;
   grid-template-columns:auto minmax(0,1fr) minmax(0,1.9fr) auto;
@@ -128,13 +133,11 @@
 @media(min-width:761px) {
   #overlay[data-view="family"] { height:min(94dvh,940px) }
   #overlay[data-view="family"] .dialog-body { flex:1; padding:12px 18px }
-  .family-room .family-help { padding:2.5em 1em; text-align:center }
   .parent-list { height:clamp(145px,calc(94dvh - 610px),310px) }
 }
 @media(min-width:941px) and (max-height:850px) {
   #overlay[data-view="family"] .dialog-head { padding:8px 18px }
   .family-room h3 { font-size:1.23em }
-  .parent-row { padding:5px 8px }
   .heir-columns th,.heir-columns td { padding-block:.18em }
   .heir-sheet { padding-top:8px; margin-top:8px }
   .heir-summary { margin-bottom:9px }
@@ -145,10 +148,7 @@
 }
 @media(max-width:940px) {
   .parent-columns,.heir-columns { gap:10px }
-  .parent-row { gap:6px; padding:6px; grid-template-columns:auto minmax(0,1fr) }
-  .parent-row .portrait { grid-row:span 2 }
-  .parent-points { text-align:left }
-  .parent-points b { display:inline; margin-left:.4em; font-size:1em }
+  .parent-row { gap:6px; padding:4px }
   .heir-columns { grid-template-columns:minmax(0,1fr) }
 }
 @media(max-width:760px) {
@@ -166,28 +166,5 @@
 }
 
 #overlay[data-view="family"] { width:min(1300px,97vw); max-width:none; margin:1.5dvh auto auto; height:96dvh; max-height:96dvh }
-.parent-row { grid-template-columns:auto minmax(0,1fr) auto auto }
-.parent-row .parent-rates { display:grid; grid-template-columns:repeat(4,1fr); font-size:.78em; color:#a8d3e1; font-variant-numeric:tabular-nums; gap:2px 6px; margin-top:4px }
-.parent-rates span { white-space:nowrap }
-.heir-training .full { margin-top:12px }
 #overlay[data-view="passiveRank"] { width:min(1080px,96vw); max-width:none }
 .training-table .num { font-weight:700; color:#ffdf9e }
-@media(max-width:1120px) {
-  .parent-row .parent-rates { grid-template-columns:repeat(2,1fr) }
-  .parent-row { gap:5px; padding:6px }
-}
-@media(max-width:560px) {
-  .parent-row { grid-template-columns:minmax(0,1fr) auto auto }
-  .parent-row .portrait { display:none }
-}
-
-.parent-row .parent-rates { grid-template-columns:repeat(3,minmax(0,1fr)); font-variant-numeric:tabular-nums }
-@media (max-width:1160px) {
-  .parent-row .parent-rates { grid-template-columns:repeat(2,minmax(0,1fr)) }
-}
-@media (max-width:980px) {
-  .parent-columns { grid-template-columns:1fr }
-}
-@media (max-width:510px) {
-  .parent-row .parent-rates { grid-template-columns:1fr }
-}

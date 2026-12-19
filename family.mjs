@@ -26,7 +26,7 @@ export function startFamily(g, ui) {
   const first = team.find(a => a.fertility && team.some(b => matches(a, b) && ready(a, b))) ||
     team.find(a => team.some(b => matches(a, b))) || team[0];
   ui.parentA = first?.id;
-  ui.parentB = first && team.find(b => matches(first, b) && ready(first, b))?.id;
+  ui.parentB = null;
   resetChildOpt(ui);
 }
 
@@ -107,13 +107,9 @@ export function trainingRanking(g, ui) {
     "Success and failure points combined. Equipped weapons determine the main attack. Totals include health and leadership.")}</p>
     <div class="k-table-wrap"><table class="k-table training-table"><thead><tr><th>${t("Герой", "Hero")}</th>
     ${headers.map(([key,label]) => '<th>' + btn("sortTraining:" + key, label + (key === sort ? " ↓" : ""), "", key === sort ? "primary" : "soft") + '</th>').join("")}
-    </tr></thead><tbody>${rows.map(r => '<tr><td class="col-name"><b>' + name(r.h) + '</b><small> · ' + company(g,r.h) + '</small></td>' +
+    </tr></thead><tbody>${rows.map(r => '<tr><td class="col-name"><div class="training-hero">' + portrait(r.h) + '<span><b>' + name(r.h) + '</b><small> · ' + company(g,r.h) + '</small></span></div></td>' +
       headers.map(([key]) => '<td class="num">' + r[key] + '</td>').join("") + '</tr>').join("")}</tbody></table></div>`;
 }
-
-const rateLabels = () => lang === "ru"
-  ? ["Ближ.", "Дальн.", "Магия", "От меча", "От стрел", "От магии", "Лидер.", "Выносл."]
-  : ["Melee", "Ranged", "Magic", "vs melee", "vs bows", "vs magic", "Leader", "Stamina"];
 
 function column(g, list, selected, first) {
   const side = first ? "parentB" : "parentA";
@@ -121,21 +117,18 @@ function column(g, list, selected, first) {
   const caption = first
     ? (first.sex === 1 ? t("Женщины","Women") : t("Мужчины")) + t(" · поколение "," · generation ") + first.generation
     : t("Выберите первого родителя","Choose the first parent");
-  const labels = rateLabels();
   const rows = list.map(h => {
     const kin = first && H.closelyRelated(first,h);
     const chosen = selected === h;
     const sex = h.sex === 1 ? t("Мужчина","Male") : t("Женщина","Female");
     return `<button type="button" data-act="${side}:${h.id}" class="parent-row" aria-pressed="${chosen}" ${kin ? "disabled" : ""}>
       ${portrait(h)}
-      <span><strong><i aria-label="${sex}" title="${sex}">${h.sex === 1 ? "♂" : "♀"}</i> ${name(h)}</strong>
-      <small>${company(g,h)} · ${t("ур. ","Lv. ")}${h.level} · ${t("пок. ","gen. ")}${h.generation}</small>
-      <small class="parent-rates" title="${t("Успех / неудача", "Success / failure")}">${H.SKILLS.map((key,i) => '<span title="' + esc(H.label(key,lang)) + '">' + labels[i] + ' ' + h[key].expingPlus + '/' + h[key].expingMinus + '</span>').join("")}</small></span>
-      <span class="parent-points">${t("Сумма", "Total")}<b>${trainingStats(h).total}</b></span>
+      <strong title="${name(h)} · ${company(g,h)} · ${t("пок. ","gen. ")}${h.generation}"><i aria-label="${sex}">${h.sex === 1 ? "♂" : "♀"}</i> ${name(h)} <small>· ${company(g,h)} · ${t("пок. ","gen. ")}${h.generation}</small></strong>
+      <b>${t("ур. ","Lv. ")}${h.level}</b>
       <span class="parent-points ${kin || !h.fertility ? "low" : ""}">${kin ? t("Родство","Related") : t("Плодовитость","Fertility") + "<b>"+h.fertility+"</b>"}</span>
     </button>`;
   }).join("");
-  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption} · ${t("Успех / неудача", "Success / failure")}</p>
+  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption}</p>
     <div class="parent-list">${rows || '<p>'+t("В городе нет подходящего героя. Выберите другого родителя или приведите ещё один отряд.","No match here. Choose another parent or bring another company to town.")+'</p>'}</div></section>`;
 }
 
@@ -144,6 +137,25 @@ function pointsLabel(n,random = false) {
   const form = n % 100 >= 11 && n % 100 <= 14 ? 2 :
     n % 10 === 1 ? 0 : [2,3,4].includes(n % 10) ? 1 : 2;
   return "+" + n + (random ? [" случайное очко"," случайных очка"," случайных очков"] : [" очко"," очка"," очков"])[form];
+}
+
+function trainingTable(rows) {
+  return `<table><thead><tr><th>${t("Навык", "Skill")}</th><th>${t("Успех", "Success")}</th><th>${t("Неудача", "Failure")}</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table>`;
+}
+
+function parentDetails(h, hint) {
+  const rows = H.SKILLS.map(key =>
+    `<tr><th scope="row">${H.label(key, lang)}</th><td>${h[key].expingPlus}</td><td>${h[key].expingMinus}</td></tr>`);
+  const attrs = H.ATTRIBUTES.map(key =>
+    `<span>${H.label(key, lang)}<strong>${h[key]}</strong></span>`).join("");
+  return `<div class="heir-sheet heir-columns">
+    <section class="heir-training">
+      <header><h3>${t("Обучение навыков", "Skill training")}</h3><span>${t("Сумма", "Total")} ${trainingStats(h).total}</span></header>
+      ${trainingTable(rows)}
+    </section>
+    <section><h3>${name(h)}</h3><div class="heir-attrs">${attrs}</div><p role="status">${hint}</p></section>
+  </div>`;
 }
 
 function training(g, plan, summary, showControls) {
@@ -173,9 +185,7 @@ function training(g, plan, summary, showControls) {
     ${showControls && summary.maxBonus > 0
       ? `<small class="fam-sub">${t("Каждое вручную вложенное очко: " + dc.childRate.souls + " Душ, +" + dc.childRate.blood + "% крови демонов.", "Each manually placed point: " + dc.childRate.souls + " Souls, +" + dc.childRate.blood + "% demon blood.")}</small>`
       : ""}
-    <table><thead><tr><th>${t("Навык", "Skill")}</th><th>${t("Успех", "Success")}</th><th>${t("Неудача", "Failure")}</th></tr></thead>
-    <tbody>${rows.join("")}</tbody></table>
-    ${btn("passiveRank", t("Рейтинг обучения", "Training ranking"), "star", "soft full")}
+    ${trainingTable(rows)}
   </section>`;
 }
 
@@ -297,7 +307,8 @@ function heir(g, a, b, ui) {
 
 export function familyDialog(g, ui) {
   const { team, partners, a, b } = familySelection(g, ui);
-  if (!a) return "<p>" + H.label("familyTown", lang) + "</p>";
+  const ranking = btn("passiveRank", t("Рейтинг обучения", "Training ranking"), "star", "soft full family-rank");
+  if (!a) return "<p>" + H.label("familyTown", lang) + "</p>" + ranking;
   const available = b || team.some(x => x.fertility && team.some(y => matches(x, y) && ready(x, y)));
   const hint = !available ? t("В городе пока нет подходящей пары. Нужны мужчина и женщина одного поколения без близкого родства, у обоих хотя бы по 1 очку плодовитости.",
     "No eligible pair in town yet. Choose an unrelated man and woman of the same generation with at least 1 fertility each.")
@@ -306,6 +317,7 @@ export function familyDialog(g, ui) {
     : t("Выберите второго родителя, чтобы увидеть прогноз наследника.", "Choose the second parent to preview the heir.");
   return `<div class="family-room">
     <div class="parent-columns">${column(g, team, a, null)}${column(g, partners, b, a)}</div>
-    <div class="family-result">${b ? heir(g, a, b, ui) : '<p class="family-help" role="status">' + hint + "</p>"}</div>
+    <div class="family-result">${b ? heir(g, a, b, ui) : parentDetails(a, hint)}</div>
+    ${ranking}
   </div>`;
 }

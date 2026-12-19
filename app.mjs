@@ -275,6 +275,14 @@ function persist() {
 }
 function close() {
   const prev = ui.modal;
+  if (prev === "passiveRank" && ui.rankFamily) {
+    const { top, lists } = ui.rankFamily;
+    ui.rankFamily = null;
+    modal("family");
+    dialog.querySelectorAll(".parent-list").forEach((el, i) => el.scrollTop = lists[i]);
+    dialog.querySelector(".dialog-body").scrollTop = top;
+    return;
+  }
   if (["result", "debt"].includes(prev)) ui.debt = null;
   if (prev === "confirmImport") pendingSave = null;
   if (prev === "prepare" && g?.groupBattle) {
@@ -2048,7 +2056,10 @@ function action(value) {
       return;
     }
     case "passiveRank":
-      ui.rankFamily = ui.modal === "family";
+      ui.rankFamily = ui.modal === "family" ? {
+        top: dialog.querySelector(".dialog-body").scrollTop,
+        lists: [...dialog.querySelectorAll(".parent-list")].map(el => el.scrollTop),
+      } : null;
       ui.trainingSort = "total";
       modal("passiveRank");
       return;
@@ -2057,7 +2068,7 @@ function action(value) {
       drawDialog();
       return;
     case "returnFamily":
-      modal("family");
+      close();
       return;
     case "warList":
     case "bribeList":
@@ -2065,7 +2076,8 @@ function action(value) {
       return;
     case "border":
       ui.border = ui.border === Number(arg) ? null : Number(arg);
-      updateMap();
+      screen.querySelector('[data-act="border:' + Number(arg) + '"]')?.setAttribute("aria-pressed", !!ui.border);
+      redrawMap();
       return;
     case "world":
       act(arg);
@@ -2202,10 +2214,6 @@ function action(value) {
         updateMap();
         return;
       }
-      if (arg === "focus") {
-        setCell(W.party(g));
-        updateMap();
-      }
       atlasAction(arg);
       return;
     case "step":
@@ -2253,15 +2261,12 @@ function action(value) {
         }
       }
       return;
-    case "here":
     case "follow":
     case "track":
     case "tutorialAgain": {
       const j = J.progress(g);
-      if (key !== "here") {
-        j.off = false;
-        j.fold = false;
-      }
+      j.off = false;
+      j.fold = false;
       if (key === "track" || key === "tutorialAgain") {
         j.track = Number(arg) || 0;
         j.roadRead = !!j.track && J.completed(g)[4];

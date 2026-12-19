@@ -1,4 +1,4 @@
-import { influenceGrid, paintFrontiers } from "./kingdoms.mjs";
+import { kingdomOutline } from "./kingdoms.mjs";
 import { mapForecasts, warning, colors, lineLevel } from "./tactics.mjs";
 import {
   cities,
@@ -348,7 +348,6 @@ export function disposeMap() {
 export function atlasAction(a) {
   if (!live) return;
   if (a === "plus" || a === "minus") live.zoom(a === "plus" ? 1.33 : 0.75);
-  if (a === "focus") centerOn(party(live.g), true);
   if (a === "fit") live.fit();
   if (a === "layer") {
     mode = mode === "land" ? "veil" : "land";
@@ -445,7 +444,7 @@ export function mountMap(canvas, g, events) {
     zoomTimer = 0,
     revision = 0,
     yieldLayer = null,
-    borderGrid = null,
+    outline = null,
     routes = null,
     queued = 0,
     fading = null,
@@ -945,7 +944,8 @@ export function mountMap(canvas, g, events) {
     forecasts?.stop();
     forecasts = null;
     fillWarnings();
-    if (key && key !== "move") routes = borderGrid = null;
+    if (key && key !== "move") routes = null;
+    if (key || lastTerrain !== g.seen) outline = null;
     over = null;
     readout.hidden = true;
     const reset = lastTerrain !== g.seen;
@@ -1082,9 +1082,19 @@ export function mountMap(canvas, g, events) {
     };
     const border = !inShadow && events.border?.();
     if (border) {
-      borderGrid ??= influenceGrid(g).owner;
-      paintFrontiers(ctx, g, borderGrid, z, sx(.5), sy(.5), {left,top,right,bottom}, border);
-    }
+      if (outline?.id !== border) outline = kingdomOutline(g, border);
+      ctx.save();
+      ctx.translate(sx(.5), sy(.5));
+      ctx.scale(z, z);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#0a1422";
+      ctx.lineWidth = 5 / z;
+      ctx.stroke(outline.path);
+      ctx.strokeStyle = outline.color;
+      ctx.lineWidth = 3 / z;
+      ctx.stroke(outline.path);
+      ctx.restore();
+    } else outline = null;
     if (!inShadow && events.roads?.()) {
       ctx.save();
       if (!routes) {
@@ -1599,7 +1609,7 @@ export function mountMap(canvas, g, events) {
           14,
         ]);
     }
-    const wantAnim = border || (glint() && lit && z >= 48);
+    const wantAnim = glint() && lit && z >= 48;
     if (!wantAnim && glintTimer) {
       clearTimeout(glintTimer);
       glintTimer = 0;

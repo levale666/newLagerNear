@@ -450,15 +450,30 @@ export function influenceGrid(g) {
   return { owner, allCities, colorByFaction };
 }
 
-// Draw exposed tile edges only. Both maps use the same ownership calculation.
-export function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds, selected = null) {
+// Store the explored perimeter in tile coordinates so panning and zooming reuse it.
+export function kingdomOutline(g, id) {
+  const { owner, colorByFaction } = influenceGrid(g);
+  const n = g.size, path = new Path2D();
+  for (let i = 0; i < owner.length; i++) {
+    if (owner[i] !== id || !g.seen[i]) continue;
+    const x = i % n, y = Math.floor(i / n);
+    if (!x || owner[i-1] !== id) { path.moveTo(x,y); path.lineTo(x,y+1); }
+    if (x === n-1 || owner[i+1] !== id) { path.moveTo(x+1,y); path.lineTo(x+1,y+1); }
+    if (owner[i-n] !== id) { path.moveTo(x,y); path.lineTo(x+1,y); }
+    if (owner[i+n] !== id) { path.moveTo(x,y+1); path.lineTo(x+1,y+1); }
+  }
+  return { id, path, color: colorByFaction.get(id)?.[0] || "#efc76c" };
+}
+
+// Political map outlines and contested tiles.
+function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds) {
   const n = g.size, paths = new Map(), front = new Path2D();
   const colors = new Map([[0, "#efc76c"], ...g.kingdoms.map(k => [k.id,k.color])]);
   ctx.save();
   for (let y = bounds.top; y <= bounds.bottom; y++) {
     for (let x = bounds.left; x <= bounds.right; x++) {
       const i = (y - 1) * n + x - 1, id = owner[i];
-      if (id < 0 || !g.seen[i] || (selected != null && id !== selected)) continue;
+      if (id < 0 || !g.seen[i]) continue;
       const l = ox + (x-1)*cell, t = oy + (y-1)*cell, r = l+cell, b = t+cell;
       if (!paths.has(id)) paths.set(id, new Path2D());
       const path = paths.get(id);
@@ -468,16 +483,13 @@ export function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds, selected = n
         if (id === other) return;
         path.moveTo(x1,y1);
         path.lineTo(x2,y2);
-        if (selected == null && other >= 0 && g.seen[j] && isAtWar(g,id,other)) contested = true;
+        if (other >= 0 && g.seen[j] && isAtWar(g,id,other)) contested = true;
       }
       edge(x > 1 ? i-1 : -1,l,t,l,b);
       edge(x < n ? i+1 : -1,r,t,r,b);
       edge(i-n,l,t,r,t);
       edge(i+n,l,b,r,b);
-      if (selected != null) {
-        ctx.fillStyle = colors.get(id) + "2e";
-        ctx.fillRect(l,t,cell,cell);
-      } else if (contested) {
+      if (contested) {
         ctx.fillStyle = "#ff153f66";
         ctx.fillRect(l,t,cell,cell);
         front.moveTo(l,b); front.lineTo(r,t);
@@ -488,17 +500,8 @@ export function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds, selected = n
   }
   ctx.lineCap = "round";
   for (const [id,path] of paths) {
-    if (selected != null) {
-      ctx.strokeStyle = "#0a1422";
-      ctx.lineWidth = 5;
-      ctx.stroke(path);
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-        ctx.globalAlpha = .82 + .18 * Math.sin(performance.now()/400);
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = colors.get(id);
-    }
     ctx.strokeStyle = colors.get(id);
-    ctx.lineWidth = selected == null ? 1.4 : 3;
+    ctx.lineWidth = 1.4;
     ctx.stroke(path);
   }
   ctx.strokeStyle = "#ff4359";
