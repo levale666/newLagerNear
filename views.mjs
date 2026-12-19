@@ -366,7 +366,7 @@ function field(g, ui) {
     const plane = shadow ? 1 : 0;
     const isGroup =
       (W.healthyOnTile(g, p.x, p.y, plane).length > 1 && enemy.level >= 2) ||
-      g.groupBattle?.enemyId === enemy.id;
+      (g.groupBattle?.enemyId === enemy.id && !!g.groupBattle.isArmy === (enemy.factionId > 0));
     const healthyCount = W.healthyOnTile(g, p.x, p.y, plane).length;
     return (
       '<div class="encounter' +
@@ -620,8 +620,8 @@ function field(g, ui) {
         icon("spark", 16) +
         "<span>" +
         t(
-          "Друг Пелены: монстры не трогают этот отряд (атака монстров недоступна, но порталы можно разрушать).",
-          "Veil Friend: monsters ignore this company (cannot attack monsters, portals can still be destroyed).",
+          "Друг Пелены. Монстры игнорируют отряд. Сражаться с ними можно в групповом бою. Порталы можно разрушать.",
+          "Veil Friend. Monsters ignore this company. It can fight them in group battles and destroy portals.",
         ) +
         "</span></div>"
       : "";
@@ -2203,6 +2203,12 @@ export function magicView(g, ui = {}) {
         "Sends the company straight from the city into the Shadow World without waiting for a Tear.",
       ) +
       "</p>" +
+      (!g.finished && g.closed < W.MAX_WAVES
+        ? '<strong class="risk">' + t(
+            "Пока не закрыты все три волны порталов, это путь в один конец. Для возвращения нужен Разрыв. Если отряд погибнет, вся собранная им Эссенция пропадёт.",
+            "This is a one-way trip until all three portal waves are sealed. A Tear is required to return. If the company falls, it loses all Essence gathered on the trip.",
+          ) + "</strong>"
+        : "") +
       btn(
         "darkSpell:enterVeil",
         t("Шагнуть за Пелену", "Step into the Veil"),
@@ -2272,8 +2278,8 @@ export function magicView(g, ui = {}) {
       dc.raiseMonsters.rep +
       "%</span></div><p>" +
       t(
-        "10 жителей = 1 сила монстров. Стая появляется у города в сторону ближайшего королевства и идёт на города королевств. Осторожно: если вызвать посреди своих городов, монстры нападут и на ваш город!",
-        "10 residents = 1 monster strength. Spawns beside your city facing the nearest kingdom and marches on kingdom cities. Warning: if cast amid your own towns, it will attack your cities too!",
+        "10 жителей = 1 сила монстров. Стая идёт к ближайшему чужому городу. Если цель исчезнет или чужих городов нет, стая выберет ближайший город, в том числе ваш.",
+        "10 residents = 1 monster strength. The pack marches on the nearest foreign town. If the target disappears or there are no foreign towns, it chooses the nearest town, even yours.",
       ) +
       '</p><div class="dm-raise-row">' +
       '<label>' +
@@ -2928,12 +2934,12 @@ export function guide(page = "basics") {
         "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       );
   if (page === "realms") body =
-    txt("Выберите чужой город, чтобы увидеть границу королевства. На политической карте красная штриховка отмечает фронт. При расстоянии до 5 клеток между городами возможна война. Нажмите «Война» для перехода к ближайшим городам противников.",
-        "Select a foreign town to see its borders. Red hatching marks war fronts on the political map. Towns within 5 tiles may trigger a war. Select War to find the closest enemy towns.") +
+    txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
+        "Select a foreign town and choose Kingdom border. Building inside the outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
     txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Победа даёт до 20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Victory grants up to 20% standing. Defeating an army costs 10%. Civilian casualties and razing towns carry separate penalties.") +
-    txt("Мир требует погасить долг по 100 золота за 1% репутации. Взятки работают по тому же курсу. Пока есть долг, они не снижают недоверие мира. Недоверие и Святость остаются в своём мире.",
-        "Peace requires repaying negative standing at 100 gold per 1%. Bribes use the same rate. Debt payments do not reduce world distrust. Distrust and Sanctity stay in their own world.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг по 100 золота за 1% репутации. Взятки работают по тому же курсу. Пока есть долг, они не снижают недоверие мира. Недоверие и Святость остаются в своём мире.",
+        "Finish all battles and repay negative standing at 100 gold per 1% before making peace. Bribes use the same rate. Debt payments do not reduce world distrust. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

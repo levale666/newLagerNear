@@ -312,7 +312,7 @@ export function addTalent(hero, level, reroll = false, rng = Math.random) {
   const existing = hero.talentList[slot];
   const maxRank = (hero?.demonBlood || 0) >= 100 ? 6 : 5;
   if (!reroll && existing?.bonusLevel) {
-    existing.bonusLevel = Math.min(maxRank, existing.bonusLevel + 1);
+    if (existing.bonusLevel < maxRank) existing.bonusLevel++;
     return existing;
   }
   const talentType = integer(1, 6, rng);
@@ -466,12 +466,24 @@ export function talentBonus(hero, bonusType, allies = [], target = null) {
   return bonus;
 }
 
+export function effectiveAttr(unit, key) {
+  let val = unit?.[key] || 0;
+  if (Gear.hasDemonEffect(unit, 7)) {
+    if (key === "str" || key === "dex" || key === "mag") val += 5;
+    else if (key === "chr") val = Math.max(1, val - 10);
+  }
+  return val;
+}
+
+export const commandBonus = leader =>
+  leader ? 2 * (effectiveAttr(leader, "chr") + leader.leadership.mainStat) : 0;
+
 export function leadershipBonus(allies = []) {
   const leader = allies.find(
     (ally) =>
       ally.partyPosition === 5 && ally.currentHp > 0 && ally.groupId !== 0,
   );
-  return leader ? 2 * (leader.chr + leader.leadership.mainStat) : 0;
+  return commandBonus(leader);
 }
 
 export function maxHealth(hero, partyHeroes = []) {

@@ -5,6 +5,8 @@ import {
   levelTalent,
   gainExperience,
   heroName,
+  effectiveAttr,
+  commandBonus,
   leadershipBonus,
   maxHealth,
   availableHp,
@@ -337,7 +339,7 @@ function selectRoyalLine(pool, fighters) {
   }
   place(1, 0, 0, 0);
   const remaining = pool.filter(h => !best.includes(h));
-  best.push(remaining.sort((a,b) => b.leadership.mainStat + b.chr - a.leadership.mainStat - a.chr)[0]);
+  best.push(remaining.sort((a,b) => commandBonus(b) - commandBonus(a))[0]);
   best.forEach((h, i) => { h.partyPosition = i + 1; h.id = -h.partyPosition; });
   return best;
 }
@@ -346,14 +348,7 @@ const ATB_THRESHOLD = 1000;
 const ROUND_CLOCK = 10;
 const QUEUE_LENGTH = 10;
 
-export function effectiveAttr(unit, key) {
-  let val = unit?.[key] || 0;
-  if (Gear.hasDemonEffect(unit, 7)) {
-    if (key === "str" || key === "dex" || key === "mag") val += 5;
-    else if (key === "chr") val = Math.max(1, val - 10);
-  }
-  return val;
-}
+export { effectiveAttr };
 
 export function effectiveSkill(unit, key) {
   let val = unit?.[key]?.mainStat || 0;

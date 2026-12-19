@@ -285,7 +285,7 @@ function close() {
   }
   if (["result", "debt"].includes(prev)) ui.debt = null;
   if (prev === "confirmImport") pendingSave = null;
-  if (prev === "prepare" && g?.groupBattle) {
+  if (prev === "prepare" && g?.groupBattle && !g.battle?.groupSlice) {
     g.groupBattle.activePartyId = null;
     g.groupBattle.activeSlice = 0;
   }
@@ -896,9 +896,7 @@ function finishBattle() {
   });
   if (!showResult(r)) return;
   const p = W.party(g),
-    e = b.enemyArmy
-      ? (g.armies || []).find((q) => q.id === b.enemyPartyId)
-      : g.enemies.find((q) => q.id === b.enemyPartyId);
+    e = W.battleTarget(g, p, b.enemyPartyId, b.enemyArmy);
   p.acted = true;
   p.move -= r.hours;
   p.fatigue += r.fatigue;

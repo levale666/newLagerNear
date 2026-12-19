@@ -16,7 +16,7 @@ export const DEMON_EFFECTS = [
   { id: 3, key: "demonFlame", curse: false, ru: "Пламя демонов", en: "Demon Flame", descRu: "Бьёт всех врагов в строю (−20% метк., −30% урона)", descEn: "Hits all front-row enemies (−20% acc, −30% dmg)" },
   { id: 4, key: "cannibal", curse: true, ru: "Каннибал", en: "Cannibal", descRu: "Не лечится отдыхом и травами; победа над армией людей полностью исцеляет", descEn: "No rest/herb healing; beating a human army fully heals" },
   { id: 5, key: "plague", curse: true, ru: "Мор", en: "Plague", descRu: "Останавливает рост города, где стоит герой; ×2 добычи Душ", descEn: "Halts growth of the hero's city; ×2 Souls harvested" },
-  { id: 6, key: "veilFriend", curse: true, ru: "Друг Пелены", en: "Veil Friend", descRu: "Монстры не трогают отряд, и он не может их атаковать (порталы можно)", descEn: "Monsters ignore this company and cannot be attacked (portals can)" },
+  { id: 6, key: "veilFriend", curse: true, ru: "Друг Пелены", en: "Veil Friend", descRu: "Монстры игнорируют отряд. Атака монстров возможна только в групповом бою. Порталы можно разрушать", descEn: "Monsters ignore this company. It can fight them only in group battles and can destroy portals" },
   { id: 7, key: "leperShadow", curse: true, ru: "Прокажённая тень", en: "Leper Shadow", descRu: "+5 Сил/Лов/Маг, −10 Обаяния", descEn: "+5 STR/DEX/MAG, −10 CHR" },
   { id: 8, key: "stoneGuard", curse: true, ru: "Каменный страж", en: "Stone Guard", descRu: "+20 ко всем защитам, −10 ко всем атакам", descEn: "+20 to all defenses, −10 to all attacks" },
   { id: 9, key: "crystalDemon", curse: true, ru: "Хрустальный демон", en: "Crystal Demon", descRu: "×2 ко всем атакам, все защиты падают до 1", descEn: "×2 to all attacks, all defenses drop to 1" },
@@ -358,9 +358,14 @@ export function storeItem(g, i) {
   return true;
 }
 
+export function equipmentLocked(g, partyId) {
+  const gb = g.groupBattle;
+  return !!g.battle || !!(gb && !gb.finishedDefeat && gb.members.some(m => m.partyId === partyId));
+}
+
 export function equip(g, h, i) {
   const list = listOf(g, i);
-  if (!list || !g.heroes.includes(h) || h.partyId !== g.selected || !inTown(g)) return false;
+  if (!list || !g.heroes.includes(h) || h.partyId !== g.selected || !inTown(g) || equipmentLocked(g, h.partyId)) return false;
   remove(list, i);
   if (h[i.slot].id) g.forge.store.push(h[i.slot]);
   h[i.slot] = i;
@@ -368,7 +373,7 @@ export function equip(g, h, i) {
 }
 
 export function unequip(g, h, slot) {
-  if (!g.heroes.includes(h) || h.partyId !== g.selected || !inTown(g) || !h[slot]?.id) return false;
+  if (!g.heroes.includes(h) || h.partyId !== g.selected || !inTown(g) || !h[slot]?.id || equipmentLocked(g, h.partyId)) return false;
   const i = h[slot];
   g.forge.store.push(i);
   h[slot] = { level: 0, equipmentClass: slot === "weapon" ? i.equipmentClass : 0 };

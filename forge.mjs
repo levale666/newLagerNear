@@ -304,6 +304,7 @@ function equipWarning(h, i) {
 
 function selection(g, u, h, i) {
   const worn = I.owner(g, i), pile = g.forge.pile.includes(i);
+  const locked = I.equipmentLocked(g, (worn || h)?.partyId);
   const compared = h && !worn;
   const deleting = u.confirm === "delete", warn = compared && needsConfirmation(h, i);
   const switching = warn && u.confirm === "equip";
@@ -313,11 +314,11 @@ function selection(g, u, h, i) {
     ${compared ? "<div><small>" + t("Сейчас на герое", "Equipped") + "</small>" + card(h[i.slot], h, i.slot, true) + "</div>" : ""}
     <div><small>${worn ? t("Надето", "Equipped") : t("Выбрано", "Selected")}</small>${card(i, h, i.slot, true)}</div>
     <div class="ig-controls">${compared ? compare(g, h, i) : ""}
-      ${warn ? equipWarning(h, i) : ""}
+      ${locked ? '<div class="ig-warning">' + t("Сменить снаряжение можно после завершения боя.", "Finish the battle before changing equipment.") + '</div>' : warn ? equipWarning(h, i) : ""}
       <div class="ig-line">
-      ${switching ? button("cancel", t("Отмена", "Cancel")) + button("equip", confirmLabel, "check", true, "primary") :
+      ${switching ? button("cancel", t("Отмена", "Cancel")) + button("equip", confirmLabel, "check", !locked, "primary") :
         deleting ? button("delete", t("Подтвердить удаление", "Confirm removal") + " · " + gold(I.salvage(i)), "", !i.locked, "danger") + button("cancel", t("Отмена", "Cancel")) :
-        (worn ? button("off", t("Снять", "Unequip"), "bag") : h ? button(warn ? "ask:equip" : "equip", t("Надеть", "Equip"), "check", true, "primary") : "") +
+        (worn ? button("off", t("Снять", "Unequip"), "bag", !locked) : h ? button(warn ? "ask:equip" : "equip", t("Надеть", "Equip"), "check", !locked, "primary") : "") +
         (pile ? button("store", t("В хранилище", "Store"), "bag") : "") +
         (I.craftable(i) && I.maximum(g) ? button("craft", t("Слияние статов", "Merge stats"), "hammer") : "") + lock(i) +
         (worn ? "" : button("ask:delete", t("Удалить", "Delete") + " · " + gold(I.salvage(i)), "", !i.locked, "danger"))}

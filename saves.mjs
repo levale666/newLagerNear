@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, battleTarget, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState } from "./world.mjs";
 import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -89,7 +89,7 @@ function migrateHealth(g) {
 export function decode(text, external = false) {
   try {
     const g = JSON.parse(text);
-    if (!validSave(g) || (external && !validImport(g))) return null;
+    if (!validSave(g) || (external && !validImport(g)) || !validEncounters(g, external)) return null;
     if (schema(g) === 1) migrateHealth(g);
     if (schema(g) < 3) {
       for (const c of cities(g)) {
@@ -160,6 +160,58 @@ const unit = h => typeof h.name === "string" && typeof h.surname === "string" &&
   h.talentList.every(t => !t || (number(t.bonusLevel,6) && number(t.bonusType,4) && number(t.talentType,6))) &&
   number(h.demonBlood ?? 0, 100);
 
+// Army and monster IDs are independent. Both loaders must resolve the same target.
+function validEncounters(g, external) {
+  const b = g.battle, gb = g.groupBattle;
+  if (b) {
+    if (b.partyId !== g.selected || (b.enemyArmy != null && typeof b.enemyArmy !== "boolean")) return false;
+    const p = g.parties.find(q => q.id === b.partyId);
+    const foe = battleTarget(g, p, b.enemyPartyId, b.enemyArmy);
+    // Old local battle snapshots sometimes had no world target.
+    if (!foe && (external || b.enemyPartyId !== -1 || b.groupSlice || b.enemyArmy)) return false;
+    if (b.enemyFactionId && b.enemyFactionId !== foe?.factionId) return false;
+    if (b.units.some(u => u.groupId === 666 &&
+        (u.partyId !== b.enemyPartyId || !!u.kingdomUnit !== !!b.enemyArmy))) return false;
+  }
+  if (gb == null) return !b?.groupSlice;
+  if (!Array.isArray(gb.members) || !gb.members.length || typeof gb.isArmy !== "boolean" ||
+      !valid(gb.x, gb.y, g) || !number(gb.enemyId) || !number(gb.checkpointEnemy) ||
+      !number(gb.remaining) || !gb.remaining || !number(gb.wonGold) || !number(gb.wonSouls ?? 0) ||
+      typeof gb.finishedDefeat !== "boolean") return false;
+
+  const ids = new Set();
+  let pending = 0, won = 0;
+  for (const m of gb.members) {
+    const p = g.parties.find(q => q.id === m.partyId);
+    if (!p || ids.has(p.id) || p.x !== gb.x || p.y !== gb.y ||
+        !battleTarget(g, p, gb.enemyId, gb.isArmy) ||
+        !["pending","won","lost"].includes(m.status) || !number(m.slice) ||
+        !number(m.defeatedSlice) || !number(m.lineLevel)) return false;
+    ids.add(p.id);
+    if (m.status === "pending") pending += m.slice;
+    else if (m.slice !== 0) return false;
+    if (m.status === "won") won += m.defeatedSlice;
+    else if (m.defeatedSlice !== 0) return false;
+    const s = m.snapshot;
+    if (!s || !Number.isSafeInteger(s.move) || !number(s.fatigue) || !number(s.blood) ||
+        !entities(s.heroes) || !s.heroes.length ||
+        !s.heroes.every(h => unit(h) && h.partyId === p.id &&
+          g.heroes.some(live => live.id === h.id && live.partyId === p.id))) return false;
+  }
+  if (gb.checkpointEnemy !== gb.remaining + won ||
+      (gb.finishedDefeat ? gb.members.some(m => m.status !== "lost") : pending !== gb.remaining)) return false;
+  const assigned = (id, slice) => slice > 0 && gb.members.some(m =>
+    m.status === "pending" && m.partyId === id && m.slice === slice);
+  if (gb.activePartyId == null ? gb.activeSlice !== 0 : !assigned(gb.activePartyId, gb.activeSlice)) return false;
+  // Earlier versions cleared activePartyId on closing the preparation dialog.
+  if (b?.groupSlice) {
+    return gb.enemyId === b.enemyPartyId && gb.isArmy === !!b.enemyArmy &&
+      b.monsterLevel === b.groupSlice && assigned(b.partyId, b.groupSlice) &&
+      (gb.activePartyId == null || gb.activePartyId === b.partyId);
+  }
+  return !b || gb.enemyId !== b.enemyPartyId || gb.isArmy !== !!b.enemyArmy;
+}
+
 // File data is untrusted. Reject markup and malformed nested structures before preview.
 function safeTree(v, depth = 0) {
   if (depth > 24) return false;
@@ -201,10 +253,7 @@ function validImport(g) {
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&
         number(m.level) && g.sites.some(c=>c.type === "city" && c.id === m.cityId)))) return false;
   const b = g.battle;
-  const curParty = g.parties.find((q) => q.id === g.selected);
-  const curFoe = enemyAt(g) || (g.armies || []).find((a) => curParty && a.x === curParty.x && a.y === curParty.y);
-  return !b || (b.partyId === g.selected && curFoe?.id === b.enemyPartyId &&
-    b.units.length <= 10 && b.units.every(h=>unit(h) && number(h.currentHp) && number(h.maxHp)) &&
+  return !b || (b.units.length <= 10 && b.units.every(h=>unit(h) && number(h.currentHp) && number(h.maxHp)) &&
     Array.isArray(b.log) && Array.isArray(b.formation) &&
     b.order.every(id=>b.units.some(h=>h.id === id)) &&
     ["active","victory","defeat"].includes(b.status) && (b.status !== "active" || !!b.order[b.cursor]));

@@ -26,6 +26,8 @@ import {
   kingdomCityStage,
   kingdomTitle,
   isAtWar,
+  BORDER_RANGE,
+  unfinishedBattle,
   setWar,
   armyAt,
   hostileArmyAt,
@@ -57,7 +59,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13ca";
+export const VERSION = "0.13cb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -144,10 +146,23 @@ export const isAllMonsterHumans = (g, p) => {
   return team.length > 0 && team.every((h) => (h.demonBlood || 0) >= 100);
 };
 export const foeAt = (g, p = party(g)) => {
+  // An assigned company fights its group's exact target, including Veil Friends.
+  const gb = g.groupBattle;
+  if (gb && !gb.finishedDefeat && gb.x === p.x && gb.y === p.y &&
+      gb.members.some(m => m.partyId === p.id)) {
+    const foe = battleTarget(g, p, gb.enemyId, gb.isArmy);
+    if (foe) return foe;
+  }
   const army = !isShadow(p) ? hostileArmyAt(g, p) : null;
   if (hasVeilFriend(g, p)) return army;
   return enemyAt(g, p) || army;
 };
+export function battleTarget(g, p, id, isArmy) {
+  if (!p) return null;
+  const list = isArmy ? g.armies : g.enemies;
+  return list?.find(e => e.id === id && e.x === p.x && e.y === p.y &&
+    (isArmy ? !p.plane && isAtWar(g, e.factionId, 0) : !!e.plane === !!p.plane)) || null;
+}
 export const blockingEnemy = (g, p = party(g)) =>
   isSouls(g, p) ? null : foeAt(g, p);
 export const allCities = (g) => g.sites.filter((s) => s.type === "city");
@@ -1201,8 +1216,13 @@ export function can(g, action, target) {
 function assaultCity(g, p, hc) {
   if (!hc) return refusal("stage");
   const fk = kingdomById(g, hc.factionId);
-  if (fk) fk.lastSiegeDay = g.day;
   const dmg = Math.max(1, partyLineLevel(g, p));
+  // Destroying the last town also ends the war and removes the engaged army.
+  const gb = g.groupBattle;
+  if (fk && gb?.isArmy && !gb.finishedDefeat && dmg >= hc.humans &&
+      g.armies.some(a => a.id === gb.enemyId && a.factionId === fk.id) &&
+      factionCities(g, fk.id).length === 1) return refusal("active");
+  if (fk) fk.lastSiegeDay = g.day;
   const popLoss = Math.min(dmg, hc.humans);
   hc.humans -= popLoss;
   if (fk) {
@@ -1765,7 +1785,7 @@ function tearTurn(g) {
             const old = enemyAt(g, pos);
             if (old) {
               old.level += power;
-              if (!old.boss) {
+              if (!old.boss && !old.preferKingdomCity) {
                 old.ai = newAi;
                 old.target = newTarget;
                 delete old.huntPartyId;
@@ -1868,6 +1888,7 @@ function spawnCrisisWave(g, wave) {
     old.level += bossStrength;
     old.blood = 1;
     old.boss = true;
+    delete old.preferKingdomCity;
     old.target = 1;
     old.targetCityId = c.id;
     old.ai = roll(g, 1, 3);
@@ -1959,7 +1980,7 @@ function failCrisis(g, lostCityName) {
   g.sites = g.sites.filter((s) => s.type !== "rift" && s.type !== "seal");
   g.enemies = g.enemies.filter((e) => !e.boss);
   for (const e of g.enemies) {
-    delete e.targetCityId;
+    if (!e.preferKingdomCity) delete e.targetCityId;
     delete e.huntPartyId;
   }
   for (const p of g.parties) p.blood = 0;
@@ -2070,7 +2091,7 @@ function magic(g, p, action) {
     g.victoryDay = g.day;
     g.crisis = null;
     for (const e of g.enemies) {
-      delete e.targetCityId;
+      if (!e.preferKingdomCity) delete e.targetCityId;
       delete e.huntPartyId;
     }
     return done(
@@ -2669,6 +2690,7 @@ export function declareWarOn(g, kingdomId) {
 export function proposePeace(g, kingdomId) {
   const k = kingdomById(g, Number(kingdomId));
   if (!k || !isAtWar(g, k.id, 0)) return refusal("stage");
+  if (unfinishedBattle(g)) return refusal("active");
   if ((g.reputation || 0) >= 100) {
     return {
       ok: false,
@@ -2692,7 +2714,7 @@ export function proposePeace(g, kingdomId) {
       if (d < minDist) minDist = d;
     }
   }
-  if (minDist <= 5) {
+  if (minDist <= BORDER_RANGE) {
     return {
       ok: false,
       rejected: true,
@@ -3047,19 +3069,18 @@ function invaders(g) {
     clashArmy(e);
     if (e.gone) continue;
     const livingTowns = towns.filter((s) => s.humans > 0);
-    const forcedCity = e.targetCityId
+    let forcedCity = e.targetCityId
       ? livingTowns.find((s) => s.id === e.targetCityId) || null
       : null;
-    let c = forcedCity || nearest(e, livingTowns);
-    if (e.preferKingdomCity && !forcedCity) {
-      const adjKingdom = livingTowns.find(
-        (s) => s.factionId > 0 && distance(e, s) <= 1,
-      );
-      const adjAny = livingTowns.find((s) => distance(e, s) <= 1);
-      const kTowns = livingTowns.filter((s) => s.factionId > 0);
-      c = adjKingdom || adjAny || nearest(e, kTowns) || nearest(e, livingTowns);
-      if (c) e.target = 1;
+    if (e.preferKingdomCity && !e.boss) {
+      // Older summons have no assigned town. A lost assignment may go to any owner.
+      if (e.targetCityId == null) forcedCity = nearest(e, livingTowns.filter(s => s.factionId > 0));
+      forcedCity ??= nearest(e, livingTowns);
+      e.targetCityId = forcedCity?.id ?? 0;
+      delete e.huntPartyId;
+      if (forcedCity) e.target = 1;
     }
+    const c = forcedCity || nearest(e, livingTowns);
     const allTargets = [
       ...playerTargets,
       ...(g.armies || []).filter((a) => a.level > 0),
@@ -3177,6 +3198,12 @@ function invaders(g) {
       host.targetCityId = b.targetCityId;
       host.ai = b.ai >= 1 && b.ai <= 3 ? b.ai : roll(g, 1, 3);
       delete host.huntPartyId;
+    } else if (host.preferKingdomCity || e.preferKingdomCity) {
+      if (!host.preferKingdomCity) host.targetCityId = e.targetCityId;
+      host.preferKingdomCity = true;
+      host.target = 1;
+      delete host.huntPartyId;
+      host.ai = roll(g, 1, 3);
     } else if (e.targetCityId || host.targetCityId) {
       host.targetCityId = host.targetCityId || e.targetCityId;
       host.target = 1;
@@ -3254,7 +3281,7 @@ function spawnerTurn(g) {
     const old = enemyAt(g, pos);
     if (old) {
       old.level += power;
-      if (!old.boss) {
+      if (!old.boss && !old.preferKingdomCity) {
         if (nearParty) {
           old.target = 2;
           old.huntPartyId = nearParty.id;
@@ -3517,6 +3544,7 @@ export function transfer(g, ids, targetId) {
     h.partyPosition = 0;
   }
   if (!crew(g, src.id).length) {
+    addShadowLoot(target, src.veilLootRem || 0);
     g.parties = g.parties.filter((p) => p !== src);
     g.selected = target.id;
   }
@@ -3615,7 +3643,7 @@ export function portalResetAvailable(g) {
 }
 export function resetPortals(g) {
   if (!g) return refusal("stage");
-  if (g.battle) return refusal("active");
+  if (unfinishedBattle(g)) return refusal("active");
   g.closed = 0;
   g.stage = 0;
   g.finished = false;
@@ -3709,9 +3737,11 @@ function restorePartySnapshot(g, partyId, snap) {
   const restored = new Map(
     structuredClone(snap.heroes).map((h) => [h.id, h]),
   );
-  g.heroes = g.heroes.map((h) =>
-    h.partyId === partyId && restored.has(h.id) ? restored.get(h.id) : h,
-  );
+  // Equipment stays in the live inventory, even in older mid-battle saves.
+  g.heroes = g.heroes.map(h => {
+    const before = h.partyId === partyId && restored.get(h.id);
+    return before ? { ...before, weapon: h.weapon, armour: h.armour } : h;
+  });
   syncHealth(crew(g, partyId));
 }
 export function clearGroupBattle(g) {
@@ -3841,6 +3871,11 @@ export function syncGroupBattle(g, enemy) {
     distributeGroupSlices(g, gb);
     return gb;
   }
+  // A restored preparation screen can be reopened and its shares redistributed.
+  if (!g.battle) {
+    existing.activePartyId = null;
+    existing.activeSlice = 0;
+  }
   existing.members = existing.members.filter((m) =>
     g.parties.some(
       (p) =>
@@ -3887,7 +3922,8 @@ export function refreshGroupSnapshot(g, partyId) {
 }
 export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
   const gb = g?.groupBattle;
-  if (!gb || !battle?.groupSlice || gb.enemyId !== battle.enemyPartyId)
+  if (!gb || !battle?.groupSlice || gb.enemyId !== battle.enemyPartyId ||
+      !!gb.isArmy !== !!battle.enemyArmy)
     return { handled: false };
   const member = gb.members.find((m) => m.partyId === partyObj.id);
   if (!member) return { handled: false };
@@ -4093,7 +4129,7 @@ export function adjustReputation(g, delta) {
   }
   if (prev > -100 && next <= -100) {
     for (const k of g.kingdoms || []) {
-      if (k.favor < 0) continue;
+      if (k.favor < 0 || unfinishedBattle(g)) continue;
       k.manualWar = false;
       setWar(g, k.id, 0, false);
     }
@@ -4335,6 +4371,7 @@ export function castRaiseMonsters(g, rawStrength) {
     (pt) =>
       valid(pt.x, pt.y, g) &&
       siteAt(g, pt)?.type !== "city" &&
+      !enemyAt(g, pt)?.boss &&
       !g.parties.some((q) => !q.plane && distance(q, pt) === 0),
   );
   if (!adj.length) return refusal("noSpot");
@@ -4349,6 +4386,8 @@ export function castRaiseMonsters(g, rawStrength) {
   if (old) {
     old.level += strength;
     old.preferKingdomCity = true;
+    old.targetCityId = nearestKingdom?.id ?? 0;
+    delete old.huntPartyId;
     old.target = 1;
     old.ai = roll(g, 1, 3);
   } else {
@@ -4360,6 +4399,7 @@ export function castRaiseMonsters(g, rawStrength) {
       ai: roll(g, 1, 3),
       target: 1,
       preferKingdomCity: true,
+      targetCityId: nearestKingdom?.id ?? 0,
       blood: 0,
       hold: false,
     });

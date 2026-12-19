@@ -197,7 +197,7 @@ export function plan(g) {
       let w = h.weapon.equipmentClass;
       let points =
         pos === 5
-          ? 2 * (h.chr + h.leadership.mainStat)
+          ? H.commandBonus(h)
           : pos === w || pos === w + 1
             ? 50
             : 0;
@@ -217,8 +217,8 @@ export function counsel(g) {
     lead = team[4];
   if (!lead) return "";
   const slot5 = active.find((h) => h.partyPosition === 5);
-  let current = slot5 ? 2 * (slot5.chr + slot5.leadership.mainStat) : 0,
-    bonus = 2 * (lead.chr + lead.leadership.mainStat);
+  let current = H.commandBonus(slot5),
+    bonus = H.commandBonus(lead);
   const fits = (h,n) => n===h.weapon.equipmentClass || n===h.weapon.equipmentClass+1;
   const fixed = team.find((h,i)=>!fits(h,h.partyPosition) && fits(h,i+1) && h.partyPosition!==5);
   const ready = active.filter((h)=>h.partyPosition < 5 && fits(h,h.partyPosition)).length;

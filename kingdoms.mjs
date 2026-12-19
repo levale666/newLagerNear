@@ -163,8 +163,11 @@ export function isAtWar(g, aId, bId) {
   return false;
 }
 
+export const unfinishedBattle = g => !!g.battle || !!(g.groupBattle && !g.groupBattle.finishedDefeat);
+
 export function setWar(g, aId, bId, active) {
   if (aId === bId) return false;
+  if (!active && (aId === 0 || bId === 0) && unfinishedBattle(g)) return false;
   const ka = aId > 0 ? kingdomById(g, aId) : null;
   const kb = bId > 0 ? kingdomById(g, bId) : null;
   let changed = false;
@@ -450,19 +453,32 @@ export function influenceGrid(g) {
   return { owner, allCities, colorByFaction };
 }
 
-// Store the explored perimeter in tile coordinates so panning and zooming reuse it.
+export const BORDER_RANGE = 5;
+const borderDistance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+// The build exclusion zone is a union of Manhattan diamonds. Other kingdoms
+// can overlap it, regardless of the ownership colours on the political map.
 export function kingdomOutline(g, id) {
-  const { owner, colorByFaction } = influenceGrid(g);
   const n = g.size, path = new Path2D();
-  for (let i = 0; i < owner.length; i++) {
-    if (owner[i] !== id || !g.seen[i]) continue;
-    const x = i % n, y = Math.floor(i / n);
-    if (!x || owner[i-1] !== id) { path.moveTo(x,y); path.lineTo(x,y+1); }
-    if (x === n-1 || owner[i+1] !== id) { path.moveTo(x+1,y); path.lineTo(x+1,y+1); }
-    if (owner[i-n] !== id) { path.moveTo(x,y); path.lineTo(x+1,y); }
-    if (owner[i+n] !== id) { path.moveTo(x,y+1); path.lineTo(x+1,y+1); }
+  const zone = new Uint8Array(n * n);
+  for (const city of factionCities(g, id)) {
+    const cx = city.x - 1, cy = city.y - 1;
+    for (let dy = -BORDER_RANGE; dy <= BORDER_RANGE; dy++) {
+      const y = cy + dy;
+      if (y < 0 || y >= n) continue;
+      const reach = BORDER_RANGE - Math.abs(dy);
+      zone.fill(1, y * n + Math.max(0, cx - reach), y * n + Math.min(n, cx + reach + 1));
+    }
   }
-  return { id, path, color: colorByFaction.get(id)?.[0] || "#efc76c" };
+  for (let i = 0; i < zone.length; i++) {
+    if (!zone[i] || !g.seen[i]) continue;
+    const x = i % n, y = Math.floor(i / n);
+    if (!x || !zone[i-1]) { path.moveTo(x,y); path.lineTo(x,y+1); }
+    if (x === n-1 || !zone[i+1]) { path.moveTo(x+1,y); path.lineTo(x+1,y+1); }
+    if (!zone[i-n]) { path.moveTo(x,y); path.lineTo(x+1,y); }
+    if (!zone[i+n]) { path.moveTo(x,y+1); path.lineTo(x+1,y+1); }
+  }
+  return { id, path, color: kingdomById(g, id)?.color || "#efc76c" };
 }
 
 // Political map outlines and contested tiles.
@@ -644,7 +660,7 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
   const known = allCities.filter(c => g.seen[(c.y-1)*N+c.x-1]);
   for (let i = 0; i < known.length; i++) for (let j = 0; j < i; j++) {
     const a = known[i], b = known[j], u = a.factionId || 0, v = b.factionId || 0;
-    const gap = Math.abs(a.x-b.x) + Math.abs(a.y-b.y) - 5;
+    const gap = borderDistance(a,b) - BORDER_RANGE;
     if (u === v || gap < 1 || gap > 3 || isAtWar(g,u,v)) continue;
     const key = Math.min(u,v) + ":" + Math.max(u,v);
     if ((nearPairs.get(key)?.gap ?? 4) > gap) nearPairs.set(key,{a,b,gap});
@@ -983,7 +999,7 @@ export function kingdomsTurn(g, api) {
       if (s && s.type !== "tower") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
-      if (fullSanctity && playerCities.some((pc) => distance(pc, pt) <= 5))
+      if (fullSanctity && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
         return;
       if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = Infinity;
@@ -1089,13 +1105,13 @@ export function kingdomsTurn(g, api) {
       bb = dipBbox.get(bId);
     const dx = ba.maxX < bb.minX ? bb.minX - ba.maxX : bb.maxX < ba.minX ? ba.minX - bb.maxX : 0;
     const dy = ba.maxY < bb.minY ? bb.minY - ba.maxY : bb.maxY < ba.minY ? ba.minY - bb.maxY : 0;
-    if (dx + dy > 5) return dx + dy;
+    if (dx + dy > BORDER_RANGE) return dx + dy;
     let best = Infinity;
     for (const a of ca) {
       for (const b of cb) {
-        const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+        const d = borderDistance(a,b);
         if (d < best) best = d;
-        if (best <= 5) return best;
+        if (best <= BORDER_RANGE) return best;
       }
     }
     return best;
@@ -1124,7 +1140,7 @@ export function kingdomsTurn(g, api) {
       if (fullSanctity && (aId === 0 || bId === 0)) continue;
       if (crusade && aId > 0 && bId > 0) continue;
       const d = minFactionDist(aId, bId);
-      if (d <= 5) {
+      if (d <= BORDER_RANGE) {
         // AI vs AI: check 2x Soft Protectorate first!
         if (aId > 0 && bId > 0) {
           const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
@@ -1204,7 +1220,7 @@ export function kingdomsTurn(g, api) {
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
         // End border war automatically if not manually declared by player, rep < 100%, and border is clear
-        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > 5) {
+        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
           setWar(g, aId, bId, false);
           note(
             g,
