@@ -60,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13cf";
+export const VERSION = "0.13cg";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1723,8 +1723,50 @@ function spawnTear(g) {
   );
   return tear;
 }
+function reclaimShadowMonster(g) {
+  if (veilTotal(g) > 0) return null;
+  const candidates = (g.enemies || []).filter(
+    (e) =>
+      e.plane === 1 &&
+      !e.gone &&
+      e.level > 0 &&
+      !(g.battle && !g.battle.enemyArmy && g.battle.enemyPartyId === e.id) &&
+      !(
+        g.groupBattle &&
+        !g.groupBattle.isArmy &&
+        !g.groupBattle.finishedDefeat &&
+        g.groupBattle.enemyId === e.id
+      ),
+  );
+  if (!candidates.length) return null;
+  candidates.sort(
+    (a, b) =>
+      b.level - a.level ||
+      Number(!!b.shadowBoss) - Number(!!a.shadowBoss) ||
+      a.id - b.id,
+  );
+  const target = candidates[0];
+  g.veil[idx(target.x, target.y, g)] += target.level;
+  g.enemies = g.enemies.filter((e) => e !== target);
+  note(
+    g,
+    "Пелена иссякла и поглотила обратно " +
+      (target.shadowBoss ? "Сверхбосса Изнанки" : "монстра Изнанки") +
+      " (сила " +
+      target.level +
+      ") — в мире вновь проступила Пелена.",
+    "The empty Veil reclaimed a " +
+      (target.shadowBoss ? "Shadow Superboss" : "Shadow monster") +
+      " (strength " +
+      target.level +
+      ") — Veil miasma returned to the world.",
+    "veil",
+  );
+  return target;
+}
 function tearTurn(g) {
   if (!g.finished) return;
+  reclaimShadowMonster(g);
   let tear = activeTear(g);
   if (tear) {
     tear.ttl = (tear.ttl ?? 1) - 1;
