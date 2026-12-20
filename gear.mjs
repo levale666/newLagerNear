@@ -112,11 +112,16 @@ export const inTown = g => {
 };
 
 export function kingdomPower(g) {
+  const hostileArmies = (g.armies || []).filter(
+    a => a.level > 0 && (g.kingdoms || []).some(k => k.id === a.factionId && (k.wars || []).includes(0)),
+  );
   const list = smiths(g)
     .map(c => ({
       c,
       level: c.resourseLevel.ore,
-      blocked: g.enemies.some(e => !e.plane && Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= 1),
+      blocked:
+        g.enemies.some(e => !e.plane && Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= 1) ||
+        hostileArmies.some(a => Math.abs(a.x - c.x) + Math.abs(a.y - c.y) <= 1),
     }))
     .sort((a, b) => b.level - a.level || a.c.id - b.c.id);
   const active = list.filter(x => !x.blocked);

@@ -3551,6 +3551,10 @@
 .action-card.pilgrimage-card .action-ic {
   color: #8bf7ff;
 }
+.cost small.cost-debt {
+  color: #f6b36b;
+  font-weight: 600;
+}
 
 /* Veil Window (centered framed window with atmospheric header & tabs) */
 .veil-backdrop {

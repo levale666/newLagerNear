@@ -366,9 +366,13 @@ function mergePanel(g, u, i) {
 function demonicForgePanel(g, u) {
   const cost = W.DARK_COSTS.demonicForge;
   const ess = g.darkEssence || 0;
+  const p = W.party(g);
+  const inShadow = W.isShadow(p);
+  const blocked = !inShadow && !!W.blockingEnemy(g, p);
+  const lockedBattle = W.unfinishedBattle(g);
   const c = W.demonicForgeCity(g);
   const inOwnCity = !!c, pop = c?.humans || 0;
-  const canForge = inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
+  const canForge = !lockedBattle && inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
   const created = u.demonForged ? find(g, u.demonForged) : null;
   const resultBox = created
     ? `<div class="ig-inspect ig-forged ig-demon-result">
@@ -376,15 +380,21 @@ function demonicForgePanel(g, u) {
           <div class="ig-line">${lock(created)}${button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag")}</div></div>
         ${card(created, null, created.slot, true)}</div>`
     : "";
-  const why = !inOwnCity
-    ? t("Выбранный отряд должен находиться в своём поселении.", "The selected company must be in one of your towns.")
-    : !I.maximum(g)
-      ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
-      : ess < cost.essence
-        ? t("Недостаточно Тёмной Эссенции (" + ess + "/" + cost.essence + ").", "Not enough Dark Essence (" + ess + "/" + cost.essence + ").")
-        : pop < cost.humans + 1
-          ? t("В этом городе мало жителей (" + pop + ", нужно от " + (cost.humans + 1) + ").", "Not enough residents here (" + pop + ", need at least " + (cost.humans + 1) + ").")
-          : "";
+  const why = lockedBattle
+    ? t("Завершите текущий бой перед ковкой.", "Finish the active battle before forging.")
+    : inShadow
+      ? t("В Изнанке нельзя пользоваться городскими кузницами.", "Cannot use surface town smithies from the Shadow World.")
+      : blocked
+        ? t("На клетке города враг — завершите столкновение.", "An enemy occupies this town — resolve the encounter first.")
+        : !inOwnCity
+          ? t("Выбранный отряд должен находиться в своём поселении.", "The selected company must be in one of your towns.")
+          : !I.maximum(g)
+            ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
+            : ess < cost.essence
+              ? t("Недостаточно Тёмной Эссенции (" + ess + "/" + cost.essence + ").", "Not enough Dark Essence (" + ess + "/" + cost.essence + ").")
+              : pop < cost.humans + 1
+                ? t("В этом городе мало жителей (" + pop + ", нужно от " + (cost.humans + 1) + ").", "Not enough residents here (" + pop + ", need at least " + (cost.humans + 1) + ").")
+                : "";
   return `${resultBox}
     <div class="ig-demon-panel">
       <div class="ig-demon-banner" role="img" aria-label="${esc(t("Демоническая кузня", "Demonic Forge"))}">

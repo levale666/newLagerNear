@@ -50,6 +50,7 @@ export {
   kingdomCityStage,
   kingdomTitle,
   isAtWar,
+  unfinishedBattle,
   setWar,
   armyAt,
   hostileArmyAt,
@@ -59,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13cd";
+export const VERSION = "0.13ce";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -114,12 +115,29 @@ export const isShadow = (p) => !!(p && p.plane === 1);
 export const isSouls = (g, p = party(g)) =>
   isShadow(p) &&
   !crew(g, p.id).some((h) => h.health.damage < h.health.mainStat * 100);
+export const heroAlive = (h) => h.health.damage < h.health.mainStat * 100;
 export const livingPower = (g, p = party(g)) =>
   !p
     ? 0
     : crew(g, p.id)
-        .filter((h) => h.health.damage < h.health.mainStat * 100)
+        .filter(heroAlive)
         .reduce((a, h) => a + h.level, 0);
+export function debtDawns(p, hours, fatigueDelta = hours) {
+  if (!p || !hours || hours <= 0) return 0;
+  let move = p.move - hours;
+  let fat = p.fatigue + fatigueDelta;
+  if (move >= 0) return 0;
+  let dawns = 0;
+  while ((move <= 0 || fat > 23) && dawns < 30) {
+    dawns++;
+    move += 24;
+    const h = Math.max(0, Math.min(move, fat));
+    move -= h;
+    fat -= h;
+    move = Math.min(move, 32);
+  }
+  return dawns;
+}
 export const activeTear = (g) =>
   (g?.sites || []).find((s) => s.type === "tear") || null;
 export const tearUnstable = (s) =>
@@ -1175,7 +1193,7 @@ export function can(g, action, target) {
     case "recruit": {
       const c = recruitmentCost(g.heroes, p.id);
       if (s.humans < c.people) return "people";
-      hours = 12;
+      hours = Math.min(12, c.hours);
       maxFatigue = 20;
       break;
     }
@@ -2552,10 +2570,17 @@ export function act(g, key) {
       const next = !s.capital;
       for (const c of cities(g)) c.capital = false;
       s.capital = next;
+      const firstRedirect = next && !g.redirectTipSeen;
+      if (firstRedirect) g.redirectTipSeen = true;
       return done(
         g,
-        next ? "Назначена столица." : "Статус столицы снят.",
-        next ? "Capital established." : "Capital status removed.",
+        next
+          ? "Ресурсы перенаправлены в " + s.name.ru + "."
+          : "Перенаправление ресурсов отключено.",
+        next
+          ? "Supplies redirected to " + s.name.en + "."
+          : "Supply redirection disabled.",
+        { kind: "build", firstRedirect },
       );
     }
     case "hub": {
@@ -2950,7 +2975,7 @@ export function garrison(g, c) {
   return g.parties.filter(p => !p.plane && distance(p, c) === 0).flatMap(p => crew(g, p.id));
 }
 export const defence = (g, c) => c.resourseLevel.gems +
-  garrison(g, c).reduce((n, h) => n + h.level, 0);
+  garrison(g, c).filter(heroAlive).reduce((n, h) => n + h.level, 0);
 
 function recallMilitia(g) {
   g.militia = g.militia.filter(m => {
@@ -3562,10 +3587,24 @@ export function transfer(g, ids, targetId) {
   return done(g, "Состав отрядов изменён.", "Company rosters updated.");
 }
 export function rebirthCandidates(g, hero) {
-  if (!hero || hero.partyId !== g.selected || siteAt(g)?.type !== "city" || enemyAt(g)) return [];
+  const p = party(g);
+  const city = p && !isShadow(p) ? siteAt(g, p) : null;
+  if (
+    !hero ||
+    hero.partyId !== g.selected ||
+    !city ||
+    city.type !== "city" ||
+    city.factionId > 0 ||
+    blockingEnemy(g, p)
+  )
+    return [];
   const minLevel = rebirthMinDonorLevel(hero);
-  const local = new Set(g.parties.filter(p => !distance(p,party(g))).map(p => p.id));
-  return g.heroes.filter(h => h.id !== hero.id && local.has(h.partyId) && h.level >= minLevel);
+  const local = new Set(
+    g.parties.filter((q) => !isShadow(q) && !distance(q, p)).map((q) => q.id),
+  );
+  return g.heroes.filter(
+    (h) => h.id !== hero.id && local.has(h.partyId) && h.level >= minLevel,
+  );
 }
 export function rebirth(g, heroId, donorId, manualAlloc = null) {
   if (g.battle) return refusal("active");
@@ -3695,7 +3734,6 @@ export function resetPortals(g) {
     { kind: "veil" },
   );
 }
-const heroAlive = (h) => h.health.damage < h.health.mainStat * 100;
 export function partyLineLevel(g, p) {
   if (!p) return 0;
   return crew(g, p.id)
@@ -4214,7 +4252,7 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
 export function bribeTerms(g, k) {
   const debt = peaceCost(k);
   const cost = Math.min(debt || Infinity, DARK_COSTS.bribe.gold);
-  const gain = Math.max(0, Math.min(100 - (k.favor || 0), cost / goldPerPoint()));
+  const gain = (k.favor || 0) < 100 ? cost / goldPerPoint() : 0;
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
   const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), -DARK_COSTS.bribe.rep) : 0;
@@ -4457,13 +4495,17 @@ export function castCityWaygate(g, target = "auto") {
 
 export function demonicForgeCity(g) {
   const p = party(g);
-  const city = p && siteAt(g, p);
+  if (!p || isShadow(p) || blockingEnemy(g, p)) return null;
+  const city = siteAt(g, p);
   return city?.type === "city" && !(city.factionId > 0) ? city : null;
 }
 
 export function forgeDemonicItem(g, cityId) {
   ensureDarkState(g);
-  if (g.battle) return refusal("active");
+  if (unfinishedBattle(g)) return refusal("active");
+  const p = party(g);
+  if (!p || isShadow(p)) return refusal("shadow");
+  if (blockingEnemy(g, p)) return refusal("occupied");
   const city = demonicForgeCity(g);
   if (!city || (cityId != null && cityId !== city.id)) return refusal("city");
   if (!Gear.maximum(g)) return refusal("forge");

@@ -48,7 +48,7 @@ export const townBlock = (g, c) =>
           "A hub stores supplies without upgrading",
         )
       : cities(g).some((s) => s.capital && !c.capital)
-        ? t("Улучшения идут только в столице", "Only the capital upgrades")
+        ? t("Улучшения идут только в Центре снабжения", "Only the Supply focus town upgrades")
         : null;
 function roadGoal(g) {
   const list = cities(g);
@@ -744,8 +744,8 @@ export function advice(g) {
                 )
               : source.capital
                 ? t(
-                    "Столица собирает припасы по этой дороге.",
-                    "The capital collects supplies along this road.",
+                    "Ресурсы перенаправляются в этот город по дороге.",
+                    "Supplies are redirected into this town along this road.",
                   )
                 : t(
                     "Теперь города делят запасы каждое утро. Можно выбрать следующую цель.",
@@ -821,8 +821,8 @@ export function advice(g) {
     return goal(
       t("Готовы к походу?", "Ready to venture out?"),
       t(
-        "Столица остановит улучшения и обратную подачу еды в другие города — сначала укрепите сеть. В главе «За Пеленой» вы сначала безопасно добудете кровь монстров и сами выберете город-очаг для трёх волн.",
-        "A capital pauses upgrades and reverse food supply to other towns — build up first. In Beyond the Veil you safely gather monster blood first and choose the anchor city for the three waves.",
+        "Перенаправление ресурсов остановит улучшения и обратную подачу еды в другие города — включайте его точечно. В главе «За Пеленой» вы сначала безопасно добудете кровь монстров и сами выберете город-очаг для трёх волн.",
+        "Redirecting supplies pauses upgrades and reverse food supply to other towns — use it selectively. In Beyond the Veil you safely gather monster blood first and choose the anchor city for the three waves.",
       ),
       "next",
       t("Главы пути", "Chapters"),
@@ -933,7 +933,7 @@ export function journalEntry(e) {
   // Older journals only have translated messages.
   const kind = ["battle","contact","siege"].includes(e.kind) || /Победа|Поражение|противник|атакой|Бой ополчения|разрушено|монстр|Страж (печати|врат)/i.test(e.ru) ? "battle" :
     e.kind==="heal" || /отдыхал|лечение отряда/i.test(e.ru) ? "heal" :
-    e.kind==="build" || /Основано|Назначена столица| · (Продовольствие|Дороги|Рост поселения|Лечение|Кузница|Оборона|Ремесло) \d/.test(e.ru) ? "build" :
+    e.kind==="build" || /Основано|Назначена столица|Ресурсы перенаправлены| · (Продовольствие|Дороги|Рост поселения|Лечение|Кузница|Оборона|Ремесло) \d/.test(e.ru) ? "build" :
     /Собрано|доставлено|подношение/i.test(e.ru) ? "stock" :
     /Начался день/.test(e.ru) ? "time" : "event";
   return reportLine(kind,esc(e[lang]));
@@ -1324,10 +1324,10 @@ export function roadmap(g, plan) {
       ? "<h3>" + t("По желанию", "Optional paths") + "</h3>" : "") +
     (townsReady(g)
       ? side(
-          t("Дороги и столица", "Roads and capital"),
+          t("Дороги и перенаправление ресурсов", "Roads and supply focus"),
           t(
-            "Без столицы города делят запасы. Столица стягивает ресурсы в один город, но останавливает улучшения и обратную подачу еды в другие города. Склад просто копит ресурсы.",
-            "Towns share supplies until you choose a capital. A capital pulls resources into one town, pausing upgrades and reverse food supply to others. Hubs just stockpile supplies.",
+            "Обычно города делят запасы поровну. «Перенаправить ресурсы» стягивает всё в один город для рывка, но останавливает улучшения и подачу еды в остальные — включайте точечно и потом отключайте. Склад просто копит ресурсы.",
+            "Normally towns share supplies evenly. «Redirect supplies» pulls everything into one town for a quick boost, pausing upgrades and food supply to others — use it selectively, then disable. Hubs just stockpile supplies.",
           ),
           "nav:town",
           j.capital && j.hub,
@@ -1503,7 +1503,7 @@ export function network(g, s) {
   return `<section class="supply"><div><b>${named(s)} · ${resource(W.RES[tile(g, s)])} ×${g.rich[idx(s.x, s.y, g)] / 5}</b><p>${status} · ${t("расход в день ", "daily use ")}${food}</p>
    ${t("Дороги ур. ", "Roads Lv. ")}${r}</div><details><summary>${t("Как соединить города", "Connecting towns")}</summary>
  <p>${t("Если до соседа три клетки вправо и две вверх, достаточно дорог уровня 5 в любом из двух городов. Для соседних клеток нужен минимум уровень 2. Одинаковые уровни тоже подходят.", "Three tiles right and two up require level 5 roads in either town. Even adjacent towns need at least level 2. Equal levels work too.")}</p>
- <p>${t("Золотые линии показывают маршруты снабжения. Без столицы города делят запасы каждое утро.", "Gold lines show supply routes. Without a capital, towns share their stocks each morning.")}</p></details>
- <details><summary>${t("Когда нужна столица", "When to choose a capital")}</summary>
- <p>${t("После назначения только столица улучшает здания. Она получает все материалы и три четверти еды с равнин по прямым дорогам с любой стороны. Серые дороги сохраняются, но обмен по ним приостановлен.", "Only the capital upgrades buildings. It collects all materials and three quarters of food from plains via direct roads from either end. Grey roads remain in place while trade along them is paused.")}</p></details></section>`;
+ <p>${t("Золотые линии показывают маршруты снабжения. В обычном режиме города делят запасы каждое утро.", "Gold lines show supply routes. Normally towns share their stocks each morning.")}</p></details>
+ <details><summary>${t("Когда перенаправлять ресурсы", "When to redirect supplies")}</summary>
+ <p>${t("В этом режиме улучшается только выбранный город: он забирает материалы и три четверти еды с равнин по прямым дорогам, а развитие остальных городов ставится на паузу. Удобно включать точечно для ускорения одного города и потом отключать.", "Only the focused town upgrades: it pulls all materials and three quarters of food from plains along direct roads while other towns pause upgrades. Best used selectively to boost one town, then turned off.")}</p></details></section>`;
 }

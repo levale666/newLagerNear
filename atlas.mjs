@@ -698,7 +698,7 @@ export function mountMap(canvas, g, events) {
       : t("Туман войны", "Unexplored");
     const info = [title, cell.x + ", " + cell.y];
     if (known && hasRoad(g, cell)) info.push(t("Дорога", "Road"));
-    if (known && spot?.capital) info.push(t("Столица", "Capital"));
+    if (known && spot?.capital) info.push(t("Центр снабжения", "Supply focus"));
     if (known && spot?.type === "city" && spot.factionId > 0) {
       const fk = kingdomById(g, spot.factionId);
       if (fk) info.push(kingdomTitle(g, fk, lang));

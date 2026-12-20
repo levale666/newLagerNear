@@ -569,6 +569,7 @@ export function closelyRelated(first, second) {
 function atSettlement(party, settlement) {
   if (
     !party ||
+    party.plane ||
     !settlement ||
     (settlement.objectType != null && settlement.objectType !== 1)
   )

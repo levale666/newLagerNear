@@ -771,6 +771,7 @@ function act(key, confirmed = false) {
   if (g.finished && key === "rift") modal("win");
   else if (r.jump) modal("arrival");
   else if (r.firstPathChoice) modal("pathChoice");
+  else if (r.firstRedirect) modal("redirectTip");
   else if (W.captured(g)) modal("loss");
 }
 function applySlot(n) {
@@ -1105,6 +1106,17 @@ function drawDialog() {
     case "debt":
       title = t("Долг времени","Time debt");
       body = ui.debt + btn("close",t("Понятно","Got it"),"check","primary");
+      break;
+    case "redirectTip":
+      title = t("Перенаправление ресурсов", "Supply redirection");
+      body =
+        "<p>" +
+        t(
+          "Рекомендуется включать этот режим точечно — чтобы быстро вытянуть один приоритетный город, а затем отключать. Пока перенаправление активно, остальные поселения не улучшаются и не получают еду по дорогам.",
+          "Use this mode selectively to boost one priority town, then turn it off. While redirection is active, other settlements stop upgrading and receive no food by road.",
+        ) +
+        "</p>" +
+        btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
     case "arrival": {
       const wNum = W.worldNumber(g);

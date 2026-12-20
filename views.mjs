@@ -255,29 +255,46 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
       : desc) +
     "</small></span>" +
     (meta
-      ? '<span class="cost">' +
-        esc(meta) +
-        (!err &&
-        [
-          "deliver",
-          "build",
-          "tower",
-          "upgradeTower",
-          "pave",
-          "camp",
-          "recover",
-          "gather",
-          "recruit",
-          "seal",
-          "rift",
-          "offer",
-        ].includes(id)
-          ? "<small>" +
-            t("ост. ", "left ") +
-            hr(W.party(g).move - parseInt(meta)) +
-            "</small>"
-          : "") +
-        "</span>"
+      ? (() => {
+          const spent = parseInt(meta);
+          const showLeft =
+            !err &&
+            [
+              "deliver",
+              "build",
+              "tower",
+              "upgradeTower",
+              "pave",
+              "camp",
+              "recover",
+              "gather",
+              "recruit",
+              "seal",
+              "rift",
+              "offer",
+            ].includes(id);
+          const p = showLeft ? W.party(g) : null;
+          const left = showLeft ? p.move - spent : 0;
+          const dawns =
+            showLeft && left < 0 && !["camp", "recover"].includes(id)
+              ? W.debtDawns(p, spent)
+              : 0;
+          return (
+            '<span class="cost">' +
+            esc(meta) +
+            (showLeft
+              ? "<small>" + t("ост. ", "left ") + hr(left) + "</small>"
+              : "") +
+            (dawns > 0
+              ? '<small class="cost-debt">' +
+                t("долг · ", "debt · ") +
+                dawns +
+                t(" дн.", " d") +
+                "</small>"
+              : "") +
+            "</span>"
+          );
+        })()
       : "") +
     "</button>"
   );
@@ -287,7 +304,9 @@ export const terrainName = (v) => W.NAMES.terrain[v][lang === "en" ? 1 : 0];
 export const resName = (k) =>
   W.NAMES.res[W.RES.indexOf(k)][lang === "en" ? 1 : 0];
 export const cityAt = (g) => {
-  const c = W.siteAt(g);
+  const p = W.party(g);
+  if (!p || W.isShadow(p)) return null;
+  const c = W.siteAt(g, p);
   return c?.type === "city" && !(c.factionId > 0) ? c : null;
 };
 export const partySelector = T.companies;
@@ -1334,17 +1353,17 @@ function townOrders(g, ui, here, list, cost, rec) {
             g,
             "capital",
             here.capital
-              ? t("Снять статус столицы", "Remove capital status")
-              : t("Назначить столицей", "Establish capital"),
+              ? t("Отключить перенаправление", "Stop redirecting")
+              : t("Перенаправить ресурсы", "Redirect supplies"),
             "flag",
             here.capital
               ? t(
-                  "Другие города смогут улучшать здания.",
-                  "Other towns can upgrade again.",
+                  "Вернуть обычный обмен и развитие всех городов.",
+                  "Restore normal trade and upgrades for all towns.",
                 )
               : t(
-                  "Только столица улучшает здания и стягивает запасы по дорогам (обратная подача еды в другие города отключается).",
-                  "Only the capital upgrades and pulls supplies by road (reverse food supply to other towns stops).",
+                  "Улучшается только этот город; припасы и еда идут сюда.",
+                  "Only this town upgrades; supplies and food flow here.",
                 ),
           )
         : "") +
@@ -1436,7 +1455,7 @@ function supplyRows(k, rows) {
     delivery: t("Отряд", "Delivery"),
     load: t("Погрузка", "Loading"),
     roads: t("Обмен по дорогам", "Road exchange"),
-    capital: t("Снабжение столицы", "Capital supplies"),
+    capital: t("Перенаправление ресурсов", "Redirected supplies"),
     meals: t("Питание", "Meals"),
   };
   return rows
@@ -1593,7 +1612,7 @@ export function cityDetail(g, c) {
     ) +
     labelLine(t("Производство", "Production"), resName(W.RES[W.tile(g, c)])) +
     (c.capital
-      ? labelLine(t("Статус", "Status"), t("Столица", "Capital"))
+      ? labelLine(t("Режим", "Mode"), t("Центр снабжения", "Supply focus"))
       : "") +
     (c.hub
       ? labelLine(t("Режим", "Mode"), t("Ресурсный склад", "Resource hub"))
@@ -2768,8 +2787,12 @@ export function warTable(g, owner = 0) {
 
 export function bribeButton(g,k) {
   const { cost, gain, relief, allowed } = W.bribeTerms(g,k);
-  return btn("bribeRep:" + k.id, t("Взятка", "Bribe") + " · " + cost + " (+" + gain + "%)" +
-    (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : ""),
+  const label = !allowed
+    ? t("Взятка не требуется", "No bribe needed")
+    : t("Взятка", "Bribe") + " · " + cost +
+      (gain ? " (+" + gain + "%)" : "") +
+      (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "");
+  return btn("bribeRep:" + k.id, label,
     "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
 }
 
@@ -2937,16 +2960,16 @@ export function guide(page = "basics") {
         "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы без улучшений, а столица стягивает их по дорогам и приостанавливает улучшения и обратную подачу еды в другие города. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods without upgrading, while the capital pulls supplies by road and pauses upgrades and reverse food supply to other towns. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы без улучшений, а «Перенаправить ресурсы» (Центр снабжения) стягивает запасы по дорогам в один город, временно останавливая улучшения и обратную подачу еды в другие города. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods without upgrading, while «Redirect supplies» (Supply focus) pulls road supplies into one town, pausing upgrades and reverse food supply to others. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       );
   if (page === "realms") body =
     txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
         "Select a foreign town and choose Kingdom border. Building inside the outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
     txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Выполнение приказа даёт +20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Civilian casualties and razing towns carry separate penalties.") +
-    txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших. Взятки повышают репутацию только до +100%. Приказы и паломничество могут поднять её выше.",
-        "At +100% standing or higher, that kingdom builds new towns more than five steps from yours. Bribes raise standing up to +100%. Orders and pilgrimages can raise it further.") +
+    txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших. Взятки доступны до достижения +100% (избыток последней взятки сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
+        "At +100% standing or higher, that kingdom builds new towns more than five steps from yours. Bribes are available below +100% (excess from the final bribe carries over), while orders and pilgrimages can raise standing further.") +
     txt("Перед заключением мира завершите бои всех отрядов и погасите долг по 100 золота за 1% репутации. Взятки работают по тому же курсу. Пока есть долг, они не снижают недоверие мира. Недоверие и Святость остаются в своём мире.",
         "Finish all battles and repay negative standing at 100 gold per 1% before making peace. Bribes use the same rate. Debt payments do not reduce world distrust. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
