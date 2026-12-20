@@ -158,11 +158,6 @@ function msg(text) {
 }
 let pendingSave = null;
 let importNote = "";
-function oldReserves() {
-  if (!g || g.battle || !Array.isArray(g.reserveReview)) return [];
-  return g.heroes.filter(h=>h.groupId===0 && g.reserveReview.some(v=>
-    v?.id===h.id && v.level===h.level && v.currentExp===h.currentExp));
-}
 function saveControls() {
   const st = S.storageInfo();
   const kb = st.bytes >= 1024 * 1024
@@ -980,14 +975,6 @@ function drawDialog() {
           : "");
       wide = true;
       break;
-    case "reviewReserve":
-      title = t("Обнулить опыт резерва?", "Reset reserve XP?");
-      body = "<p>"+t("В прежней версии резерв получал опыт при осаде. Сохранение не различает его и боевой опыт. У перечисленных героев уровень и опыт станут нулевыми. Таланты, навыки и снаряжение сохранятся.",
-        "Reserves used to earn siege XP. The save cannot separate it from combat XP. These heroes will return to level 0 with zero XP. Talents, skills and equipment remain.")+"</p>"+
-        oldReserves().map(h=>labelLine(esc(H.heroName(h,lang)),t("ур. ","Lv. ")+h.level+" · "+h.currentExp+" XP")).join("")+
-        '<div class="dialog-actions confirm-actions">'+btn("clearReserve",t("Обнулить опыт","Reset XP"),"undo","danger")+
-        btn("skipReview",t("Оставить опыт","Keep XP"),"","soft")+"</div>";
-      break;
     case "settings": {
       const tab = ui.settingsTab === "type" ? "type" : "main";
       title = t("Настройки", "Settings");
@@ -1012,8 +999,7 @@ function drawDialog() {
               "Also applies when switching tabs. Opening the game menu always pauses combat.",
             ) +
             "</p>" +
-            saveControls() +
-            (oldReserves().length ? btn("reviewReserve", t("Проверить опыт резерва", "Review reserve XP") + " · " + oldReserves().length, "people", "soft full") : "")) +
+            saveControls()) +
         btn("settingsDone", t("Готово", "Done"), "check", "primary");
       break;
     }
@@ -1811,20 +1797,6 @@ function action(value) {
     D.setDisplay("reset");
     refreshMap();
     drawDialog();
-    return;
-  }
-  if (key === "reviewReserve" && oldReserves().length) return modal("reviewReserve");
-  if ((key==="clearReserve" || key==="skipReview") && ui.modal==="reviewReserve" && oldReserves().length) {
-    const next = structuredClone(g);
-    if (key==="clearReserve") {
-      const ids = new Set(oldReserves().map(h=>h.id));
-      for (const h of next.heroes) if(ids.has(h.id)) h.level = h.currentExp = 0;
-    }
-    delete next.reserveReview;
-    if (!S.writeSlot(next)) return msg(t("Не удалось сохранить изменения.","Could not save changes."));
-    g = next;
-    ui.modal = "settings";
-    render();
     return;
   }
   if (key === "settings") {

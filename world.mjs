@@ -60,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13d";
+export const VERSION = "0.13da";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -808,7 +808,6 @@ export function newGame(
     magicUnlocked: false,
     pathChoiceSeen: false,
     magicHintShown: false,
-    essenceMigrated: true,
     forge: Gear.fresh(),
     nextParty: 1,
     nextCompany: 1,
@@ -4109,16 +4108,6 @@ export function ensureDarkState(g) {
     if (!Number.isSafeInteger(h.demonBlood) || h.demonBlood < 0) h.demonBlood = 0;
     if (h.demonBlood > 100) h.demonBlood = 100;
     h.monsterHuman = !!(h.monsterHuman || h.demonBlood >= 100);
-  }
-  // TEMPORARY v0.13 MIGRATION: convert already-cleansed Shadow Veil at 1000:1 into Dark Essence once.
-  // Remove this block in a future release once existing test saves are migrated.
-  if (!g.essenceMigrated) {
-    const converted = Math.floor((g.shadow?.cleansed || 0) / 1000);
-    if (converted > 0) {
-      g.darkEssence += converted;
-      g.magicUnlocked = true;
-    }
-    g.essenceMigrated = true;
   }
 }
 

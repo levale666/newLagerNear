@@ -99,7 +99,6 @@ export const anchors = [
 
 const ATTACK_KEYS = ["", "MeleeAtack", "RangeAtack", "MagicAtack"];
 const ATTR_KEYS = ["", "str", "dex", "mag"];
-const LEGACY_FACTORS = { damage: 10, hunter: 20, hp: 100, absorb: 10 };
 
 export const fresh = () => ({ pile: [], store: [], next: 1, work: 0, autoTier: 0, notifyTier: 3 });
 export const type = i => i.equipmentClass + (i.slot === "armour" ? 3 : 0);
@@ -451,88 +450,6 @@ export function hasUpgrade(g, h) {
     }
   }
   return false;
-}
-
-// Pre-0.08 (schema < 5) migration directly into rankless v6 gear.
-export function migrate(g) {
-  g.forge = fresh();
-  for (const h of g.heroes) {
-    for (const slot of slots) {
-      const old = h[slot];
-      h[slot] = old.level > 0
-        ? item(g, old.equipmentClass + (slot === "armour" ? 3 : 0), 1)
-        : { level: 0, equipmentClass: slot === "weapon" ? old.equipmentClass : 0 };
-    }
-  }
-}
-
-function migrateItemV6(q) {
-  if (!q || !q.id) return;
-  const oldLevel = Math.max(1, q.level || 1);
-  const oldLow = Math.max(1, Math.floor(oldLevel / 2));
-  const tier = Math.max(1, Math.min(5, q.tier || 1));
-  const used = new Set();
-  const slotPool = pools[q.slot];
-  const mapKey = (oldKey) => {
-    if (q.slot === "weapon") {
-      if (oldKey === "accuracy") return "accuracy";
-      if (oldKey === "damage") return "damage";
-      if (oldKey === "speed" || oldKey === "init") return "init";
-      if (oldKey === "guard" || oldKey === "evasion") return "evasion";
-      if (oldKey === "hunter" || oldKey === "crit") return "crit";
-    } else {
-      if (oldKey === "health" || oldKey === "hp") return "health";
-      if (oldKey === "absorb" || oldKey === "ward") return "ward";
-      if (oldKey === "guard" || oldKey === "evasion") return "evasion";
-      if (oldKey === "speed" || oldKey === "lightness") return "lightness";
-      if (oldKey === "fervor") return "fervor";
-    }
-    return slotPool[0];
-  };
-  const nextBonuses = [];
-  for (const b of (q.bonuses || []).slice(0, tier - 1)) {
-    let key = mapKey(b.key);
-    if (used.has(key)) key = slotPool.find(k => !used.has(k));
-    if (!key) break;
-    used.add(key);
-    const factor = LEGACY_FACTORS[b.key] || 1;
-    const rawUnit = b.value / factor;
-    const ratio = oldLevel > oldLow
-      ? Math.max(0, Math.min(1, (rawUnit - oldLow) / (oldLevel - oldLow)))
-      : 0.5;
-    const [min, max] = ranges[q.slot][key][tier];
-    nextBonuses.push({ key, value: Math.round(min + ratio * (max - min)) });
-  }
-  while (nextBonuses.length < tier - 1) {
-    const key = slotPool.find(k => !used.has(k));
-    if (!key) break;
-    used.add(key);
-    const [min, max] = ranges[q.slot][key][tier];
-    nextBonuses.push({ key, value: Math.round((min + max) / 2) });
-  }
-  q.level = 1;
-  q.tier = tier;
-  q.bonuses = nextBonuses;
-}
-
-// Schema 5 (0.08–0.08gc) migration into rankless v6 gear.
-export function migrateV6(g) {
-  if (!g.forge) g.forge = fresh();
-  for (const q of g.forge.pile || []) migrateItemV6(q);
-  for (const q of g.forge.store || []) migrateItemV6(q);
-  for (const h of g.heroes || []) {
-    for (const s of slots) if (h[s]?.id) migrateItemV6(h[s]);
-  }
-  for (const u of g.battle?.units || []) {
-    if (u.groupId === 1) for (const s of slots) if (u[s]?.id) migrateItemV6(u[s]);
-  }
-  for (const c of g.sites || []) if (c.type === "city") delete c.work;
-  g.forge.work = 0;
-  // Reset autoTier safely on migration so players never accidentally shred T3 items they want to reforge.
-  g.forge.autoTier = 0;
-  delete g.forge.target;
-  delete g.forge.autoLevel;
-  delete g.forge.autoRules;
 }
 
 export function validInventory(g) {

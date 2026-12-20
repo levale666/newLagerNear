@@ -1,5 +1,5 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, enemyAt, battleTarget, cities, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, packRle, unpackRle } from "./world.mjs";
-import { baseHp, maxHealth, syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, packRle, unpackRle } from "./world.mjs";
+import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
 const stem = "wayfarers.expedition.";
@@ -210,55 +210,6 @@ export async function initStorage() {
     rawBytes.now = uNow.raw;
     rawBytes.previous = uPrev.raw;
     storageMode = "idb";
-
-    // One-time verified migration from legacy localStorage into IndexedDB.
-    let lsNowRaw = null,
-      lsPrevRaw = null;
-    try {
-      lsNowRaw = localStorage.getItem(keys.now);
-      lsPrevRaw = localStorage.getItem(keys.previous);
-    } catch {}
-    if (!cache.now && (lsNowRaw || lsPrevRaw)) {
-      const decNow = lsNowRaw ? decode(lsNowRaw) : null;
-      const decPrev = lsPrevRaw ? decode(lsPrevRaw) : null;
-      const entries = [];
-      let nextNowText = null,
-        nextPrevText = null;
-      let nextNowRec = null,
-        nextPrevRec = null;
-      if (decNow) {
-        nextNowText = JSON.stringify(packGame(decNow));
-        nextNowRec = await compressRecord(nextNowText);
-        entries.push(["now", { codec: nextNowRec.codec, data: nextNowRec.data }]);
-      }
-      if (decPrev && !captured(decPrev)) {
-        nextPrevText = JSON.stringify(packGame(decPrev));
-        nextPrevRec = await compressRecord(nextPrevText);
-        entries.push(["previous", { codec: nextPrevRec.codec, data: nextPrevRec.data }]);
-      }
-      if (entries.length) {
-        await idbPutMany(idb, entries);
-        // Verify read-back before removing legacy localStorage entries.
-        const verifyNow = nextNowText
-          ? decode((await decompressRecord(await idbGet(idb, "now"))).text)
-          : true;
-        const verifyPrev = nextPrevText
-          ? decode((await decompressRecord(await idbGet(idb, "previous"))).text)
-          : true;
-        if (verifyNow && verifyPrev) {
-          cache.now = nextNowText;
-          cache.previous = nextPrevText;
-          storedBytes.now = nextNowRec?.bytes || 0;
-          storedBytes.previous = nextPrevRec?.bytes || 0;
-          rawBytes.now = nextNowRec?.raw || 0;
-          rawBytes.previous = nextPrevRec?.raw || 0;
-          try {
-            localStorage.removeItem(keys.now);
-            localStorage.removeItem(keys.previous);
-          } catch {}
-        }
-      }
-    }
     return storageMode;
   } catch (err) {
     lastStorageError = String(err?.message || err);
@@ -300,16 +251,11 @@ export function writeLanguage(v) {
     localStorage.setItem(keys.lang, v);
   } catch {}
 }
-function schema(g) {
-  if (g.schemaVersion != null) return g.schemaVersion;
-  if (["0.06d", "0.06e"].includes(g.version)) return 2;
-  return ["0.01","0.02","0.03","0.04","0.05","0.06","0.06a","0.06b","0.06c"].includes(g.version) ? 1 : 0;
-}
 export function validSave(g) {
   return (
     !!g &&
     (g.size === undefined || (Number.isInteger(g.size) && g.size >= 50 && g.size <= 150)) &&
-    [1, 2, 3, 4, 5, SCHEMA].includes(schema(g)) &&
+    g.schemaVersion === SCHEMA &&
     typeof g.version === "string" && /^0\.\d+[a-z]{0,2}$/.test(g.version) &&
     Number.isInteger(g.day) &&
     Array.isArray(g.parties) &&
@@ -340,66 +286,12 @@ export function validSave(g) {
       (Array.isArray(g.battle.units) && Array.isArray(g.battle.order)))
   );
 }
-// Older saves stored all incoming damage in one counter, including overkill.
-function migrateHealth(g) {
-  for (const p of g.parties) {
-    const team = crew(g, p.id);
-    const held = enemyAt(g, p)?.hold;
-    for (const h of team) {
-      const base = baseHp(h),
-        bonus = Math.max(0, (h.maxHp || maxHealth(h, team)) - base);
-      const fallen = h.health.damage >= base && (h.currentHp === 0 || held);
-      h.health.bonusDamage = fallen ? bonus : Math.min(bonus, h.health.damage);
-      h.health.damage = fallen
-        ? base
-        : Math.min(base, h.health.damage - h.health.bonusDamage);
-    }
-    syncHealth(team);
-  }
-  for (const u of g.battle?.units || []) {
-    u.battleBase = baseHp(u);
-    const bonus = Math.max(0, u.maxHp - u.battleBase);
-    const lost = u.currentHp ? Math.min(u.maxHp, u.health.damage) : u.maxHp;
-    u.health.bonusDamage = Math.min(lost, bonus);
-    u.health.damage = Math.min(u.battleBase, lost - u.health.bonusDamage);
-    u.bonusLeft = bonus - u.health.bonusDamage;
-    u.temporaryHp = Math.max(0, u.currentHp - (u.maxHp - lost));
-  }
-}
 export function decode(text, external = false) {
   try {
     const parsed = JSON.parse(text);
     if (external && !safeTree(parsed)) return null;
     const g = unpackGame(parsed);
     if (!validSave(g) || (external && !validImport(g)) || !validEncounters(g, external)) return null;
-    if (schema(g) === 1) migrateHealth(g);
-    if (schema(g) < 3) {
-      for (const c of cities(g)) {
-        c.policy = cityPolicy(c);
-        if (c.capital) c.hub = false;
-      }
-      for (const p of g.parties) {
-        p.number ??= p.id;
-        p.name ??= "";
-      }
-      g.nextCompany ??= 1 + Math.max(...g.parties.map(p => p.number));
-      g.worlds = Array(g.jumps).fill(null);
-      g.militia = [];
-      g.nextMilitia = 1;
-      g.biome = g.jumps < 3 ? 0 : null;
-    }
-    if (schema(g)<4) {
-      g.reserveReview = g.heroes.filter(h => h.groupId === 0 && (h.level || h.currentExp))
-        .map(({id,level,currentExp}) => ({id,level,currentExp}));
-    }
-    if (schema(g) < 5) {
-      Gear.migrate(g);
-      for (const p of g.parties) syncHealth(crew(g, p.id));
-    } else if (schema(g) < 6) {
-      Gear.migrateV6(g);
-      if (!g.battle) for (const p of g.parties) syncHealth(crew(g, p.id));
-    }
-    if (!g.portraitHistory) for (const e of g.enemies) e.legacyMarker = true;
     if (!Gear.validInventory(g) || !restorePortraits(g)) return null;
     g.forge.notifyTier ??= 3;
     g.forge.work ??= 0;
@@ -411,7 +303,6 @@ export function decode(text, external = false) {
     } else {
       g.worldIndex ??= 0;
     }
-    delete g.veilSealed;
     ensureExit(g);
     ensureKingdomState(g);
     ensureDarkState(g);
@@ -530,10 +421,10 @@ function validImport(g) {
   if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
   if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
   if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation > 200)) return false;
-  if (schema(g) >= 3 && (!Array.isArray(g.worlds) ||
+  if (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&
-        number(m.level) && g.sites.some(c=>c.type === "city" && c.id === m.cityId)))) return false;
+        number(m.level) && g.sites.some(c=>c.type === "city" && c.id === m.cityId))) return false;
   const b = g.battle;
   return !b || (b.units.length <= 10 && b.units.every(h=>unit(h) && number(h.currentHp) && number(h.maxHp)) &&
     Array.isArray(b.log) && Array.isArray(b.formation) &&
