@@ -720,8 +720,10 @@ export function mountMap(canvas, g, events) {
         const fk = kingdomById(g, ka.factionId);
         const hostile = isAtWar(g, ka.factionId, 0);
         info.push(
-          (hostile ? "⚔ " : "⚑ ") +
-            t("Армия ", "Army of ") +
+          (ka.defense ? "⛨ " : hostile ? "⚔ " : "⚑ ") +
+            (ka.defense
+              ? t("Армия обороны ", "Defense army of ")
+              : t("Армия ", "Army of ")) +
             (fk ? fk.name[lang] : "#" + ka.factionId) +
             " · " +
             ka.level,

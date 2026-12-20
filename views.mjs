@@ -1287,6 +1287,7 @@ export function mapView(g, ui, overlay = "", plan) {
         )
       : "") +
     (army ? '<div class="army-info"><b>' + esc(W.kingdomTitle(g, W.kingdomById(g, army.factionId), lang)) +
+      (army.defense ? ' · ' + t("Армия обороны", "Defense army") : '') +
       '</b><small>' + t("Сила ", "Strength ") + army.level + " · " + t("Ветеранство · побед ", "Veterancy · wins ") + (army.victories || 0) + '</small>' +
       (army.factionId !== s?.factionId ? btn("inspectKingdom:" + army.factionId, t("О королевстве", "Kingdom info"), "info", "soft full") : "") + "</div>" : "") +
     (s?.type === "city" && s.factionId > 0 && seen

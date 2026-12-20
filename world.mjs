@@ -4,6 +4,7 @@ import {
   gainExperience,
   recruitmentCost,
   maxHealth,
+  availableHp,
   baseHp,
   syncHealth,
   healWounds,
@@ -22,6 +23,8 @@ import {
   factionSmiths,
   factionArmies,
   factionArmyPower,
+  cityGarrisonPower,
+  releaseCityDefense,
   kingdomTier,
   kingdomCityStage,
   kingdomTitle,
@@ -46,6 +49,8 @@ export {
   factionSmiths,
   factionArmies,
   factionArmyPower,
+  cityGarrisonPower,
+  releaseCityDefense,
   kingdomTier,
   kingdomCityStage,
   kingdomTitle,
@@ -60,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13db";
+export const VERSION = "0.13dc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1557,18 +1562,25 @@ function assaultCity(g, p, hc) {
     fk.civilianLoss = loss % 100;
   }
   const def = hostileCityDefense(g, hc);
-  const line = crew(g, p.id).filter(
+  const team = crew(g, p.id);
+  const line = team.filter(
     (h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100,
   );
   if (def.pct > 0 && line.length) {
+    syncHealth(team);
     for (const h of line) {
-      const hit = Math.max(1, Math.round(maxHealth(h, crew(g, p.id)) * def.pct));
-      h.health.damage = Math.min(
-        h.health.mainStat * 100,
-        h.health.damage + hit,
-      );
+      const max = h.maxHp;
+      const base = baseHp(h);
+      const cur = availableHp(h, max);
+      if (cur <= 0) continue;
+      const hit = Math.max(1, Math.round(max * def.pct));
+      const applied = Math.min(cur, hit);
+      const bonusLeft = Math.max(0, max - base - (h.health.bonusDamage || 0));
+      const absorbed = Math.min(applied, bonusLeft);
+      h.health.bonusDamage = (h.health.bonusDamage || 0) + absorbed;
+      h.health.damage = Math.min(base, h.health.damage + (applied - absorbed));
     }
-    syncHealth(crew(g, p.id));
+    syncHealth(team);
   }
   spend(p, ASSAULT_HOURS);
   let plunder = 0;
@@ -1578,6 +1590,7 @@ function assaultCity(g, p, hc) {
     if (fk) changeFavor(fk, -5 - Math.ceil(plunder / goldPerPoint()));
     g.gold += plunder;
     g.sites = g.sites.filter((o) => o !== hc);
+    releaseCityDefense(g, hc);
     if (fk && !factionCities(g, fk.id).length) {
       g.armies = (g.armies || []).filter((a) => a.factionId !== fk.id);
       for (const other of g.kingdoms || []) {
@@ -3814,7 +3827,9 @@ function invaders(g) {
       if (fk) fk.lastSiegeDay = g.day;
     }
     const def = isPlayerCity ? garrison(g, c) : [];
-    const rawDef = isPlayerCity ? defence(g, c) : c.resourseLevel.gems;
+    const rawDef = isPlayerCity
+      ? defence(g, c)
+      : c.resourseLevel.gems + cityGarrisonPower(g, c);
     const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
     const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
     const loss = Math.min(rawLoss, c.humans);
@@ -3839,6 +3854,7 @@ function invaders(g) {
       const lostName = c.name;
       const wasAnchor = g.crisis?.cityId === c.id;
       g.sites = g.sites.filter((s) => s !== c);
+      if (!isPlayerCity) releaseCityDefense(g, c);
       if (isPlayerCity || g.seen[idx(c.x, c.y, g)]) {
         note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.", "siege");
       }

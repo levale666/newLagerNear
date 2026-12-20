@@ -216,6 +216,44 @@ export function potentialDraft(g, factionId) {
   const bonus = Math.min(base, Math.floor(smiths / 10));
   return { draft, base, bonus, power: base + bonus };
 }
+export function cityDefenseDraft(g, city) {
+  if (!city || !(city.factionId > 0) || (city.humans || 0) < 2)
+    return { draft: 0, base: 0, bonus: 0, power: 0 };
+  const draft = Math.min(city.humans - 1, Math.floor(city.humans * 0.5));
+  const base = Math.floor(draft / 20);
+  if (base < 1) return { draft: 0, base: 0, bonus: 0, power: 0 };
+  const smiths = factionSmiths(g, city.factionId);
+  const bonus = Math.min(base, Math.floor(smiths / 10));
+  return { draft, base, bonus, power: base + bonus };
+}
+export function cityGarrisonPower(g, city) {
+  if (!city || !(city.factionId > 0)) return 0;
+  return (g?.armies || [])
+    .filter(
+      (a) =>
+        a.level > 0 &&
+        a.factionId === city.factionId &&
+        a.x === city.x &&
+        a.y === city.y,
+    )
+    .reduce((sum, a) => sum + a.level, 0);
+}
+export function releaseCityDefense(g, city) {
+  if (!g || !city || !(city.factionId > 0)) return;
+  const hasOther = (g.sites || []).some(
+    (s) => s !== city && s.type === "city" && s.factionId === city.factionId && s.humans > 0,
+  );
+  for (const a of g.armies || []) {
+    if (!a.defense || a.cityId !== city.id) continue;
+    if (hasOther) {
+      delete a.defense;
+      delete a.cityId;
+      delete a.drafted;
+    } else {
+      a.level = 0;
+    }
+  }
+}
 
 // Vector heraldic emblem renderer for Canvas (flags above towns & armies).
 function drawEmblemSymbol(ctx, sym, cx, cy, r) {
@@ -1238,25 +1276,66 @@ export function kingdomsTurn(g, api) {
   }
   cleanupFallen();
 
-  // 5. Draft kingdom armies (10% total pop / 20 + smith bonus up to 2x)
-  const surfaceMonsters = g.enemies.filter((e) => !e.plane);
+  // 5a. Last-stand defense armies (50% of threatened city + kingdom smiths)
+  const surfaceMonsters = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
+  const isDirectThreat = (kId, c) =>
+    surfaceMonsters.some((e) => distance(e, c) <= 1) ||
+    g.armies.some(
+      (o) => o.level > 0 && isAtWar(g, kId, o.factionId) && distance(o, c) <= 1,
+    ) ||
+    (isAtWar(g, kId, 0) && surfaceParties.some((p) => distance(p, c) <= 1));
+
+  for (const a of g.armies) {
+    if (!a.defense || a.level <= 0) continue;
+    const c = g.sites.find(
+      (s) => s.type === "city" && s.id === a.cityId && s.factionId === a.factionId && s.humans > 0,
+    );
+    if (!c) {
+      if (factionCities(g, a.factionId).length > 0) {
+        delete a.defense;
+        delete a.cityId;
+        delete a.drafted;
+      } else {
+        a.level = 0;
+      }
+      continue;
+    }
+    if (!isDirectThreat(a.factionId, c)) {
+      const returned = Math.floor((a.drafted ?? a.level * 20) * 0.5);
+      c.humans += returned;
+      a.level = 0;
+    }
+  }
+  g.armies = g.armies.filter((a) => a.level > 0);
+
   for (const k of g.kingdoms) {
     const myCities = factionCities(g, k.id);
-    if (!myCities.length) continue;
-    const pot = potentialDraft(g, k.id);
-    if (pot.power < 1) continue;
-    const myArmies = factionArmies(g, k.id);
-    const maxArmy = myArmies.reduce((m, a) => Math.max(m, a.level), 0);
-    const monsterNear = surfaceMonsters.some((e) =>
-      myCities.some((c) => distance(e, c) <= 8),
-    );
-    const atWar = (k.wars || []).length > 0;
-    const shouldDraft =
-      (myArmies.length === 0 && (monsterNear || atWar)) ||
-      (myArmies.length > 0 && pot.power > maxArmy * 2);
-    if (!shouldDraft) continue;
+    for (const c of myCities) {
+      if (c.humans < 40 || !isDirectThreat(k.id, c)) continue;
+      if (g.armies.some((a) => a.defense && a.cityId === c.id && a.level > 0))
+        continue;
+      const def = cityDefenseDraft(g, c);
+      if (def.power < 1 || c.humans - def.draft < 1) continue;
+      c.humans -= def.draft;
+      g.armies.push({
+        id: g.nextArmy++,
+        victories: 0,
+        factionId: k.id,
+        x: c.x,
+        y: c.y,
+        level: def.power,
+        ai: roll(g, 1, 3),
+        defense: true,
+        cityId: c.id,
+        drafted: def.draft,
+      });
+    }
+  }
 
-    // Deduct draft proportionally from all cities of this kingdom (keep >= 1 resident each)
+  // 5b. Draft field armies (10% total pop / 20 + smith bonus up to 2x) at nearest city to each threat
+  const draftFieldAt = (k, myCities, spawnCity) => {
+    const pot = potentialDraft(g, k.id);
+    if (pot.power < 1) return null;
     const totalPop = factionPop(g, k.id);
     let left = pot.draft;
     for (const c of myCities) {
@@ -1273,16 +1352,101 @@ export function kingdomsTurn(g, api) {
       c.humans -= take;
       left -= take;
     }
-    const home = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
-    g.armies.push({
+    const army = {
       id: g.nextArmy++,
       victories: 0,
       factionId: k.id,
-      x: home.x,
-      y: home.y,
+      x: spawnCity.x,
+      y: spawnCity.y,
       level: pot.power,
       ai: roll(g, 1, 3),
-    });
+    };
+    g.armies.push(army);
+    return army;
+  };
+
+  for (const k of g.kingdoms) {
+    const myCities = factionCities(g, k.id);
+    if (!myCities.length) continue;
+    const fieldArmies = factionArmies(g, k.id).filter(
+      (a) => !a.defense && a.level > 0,
+    );
+    const warWithPlayer = isAtWar(g, k.id, 0);
+    const threats = [];
+    for (const e of surfaceMonsters) {
+      let bestC = null,
+        bestD = Infinity;
+      for (const c of myCities) {
+        const d = distance(e, c);
+        if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
+          bestD = d;
+          bestC = c;
+        }
+      }
+      if (bestD <= 8) threats.push({ pos: e, city: bestC, dist: bestD });
+    }
+    if (warWithPlayer) {
+      for (const p of surfaceParties) {
+        let bestC = null,
+          bestD = Infinity;
+        for (const c of myCities) {
+          const d = distance(p, c);
+          if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
+            bestD = d;
+            bestC = c;
+          }
+        }
+        if (bestD <= 8) threats.push({ pos: p, city: bestC, dist: bestD });
+      }
+    }
+    for (const o of g.armies) {
+      if (o.level <= 0 || !isAtWar(g, k.id, o.factionId)) continue;
+      let bestC = null,
+        bestD = Infinity;
+      for (const c of myCities) {
+        const d = distance(o, c);
+        if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
+          bestD = d;
+          bestC = c;
+        }
+      }
+      if (bestD <= 8) threats.push({ pos: o, city: bestC, dist: bestD });
+    }
+    threats.sort((a, b) => a.dist - b.dist);
+    for (const th of threats) {
+      const nearestArmyDist = fieldArmies.reduce(
+        (m, a) => Math.min(m, distance(a, th.pos)),
+        Infinity,
+      );
+      if (th.dist < nearestArmyDist) {
+        const spawned = draftFieldAt(k, myCities, th.city);
+        if (!spawned) break;
+        fieldArmies.push(spawned);
+      }
+    }
+    if (fieldArmies.length === 0 && (k.wars || []).length > 0) {
+      const warTargets = [
+        ...allCities().filter(
+          (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
+        ),
+        ...g.armies.filter((o) => o.level > 0 && isAtWar(g, k.id, o.factionId)),
+        ...(warWithPlayer ? surfaceParties : []),
+      ];
+      let spawnCity = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
+      if (warTargets.length) {
+        let bestD = Infinity;
+        for (const c of myCities) {
+          for (const wt of warTargets) {
+            const d = distance(c, wt);
+            if (d < bestD || (d === bestD && c.humans > spawnCity.humans)) {
+              bestD = d;
+              spawnCity = c;
+            }
+          }
+        }
+      }
+      draftFieldAt(k, myCities, spawnCity);
+    }
   }
 
   // 6. Move armies and resolve combat (vs monsters, enemy armies, enemy cities)
@@ -1300,7 +1464,7 @@ export function kingdomsTurn(g, api) {
 
   const myPlayerTowns = new Set(factionCities(g, 0).map(c => c.id));
   for (const a of g.armies) {
-    if (a.level <= 0) continue;
+    if (a.level <= 0 || a.defense) continue;
     const k = kingdomById(g, a.factionId);
     if (!k) {
       a.level = 0;
@@ -1318,14 +1482,21 @@ export function kingdomsTurn(g, api) {
       a.level = 0;
       continue;
     }
-    // Priority 1: Monsters within 15 tiles of any kingdom city
-    const nearMobs = g.enemies.filter(
-      (e) =>
-        !e.plane &&
-        !e.gone &&
-        e.level > 0 &&
-        myCities.some((c) => distance(e, c) <= 15),
-    );
+    // Priority 1: Threats (monsters + hostile player parties) within 15 tiles of any kingdom city
+    const nearThreats = [
+      ...g.enemies.filter(
+        (e) =>
+          !e.plane &&
+          !e.gone &&
+          e.level > 0 &&
+          myCities.some((c) => distance(e, c) <= 15),
+      ),
+      ...(isAtWar(g, k.id, 0)
+        ? surfaceParties.filter((p) =>
+            myCities.some((c) => distance(p, c) <= 15),
+          )
+        : []),
+    ];
     let moved = false;
     if (crusade) {
       // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
@@ -1374,6 +1545,7 @@ export function kingdomsTurn(g, api) {
           if (targetCity.humans <= 0) {
             if (a.level > 0) a.victories = (a.victories || 0) + 1;
             g.sites = g.sites.filter((s) => s !== targetCity);
+            releaseCityDefense(g, targetCity);
             note(
               g,
               "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
@@ -1386,18 +1558,19 @@ export function kingdomsTurn(g, api) {
         }
         moved = true;
       }
-    } else if (nearMobs.length) {
-      const m = nearestOf(a, nearMobs);
+    } else if (nearThreats.length) {
+      const m = nearestOf(a, nearThreats);
       if (m && distance(a, m) > 0) stepToward(a, m);
       moved = true;
     } else if ((k.wars || []).length > 0) {
-      // Priority 2: March toward nearest enemy city (or enemy army)
+      // Priority 2: March toward nearest enemy city (or enemy army / hostile player party)
       const enemyCities = allCities().filter(
         (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
       );
-      const enemyArmies = g.armies.filter(
-        (o) => o.level > 0 && isAtWar(g, k.id, o.factionId),
-      );
+      const enemyArmies = [
+        ...g.armies.filter((o) => o.level > 0 && isAtWar(g, k.id, o.factionId)),
+        ...(isAtWar(g, k.id, 0) ? surfaceParties : []),
+      ];
       const targetCity = nearestOf(a, enemyCities);
       const targetArmy = nearestOf(a, enemyArmies);
       const target =
@@ -1415,7 +1588,8 @@ export function kingdomsTurn(g, api) {
           const rawDef =
             (targetCity.factionId || 0) === 0
               ? defence(g, targetCity)
-              : targetCity.resourseLevel?.gems || 0;
+              : (targetCity.resourseLevel?.gems || 0) +
+                cityGarrisonPower(g, targetCity);
           const loss = Math.min(a.level, targetCity.humans);
           const hit = Math.min(a.level, rawDef);
           targetCity.humans -= loss;
@@ -1450,6 +1624,7 @@ export function kingdomsTurn(g, api) {
           if (targetCity.humans <= 0) {
             if (a.level > 0) a.victories = (a.victories || 0) + 1;
             g.sites = g.sites.filter((s) => s !== targetCity);
+            releaseCityDefense(g, targetCity);
             if ((targetCity.factionId || 0) === 0 || g.seen[idx(targetCity.x, targetCity.y, g)]) {
               note(
                 g,
@@ -1519,11 +1694,12 @@ export function kingdomsTurn(g, api) {
     }
   }
 
-  // Merge friendly armies standing on the same tile and drop dead ones
+  // Merge friendly field armies standing on the same tile and drop dead ones.
+  // Defense armies stay separate while holding a city; once released they merge normally.
   const merged = new Map();
   g.armies = g.armies.filter((a) => {
     if (a.level <= 0) return false;
-    const key = idx(a.x, a.y, g) + ":" + a.factionId;
+    const key = idx(a.x, a.y, g) + ":" + a.factionId + (a.defense ? ":def:" + a.id : "");
     const host = merged.get(key);
     if (!host) {
       merged.set(key, a);
