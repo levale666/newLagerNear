@@ -60,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13ce";
+export const VERSION = "0.13cf";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -674,14 +674,16 @@ export function worldChoices(g) {
     }
     const snap = g.worldSnapshots?.[i];
     const snapVeil = snap ? unpackRle(snap.veil, snap.size * snap.size).reduce((a, b) => a + b, 0) : 0;
-    const snapMonsters = (snap?.enemies || []).reduce((a, e) => a + Math.max(0, e.level || 0), 0);
+    const snapMonsters = (snap?.enemies || [])
+      .filter((e) => !e.plane)
+      .reduce((a, e) => a + Math.max(0, e.level || 0), 0);
     return {
       index: i,
       number: i + 1,
       current: false,
       day: snap?.day ?? 0,
       size: snap?.size ?? SIZE,
-      cities: (snap?.sites || []).filter((s) => s.type === "city").length,
+      cities: (snap?.sites || []).filter((s) => s.type === "city" && !(s.factionId > 0)).length,
       closed: snap?.closed ?? 0,
       finished: !!snap?.finished,
       veil: snapVeil,
@@ -3662,77 +3664,6 @@ export function surrender(g) {
     partyName(p,"ru")+" · Сдача · Сила врага "+e.level+". Отряд в плену.",
     partyName(p,"en")+" · Surrender · Enemy strength "+e.level+". Company captured.", "battle")};
 
-}
-export function portalResetAvailable(g) {
-  if (!g) return false;
-  return (
-    g.closed > 0 ||
-    g.stage > 0 ||
-    !!g.finished ||
-    !!g.crisis ||
-    !!g.shadow ||
-    g.sites.some(
-      (s) =>
-        s.type === "seal" ||
-        s.type === "rift" ||
-        s.type === "tear" ||
-        (s.type === "city" && s.altar > 0),
-    ) ||
-    g.parties.some((p) => p.blood > 0 || p.plane === 1) ||
-    g.enemies.some((e) => e.blood > 0 || e.boss || e.plane === 1) ||
-    !!(
-      g.journey &&
-      (g.journey.seal ||
-        g.journey.offer ||
-        g.journey.seeking ||
-        g.journey.hint)
-    )
-  );
-}
-export function resetPortals(g) {
-  if (!g) return refusal("stage");
-  if (unfinishedBattle(g)) return refusal("active");
-  g.closed = 0;
-  g.stage = 0;
-  g.finished = false;
-  delete g.veilSealed;
-  g.crisis = null;
-  g.shadow = null;
-  g.kingdoms = [];
-  g.armies = [];
-  delete g.victoryDay;
-  g.sites = g.sites.filter(
-    (s) =>
-      s.type !== "seal" &&
-      s.type !== "rift" &&
-      s.type !== "tear" &&
-      !(s.type === "city" && s.factionId > 0),
-  );
-  for (const c of cities(g)) c.altar = 0;
-  for (const p of g.parties) {
-    p.blood = 0;
-    if (p.plane === 1) {
-      p.plane = 0;
-      reveal(g, p);
-    }
-  }
-  g.enemies = g.enemies.filter((e) => !e.blood && !e.boss && !e.plane);
-  for (const e of g.enemies) {
-    delete e.targetCityId;
-    delete e.huntPartyId;
-  }
-  if (g.journey) {
-    delete g.journey.seal;
-    delete g.journey.offer;
-    delete g.journey.seeking;
-    delete g.journey.hint;
-  }
-  return done(
-    g,
-    "Прогресс порталов откачен до 0/3. Печати, порталы-спаунеры, стражи и кровь очищены.",
-    "Portal progress rolled back to 0/3. Seals, portal spawners, guardians, and blood were cleared.",
-    { kind: "veil" },
-  );
 }
 export function partyLineLevel(g, p) {
   if (!p) return 0;

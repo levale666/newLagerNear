@@ -169,45 +169,6 @@ function saveControls() {
     '<input id="save-file" type="file" accept=".json,application/json" hidden></div>' +
     (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
 }
-function portalPhaseLabel(game) {
-  if (game.finished) return t("Стадия зачистки (3/3)", "Cleansing stage (3/3)");
-  if (game.stage === 2) {
-    const boss = W.activeBoss(game);
-    return (
-      t("Волна ", "Wave ") +
-      (game.closed + 1) +
-      "/3 · " +
-      (boss ? t("Страж жив", "Guardian alive") : t("Уничтожение порталов", "Destroy portals"))
-    );
-  }
-  if (game.stage === 1) return t("Этап 1 · Кровь и выбор города", "Stage 1 · Blood & anchor city");
-  return t("Не начата", "Not started");
-}
-function progressControls() {
-  if (!g) {
-    return "<p>" + t("Нет активного похода. Начните игру или загрузите сохранение.", "No active expedition. Start a game or load a save.") + "</p>";
-  }
-  const guardians = g.enemies.filter((e) => e.blood > 0 || e.boss).length;
-  const spawners = W.activeSpawners(g).length;
-  const partyBlood = g.parties.filter((p) => p.blood > 0).length;
-  const canReset = !g.battle && W.portalResetAvailable(g);
-  return labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + t(" · день ", " · day ") + g.day) +
-    labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3" + (g.finished ? t(" · зачистка", " · cleansing") : "")) +
-    labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g)) +
-    (guardians ? labelLine(t("Стражи врат", "Rift guardians"), guardians) : "") +
-    (spawners ? labelLine(t("Порталы-спаунеры", "Portal spawners"), spawners) : "") +
-    (partyBlood ? labelLine(t("Отрядов с кровью", "Companies with blood"), partyBlood) : "") +
-    "<p>" + t(
-      "Откатывает прогресс порталов текущего мира до 0/3: убирает порталы-спаунеры, Стража врат, статус очага и кровь у отрядов. Поселения, герои, день, карта и снаряжение сохраняются.",
-      "Rolls back portal progress in the current world to 0/3: clears portal spawners, Rift Guardian, anchor status, and company blood. Settlements, heroes, day, map, and gear remain untouched.",
-    ) + "</p>" +
-    (g.battle
-      ? '<p class="reason">' + t("Откат недоступен во время боя. Сначала завершите битву.", "Rollback is unavailable during combat. Finish the battle first.") + "</p>"
-      : !canReset
-        ? '<p class="reason">' + t("Прогресс порталов в этом мире уже на нуле (0/3).", "Portal progress in this world is already at 0/3.") + "</p>"
-        : "") +
-    btn("resetPortals", t("Откатить прогресс порталов", "Reset portal progress"), "undo", "danger full", canReset ? "" : "disabled");
-}
 async function readFile(file) {
   if (!file) return;
   try {
@@ -1014,34 +975,31 @@ function drawDialog() {
         btn("skipReview",t("Оставить опыт","Keep XP"),"","soft")+"</div>";
       break;
     case "settings": {
-      const tab = ui.settingsTab || "main";
+      const tab = ui.settingsTab === "type" ? "type" : "main";
       title = t("Настройки", "Settings");
       body = '<div class="tabs">' +
         btn("settingsTab:main", t("Общие", "General"), "", "tab " + (tab === "main" ? "selected" : "")) +
         btn("settingsTab:type", t("Размер текста", "Text sizes"), "", "tab " + (tab === "type" ? "selected" : "")) +
-        btn("settingsTab:progress", t("Управление прогрессом", "Progress control"), "", "tab " + (tab === "progress" ? "selected" : "")) +
         '</div>' +
         (tab === "type"
           ? D.displayControls(true)
-          : tab === "progress"
-            ? progressControls()
-            : D.displayControls() +
-              `<div class="land-warning"><label class="pause-option"><input type="checkbox" data-change="warnLand" ${landWarning.enabled ? "checked" : ""}>
-              ${t("Предупреждать при основании поселения, если ресурс ниже", "Warn before founding a town when yield is below")}
-              <output>${(landWarning.threshold / 5).toFixed(1)}</output></label>
-              <input type="range" aria-label="${t("Порог ресурса","Yield threshold")}" data-land-threshold min="0.2" max="2" step="0.2" value="${landWarning.threshold / 5}" ${landWarning.enabled ? "" : "disabled"}></div>` +
-              '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
-              (pauseHidden ? "checked" : "") +
-              ">" +
-              t("Пауза при сворачивании окна", "Pause when minimized") +
-              "</label><p>" +
-              t(
-                "Также действует при переключении вкладок. Меню игры всегда приостанавливает бой.",
-                "Also applies when switching tabs. Opening the game menu always pauses combat.",
-              ) +
-              "</p>" +
-              saveControls() +
-              (oldReserves().length ? btn("reviewReserve", t("Проверить опыт резерва", "Review reserve XP") + " · " + oldReserves().length, "people", "soft full") : "")) +
+          : D.displayControls() +
+            `<div class="land-warning"><label class="pause-option"><input type="checkbox" data-change="warnLand" ${landWarning.enabled ? "checked" : ""}>
+            ${t("Предупреждать при основании поселения, если ресурс ниже", "Warn before founding a town when yield is below")}
+            <output>${(landWarning.threshold / 5).toFixed(1)}</output></label>
+            <input type="range" aria-label="${t("Порог ресурса","Yield threshold")}" data-land-threshold min="0.2" max="2" step="0.2" value="${landWarning.threshold / 5}" ${landWarning.enabled ? "" : "disabled"}></div>` +
+            '<label class="pause-option"><input type="checkbox" data-change="pauseHidden" ' +
+            (pauseHidden ? "checked" : "") +
+            ">" +
+            t("Пауза при сворачивании окна", "Pause when minimized") +
+            "</label><p>" +
+            t(
+              "Также действует при переключении вкладок. Меню игры всегда приостанавливает бой.",
+              "Also applies when switching tabs. Opening the game menu always pauses combat.",
+            ) +
+            "</p>" +
+            saveControls() +
+            (oldReserves().length ? btn("reviewReserve", t("Проверить опыт резерва", "Review reserve XP") + " · " + oldReserves().length, "people", "soft full") : "")) +
         btn("settingsDone", t("Готово", "Done"), "check", "primary");
       break;
     }
@@ -1068,27 +1026,6 @@ function drawDialog() {
       body = '<p>' + t("100 золота за 1%. Погашение долга не снижает недоверие мира.", "100 gold per 1%. Repaying debt does not reduce world distrust.") + '</p>' +
         g.kingdoms.map(k => '<div class="favor-row"><b>' + esc(W.kingdomTitle(g,k,lang)) + ' · ' + (k.favor || 0) + '%</b>' + bribeButton(g,k) + '</div>').join("");
       break;
-    case "confirmResetPortals": {
-      const guardians = g ? g.enemies.filter((e) => e.blood > 0 || e.boss).length : 0;
-      const spawners = g ? W.activeSpawners(g).length : 0;
-      title = t("Откатить прогресс порталов?", "Reset portal progress?");
-      body = (g
-        ? labelLine(t("Текущий мир", "Current world"), "#" + W.worldNumber(g) + t(" · день ", " · day ") + g.day) +
-          labelLine(t("Волны порталов", "Portal waves"), g.closed + " / 3 → 0 / 3") +
-          labelLine(t("Этап Пелены", "Veil phase"), portalPhaseLabel(g) + " → " + t("Не начата", "Not started")) +
-          (guardians ? labelLine(t("Будет убрано стражей", "Guardians removed"), guardians) : "") +
-          (spawners ? labelLine(t("Будет убрано порталов", "Spawners removed"), spawners) : "")
-        : "") +
-        "<p>" + t(
-          "Все закрытые волны, активные порталы-спаунеры, Страж врат и кровь у отрядов будут сброшены. Поселения, герои, день, карта и снаряжение останутся без изменений.",
-          "All cleared waves, active portal spawners, Rift Guardian, and company blood will be reset. Settlements, heroes, day, map, and gear remain untouched.",
-        ) + "</p>" +
-        '<div class="dialog-actions confirm-actions">' +
-        btn("doResetPortals", t("Подтвердить откат", "Confirm reset"), "undo", "danger") +
-        btn("cancelResetPortals", t("Отмена", "Cancel"), "", "soft") +
-        "</div>";
-      break;
-    }
     case "confirmImport": {
       const save = pendingSave.current;
       title = t("Загрузить поход?", "Load expedition?");
@@ -1264,8 +1201,8 @@ function drawDialog() {
       const rows = info.worlds
         .map((w) => {
           const status = w.finished
-            ? t("Зачистка (3/3) · Пелена ", "Cleansing (3/3) · Veil ") + w.veil.toLocaleString(lang)
-            : t("Пелена активна · ", "Veil active · ") + w.closed + "/3";
+            ? t("Стадия 2 · Мир Пелены открыт · Пелена ", "Stage 2 · Shadow World open · Veil ") + w.veil.toLocaleString(lang)
+            : t("Стадия 1 · Вторжение (", "Stage 1 · Invasion (") + w.closed + "/3)";
           return (
             '<div class="wg-row' +
             (w.current ? " is-current" : "") +
@@ -1851,36 +1788,9 @@ function action(value) {
     return;
   }
   if (key === "settingsTab") {
-    ui.settingsTab = arg === "type" || arg === "progress" ? arg : "main";
+    ui.settingsTab = arg === "type" ? "type" : "main";
     drawDialog();
     dialog.querySelector(".dialog-body").scrollTop=0;
-    return;
-  }
-  if (key === "resetPortals") {
-    if (!g || g.battle || !W.portalResetAvailable(g)) return;
-    modal("confirmResetPortals");
-    return;
-  }
-  if (key === "cancelResetPortals") {
-    ui.settingsTab = "progress";
-    modal("settings");
-    return;
-  }
-  if (key === "doResetPortals" && ui.modal === "confirmResetPortals") {
-    if (!g || g.battle || !W.portalResetAvailable(g)) {
-      ui.settingsTab = "progress";
-      modal("settings");
-      return;
-    }
-    const next = structuredClone(g);
-    const res = W.resetPortals(next);
-    if (!res.ok) return msg(t(res.ru, res.en));
-    if (!S.writeSlot(next)) return msg(t("Не удалось сохранить изменения.", "Could not save changes."));
-    g = next;
-    ui.settingsTab = "progress";
-    ui.modal = "settings";
-    render();
-    msg(t(res.ru, res.en));
     return;
   }
   if (key === "resetType") {
