@@ -60,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13cg";
+export const VERSION = "0.13d";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -632,13 +632,17 @@ export function packRle(arr) {
 export function unpackRle(str, fallbackLen = 0) {
   if (Array.isArray(str)) return str.slice();
   if (typeof str !== "string" || !str) return Array(fallbackLen).fill(0);
+  const cap = fallbackLen > 0 ? fallbackLen : 30000;
   const out = [];
   for (const tok of str.split(",")) {
     const x = tok.indexOf("x");
-    if (x === -1) out.push(Number(tok) || 0);
-    else {
+    if (x === -1) {
+      if (out.length >= cap) return [];
+      out.push(Number(tok) || 0);
+    } else {
       const v = Number(tok.slice(0, x)) || 0,
         n = Number(tok.slice(x + 1)) || 0;
+      if (!Number.isSafeInteger(n) || n < 0 || out.length + n > cap) return [];
       for (let i = 0; i < n; i++) out.push(v);
     }
   }

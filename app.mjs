@@ -70,6 +70,7 @@ const screen = document.querySelector("#screen"),
   dialog = document.querySelector("#overlay"),
   flash = document.querySelector("#toast");
 setLang(S.readLanguage());
+await S.initStorage();
 let g = S.readSlot() || S.readSlot("previous");
 const speedKey = "wayfarers.expedition.speed";
 const heroSectionsKey = "wayfarers.expedition.heroSections";
@@ -163,10 +164,23 @@ function oldReserves() {
     v?.id===h.id && v.level===h.level && v.currentExp===h.currentExp));
 }
 function saveControls() {
+  const st = S.storageInfo();
+  const kb = st.bytes >= 1024 * 1024
+    ? (st.bytes / (1024 * 1024)).toFixed(2) + t(" МБ", " MB")
+    : Math.max(1, Math.round(st.bytes / 1024)) + t(" КБ", " KB");
+  const storageLine =
+    '<p class="storage-note">' +
+    t("Хранилище: ", "Storage: ") +
+    (st.mode === "idb"
+      ? "IndexedDB" + (st.compressed ? t(" (сжато", " (gzip") : " (JSON") + (st.bytes ? " · " + kb : "") + ")"
+      : "localStorage" + (st.bytes ? " (" + kb + ")" : "")) +
+    (st.error ? " · " + esc(st.error) : "") +
+    "</p>";
   return '<div class="file-actions">' +
     (g ? btn("exportSave",t("Сохранить в файл","Save to file"),"book","soft") : "") +
     btn("importSave",t("Загрузить из файла","Load from file"),"undo","soft") +
     '<input id="save-file" type="file" accept=".json,application/json" hidden></div>' +
+    storageLine +
     (importNote ? '<p class="reason" role="alert">'+esc(importNote)+'</p>' : "");
 }
 async function readFile(file) {
