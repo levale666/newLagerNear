@@ -60,7 +60,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13da";
+export const VERSION = "0.13db";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -242,6 +242,220 @@ export function note(g, ru, en, kind = "") {
 }
 export function partyName(p, lang) {
   return p.name || (lang === "ru" ? "Отряд " : "Company ") + p.number;
+}
+export const playerArmies = (g) =>
+  Array.isArray(g?.playerArmies) ? g.playerArmies : [];
+export const armyById = (g, id) =>
+  playerArmies(g).find((a) => a.id === Number(id)) || null;
+export const armyOf = (g, partyId) =>
+  playerArmies(g).find((a) => a.members.includes(partyId)) || null;
+export function armyParties(g, army) {
+  if (!army) return [];
+  const byId = new Map(g.parties.map((p) => [p.id, p]));
+  return army.members.map((id) => byId.get(id)).filter(Boolean);
+}
+export function armyName(army, lang) {
+  return army?.name || (lang === "ru" ? "Армия " : "Army ") + army.id;
+}
+export function pruneArmies(g) {
+  if (!g) return [];
+  if (!Array.isArray(g.playerArmies)) {
+    g.selectedArmy = null;
+    return [];
+  }
+  const byId = new Map((g.parties || []).map((p) => [p.id, p]));
+  const claimed = new Set();
+  const kept = [];
+  for (const a of g.playerArmies) {
+    if (!a || !Array.isArray(a.members)) continue;
+    let lead = null;
+    const members = [];
+    for (const rawId of a.members) {
+      const id = Number(rawId);
+      const p = byId.get(id);
+      if (!p || claimed.has(id)) continue;
+      if (!lead) lead = p;
+      else if (
+        p.x !== lead.x ||
+        p.y !== lead.y ||
+        (p.plane ? 1 : 0) !== (lead.plane ? 1 : 0)
+      )
+        continue;
+      claimed.add(id);
+      members.push(id);
+    }
+    if (members.length >= 2) {
+      a.members = members;
+      kept.push(a);
+    }
+  }
+  g.playerArmies = kept;
+  if (g.selectedArmy != null) {
+    const cur = kept.find((a) => a.id === g.selectedArmy);
+    if (!cur) g.selectedArmy = null;
+    else if (!cur.members.includes(g.selected)) g.selected = cur.members[0];
+  }
+  return kept;
+}
+export function activeArmy(g) {
+  if (!g?.selectedArmy) return null;
+  let a = armyById(g, g.selectedArmy);
+  if (!a) return null;
+  const list = armyParties(g, a);
+  if (
+    list.length < 2 ||
+    list.some(
+      (q) =>
+        q.x !== list[0].x ||
+        q.y !== list[0].y ||
+        (q.plane ? 1 : 0) !== (list[0].plane ? 1 : 0),
+    )
+  ) {
+    pruneArmies(g);
+    a = g.selectedArmy ? armyById(g, g.selectedArmy) : null;
+  }
+  return a;
+}
+export function armyMoveCost(g, army, target) {
+  const list = armyParties(g, army);
+  if (!list.length) return moveCost(g, party(g), target);
+  return Math.max(...list.map((q) => moveCost(g, q, target)));
+}
+export function armyUsableHours(g, army) {
+  const list = armyParties(g, army);
+  return list.length ? Math.min(...list.map(usableHours)) : 0;
+}
+export function armyMoveHours(g, army) {
+  const list = armyParties(g, army);
+  return list.length ? Math.min(...list.map((q) => q.move)) : 0;
+}
+export function armyMaxFatigue(g, army) {
+  const list = armyParties(g, army);
+  return list.length ? Math.max(...list.map((q) => q.fatigue)) : 0;
+}
+export function armyAvailable(g, army) {
+  const list = armyParties(g, army);
+  return list.length >= 2 && list.every((q) => available(g, q));
+}
+export function armyIdle(g, army) {
+  const list = armyParties(g, army);
+  return list.length >= 2 && list.every((q) => idle(g, q));
+}
+export function formArmy(g, partyIds) {
+  if (g.battle) return refusal("active");
+  pruneArmies(g);
+  const byId = new Map(g.parties.map((p) => [p.id, p]));
+  const ids = [];
+  let lead = null;
+  for (const rawId of partyIds || []) {
+    const id = Number(rawId);
+    const p = byId.get(id);
+    if (!p || ids.includes(id)) continue;
+    if (!lead) lead = p;
+    else if (
+      p.x !== lead.x ||
+      p.y !== lead.y ||
+      (p.plane ? 1 : 0) !== (lead.plane ? 1 : 0)
+    )
+      continue;
+    ids.push(id);
+  }
+  if (ids.length < 2) return refusal("company");
+  g.playerArmies ??= [];
+  const moving = new Set(ids);
+  for (const a of g.playerArmies)
+    a.members = a.members.filter((id) => !moving.has(id));
+  pruneArmies(g);
+  const maxId = g.playerArmies.reduce((m, a) => Math.max(m, a.id), 0);
+  g.nextArmy = Math.max(g.nextArmy || 1, maxId + 1);
+  const army = { id: g.nextArmy++, members: ids };
+  g.playerArmies.push(army);
+  g.selectedArmy = army.id;
+  g.selected = ids[0];
+  return done(
+    g,
+    "Сформирована " + armyName(army, "ru") + " (" + ids.length + " отр.).",
+    "Formed " + armyName(army, "en") + " (" + ids.length + " companies).",
+    { armyId: army.id },
+  );
+}
+export function joinArmy(g, armyId, partyIds) {
+  if (g.battle) return refusal("active");
+  pruneArmies(g);
+  const army = armyById(g, armyId);
+  if (!army) return refusal("company");
+  const lead = g.parties.find((p) => p.id === army.members[0]);
+  if (!lead) return refusal("company");
+  const incoming = (Array.isArray(partyIds) ? partyIds : [partyIds])
+    .map(Number)
+    .filter((id, i, arr) => arr.indexOf(id) === i && !army.members.includes(id))
+    .map((id) => g.parties.find((p) => p.id === id))
+    .filter(
+      (p) =>
+        p &&
+        p.x === lead.x &&
+        p.y === lead.y &&
+        (p.plane ? 1 : 0) === (lead.plane ? 1 : 0),
+    );
+  if (!incoming.length) return refusal("company");
+  const addSet = new Set(incoming.map((p) => p.id));
+  for (const a of g.playerArmies)
+    if (a !== army) a.members = a.members.filter((id) => !addSet.has(id));
+  army.members.push(...incoming.map((p) => p.id));
+  pruneArmies(g);
+  g.selectedArmy = army.id;
+  g.selected = army.members[0];
+  return done(
+    g,
+    armyName(army, "ru") + " пополнена (" + army.members.length + " отр.).",
+    armyName(army, "en") + " reinforced (" + army.members.length + " companies).",
+    { armyId: army.id },
+  );
+}
+export function leaveArmy(g, partyId, silent = false) {
+  const id = Number(partyId);
+  const army = armyOf(g, id);
+  if (!army) return { ok: false };
+  const labelRu = armyName(army, "ru"),
+    labelEn = armyName(army, "en");
+  const p = g.parties.find((q) => q.id === id);
+  army.members = army.members.filter((m) => m !== id);
+  const dissolved = army.members.length < 2;
+  if (dissolved) {
+    g.playerArmies = g.playerArmies.filter((a) => a !== army);
+    if (g.selectedArmy === army.id) g.selectedArmy = null;
+  } else if (g.selectedArmy === army.id && g.selected === id) {
+    g.selected = army.members[0];
+  }
+  if (silent) return { ok: true, dissolved };
+  return done(
+    g,
+    (p ? partyName(p, "ru") : "Отряд") +
+      " выведен из " +
+      labelRu +
+      (dissolved ? " · армия распущена." : "."),
+    (p ? partyName(p, "en") : "Company") +
+      " detached from " +
+      labelEn +
+      (dissolved ? " · army disbanded." : "."),
+    { dissolved },
+  );
+}
+export function disbandArmy(g, armyId) {
+  const army = armyById(g, armyId);
+  if (!army) return { ok: false };
+  const labelRu = armyName(army, "ru"),
+    labelEn = armyName(army, "en");
+  g.playerArmies = g.playerArmies.filter((a) => a !== army);
+  if (g.selectedArmy === army.id) g.selectedArmy = null;
+  return done(g, labelRu + " распущена.", labelEn + " disbanded.");
+}
+export function renameArmy(g, armyId, name) {
+  const army = armyById(g, armyId);
+  const clean = String(name || "").trim().slice(0, 36);
+  if (!army || !clean) return false;
+  army.name = clean;
+  return true;
 }
 export function siteName(s, lang) {
   if (!s) return "";
@@ -1033,6 +1247,10 @@ const FAIL = {
     "Нет подходящей свободной клетки.",
     "No suitable free tile found.",
   ),
+  armyAssault: pair(
+    "Штурм города доступен только отдельным отрядом — выберите отряд внутри армии.",
+    "City assault is single-company only — select a company inside the army.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -1049,16 +1267,51 @@ function spend(p, h, f = h) {
   p.move -= h;
   p.fatigue += f;
 }
+export function armyStepCheck(g, army, target) {
+  if (g.battle) return { err: "active", blocker: null, cost: 0 };
+  const members = armyParties(g, army);
+  if (members.length < 2) return { err: "company", blocker: null, cost: 0 };
+  const lead = members[0],
+    shadow = isShadow(lead);
+  if (members.some((q) => blockingEnemy(g, q)))
+    return { err: "occupied", blocker: null, cost: 0 };
+  if (!target || !valid(target.x, target.y, g) || distance(lead, target) !== 1)
+    return { err: "adjacent", blocker: null, cost: 0 };
+  if (!shadow && hostileCityAt(g, target))
+    return { err: "armyAssault", blocker: null, cost: 0 };
+  const s = siteAt(g, lead),
+    atAnyCity = !shadow && s?.type === "city";
+  if (
+    !shadow &&
+    tile(g, lead) === 5 &&
+    tile(g, target) === 5 &&
+    !atAnyCity &&
+    siteAt(g, target)?.type !== "city"
+  )
+    return { err: "water", blocker: null, cost: 0 };
+  const cost = armyMoveCost(g, army, target);
+  for (const q of members) {
+    if (q.fatigue > 23) return { err: "fatigue", blocker: q, cost };
+  }
+  for (const q of members) {
+    if (q.move < cost) return { err: "time", blocker: q, cost };
+  }
+  return { err: null, blocker: null, cost };
+}
 export function can(g, action, target) {
-  const p = party(g),
+  const army = activeArmy(g),
+    members = army ? armyParties(g, army) : null,
+    p = army ? members[0] : party(g),
     shadow = isShadow(p),
     s = siteAt(g, p),
     atAnyCity = !shadow && s?.type === "city",
     atCity = atAnyCity && !(s.factionId > 0),
     atForeignCity = atAnyCity && s.factionId > 0,
     foreignHostile = atForeignCity && isAtWar(g, s.factionId, 0),
-    team = crew(g),
-    enemy = blockingEnemy(g, p);
+    team = crew(g, p.id),
+    enemy = army
+      ? members.map((q) => blockingEnemy(g, q)).find(Boolean) || null
+      : blockingEnemy(g, p);
   if (g.battle) return "active";
   if (action === "forge") return Gear.maximum(g) ? null : "forge";
   if (action === "end" && captured(g)) return "defeated";
@@ -1071,6 +1324,55 @@ export function can(g, action, target) {
     !["move", "recover", "consecrate", "leaveVeil", "fight"].includes(action)
   )
     return "shadow";
+  if (army) {
+    if (action === "assault") return "armyAssault";
+    if (action === "move") return armyStepCheck(g, army, target).err;
+    if (action === "camp") {
+      if (foreignHostile) return "hostileCity";
+      const needy = members.filter(
+        (q) => q.fatigue > 0 || crew(g, q.id).some(missingHp),
+      );
+      const pool = needy.length ? needy : members;
+      return pool.some((q) => q.move >= 5) ? null : "time";
+    }
+    if (action === "recover") {
+      const tired = members.filter((q) => q.fatigue > 0);
+      if (!tired.length) return "rested";
+      return tired.some((q) => q.move >= 1) ? null : "time";
+    }
+    if (action === "enterVeil") {
+      if (shadow) return "stage";
+      if (s?.type !== "tear") return "noTear";
+      if (members.some((q) => q.fatigue > 23)) return "fatigue";
+      if (members.some((q) => q.move < 2)) return "time";
+      return null;
+    }
+    if (action === "leaveVeil") {
+      if (!shadow) return "stage";
+      if (s?.type !== "tear") return "noTear";
+      if (members.some((q) => q.fatigue > 23)) return "fatigue";
+      if (members.some((q) => q.move < 2)) return "time";
+      return null;
+    }
+    if (action === "deliver") {
+      if (!atCity) return atForeignCity ? "foreignCity" : "city";
+      const loaded = members.filter((q) => sum(q.res) > 0);
+      if (!loaded.length) return "empty";
+      if (loaded.every((q) => q.fatigue > 23)) return "fatigue";
+      if (!loaded.some((q) => q.fatigue <= 23 && q.move >= 3)) return "time";
+      return null;
+    }
+    if (action === "gather") {
+      const roomy = members.filter((q) => {
+        const tm = crew(g, q.id);
+        return sum(q.res) + tm.length * 10 <= tm.length * 100;
+      });
+      if (!roomy.length) return "capacity";
+      if (roomy.every((q) => q.fatigue > 23)) return "fatigue";
+      if (!roomy.some((q) => q.fatigue <= 23 && q.move >= 12)) return "time";
+      return null;
+    }
+  }
   if (
     [
       "deliver",
@@ -1316,8 +1618,89 @@ function assaultCity(g, p, hc) {
   );
 }
 export function move(g, x, y) {
-  const to = { x, y },
-    err = can(g, "move", to);
+  const to = { x, y };
+  const army = activeArmy(g);
+  if (army) {
+    const check = armyStepCheck(g, army, to);
+    if (check.err) {
+      if (check.blocker && check.err === "fatigue") {
+        return {
+          ok: false,
+          key: "fatigue",
+          ru:
+            partyName(check.blocker, "ru") +
+            ": нужен отдых (усталость " +
+            check.blocker.fatigue +
+            ").",
+          en:
+            partyName(check.blocker, "en") +
+            ": needs rest (fatigue " +
+            check.blocker.fatigue +
+            ").",
+        };
+      }
+      if (check.blocker && check.err === "time") {
+        return {
+          ok: false,
+          key: "time",
+          ru:
+            partyName(check.blocker, "ru") +
+            ": не хватает часов (нужно " +
+            check.cost +
+            " ч, ост. " +
+            check.blocker.move +
+            " ч).",
+          en:
+            partyName(check.blocker, "en") +
+            ": not enough hours (need " +
+            check.cost +
+            " h, " +
+            check.blocker.move +
+            " h left).",
+        };
+      }
+      return refusal(check.err);
+    }
+    const members = armyParties(g, army);
+    const lead = members[0];
+    const cost = check.cost;
+    for (const q of members) {
+      spend(q, cost);
+      Object.assign(q, to);
+    }
+    if (isShadow(lead)) {
+      for (const q of members) cleanseStep(g, q);
+      const tear = activeTear(g);
+      if (tear) {
+        const cr = Math.floor(
+          vision - Math.hypot(lead.x - tear.x, lead.y - tear.y) - 1,
+        );
+        if (cr >= 0) reveal(g, tear, cr);
+      }
+    } else {
+      reveal(g, lead);
+    }
+    const foe = members.map((q) => blockingEnemy(g, q)).find(Boolean);
+    if (foe)
+      return done(
+        g,
+        armyName(army, "ru") +
+          " (" +
+          members.length +
+          " отр.) · Столкновение · Сила врага " +
+          foe.level +
+          ". Готов групповой бой.",
+        armyName(army, "en") +
+          " (" +
+          members.length +
+          " companies) · Encounter · Enemy strength " +
+          foe.level +
+          ". Group battle ready.",
+        { kind: "contact" },
+      );
+    return { ok: true };
+  }
+  const err = can(g, "move", to);
   if (err) return refusal(err);
   const p = party(g);
   const hc = !isShadow(p) ? hostileCityAt(g, to) : null;
@@ -1325,6 +1708,7 @@ export function move(g, x, y) {
   const cost = moveCost(g, p, to);
   spend(p, cost);
   Object.assign(p, to);
+  leaveArmy(g, p.id, true);
   if (isShadow(p)) {
     cleanseStep(g, p);
     const tear = activeTear(g);
@@ -2242,6 +2626,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
       q.blood = 0;
       reveal(g, q);
     }
+    pruneArmies(g);
     return done(
       g,
       "Отряды вернулись в Мир " +
@@ -2288,6 +2673,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
     q.blood = 0;
     reveal(g, q);
   }
+  pruneArmies(g);
   ensureExit(g);
   return done(
     g,
@@ -2333,10 +2719,228 @@ export function loadCargo(g, cityId, amounts) {
 export function act(g, key) {
   const err = can(g, key);
   if (err) return refusal(err);
-  const p = party(g),
+  const army = activeArmy(g),
+    members = army ? armyParties(g, army) : null,
+    p = army ? members[0] : party(g),
     s = siteAt(g, p),
-    team = crew(g),
+    team = crew(g, p.id),
     t = tile(g, p);
+  if (army) {
+    if (key === "gather") {
+      let total = 0,
+        count = 0;
+      for (const q of members) {
+        const tm = crew(g, q.id);
+        if (
+          q.fatigue > 23 ||
+          q.move < 12 ||
+          sum(q.res) + tm.length * 10 > tm.length * 100
+        )
+          continue;
+        const n = tm.length * 10;
+        spend(q, 12);
+        q.res[RES[t]] += n;
+        total += n;
+        count++;
+      }
+      return done(
+        g,
+        armyName(army, "ru") +
+          " (" +
+          count +
+          " отр.) · Собрано: " +
+          NAMES.res[t][0].toLowerCase() +
+          " × " +
+          total +
+          " · " +
+          NAMES.terrain[t][0] +
+          " (" +
+          p.x +
+          ", " +
+          p.y +
+          ").",
+        armyName(army, "en") +
+          " (" +
+          count +
+          " companies) · Gathered " +
+          total +
+          " " +
+          NAMES.res[t][1].toLowerCase() +
+          " · " +
+          NAMES.terrain[t][1] +
+          " (" +
+          p.x +
+          ", " +
+          p.y +
+          ").",
+      );
+    }
+    if (key === "camp" || key === "recover") {
+      const needy =
+        key === "camp"
+          ? members.filter(
+              (q) => q.fatigue > 0 || crew(g, q.id).some(missingHp),
+            )
+          : members.filter((q) => q.fatigue > 0);
+      const pool = key === "camp" && !needy.length ? members : needy;
+      let count = 0,
+        maxH = 0;
+      for (const q of pool) {
+        const h = key === "camp" ? 5 : Math.min(q.fatigue, q.move);
+        if (h <= 0 || (key === "camp" && q.move < 5)) continue;
+        q.acted = true;
+        q.move -= h;
+        q.fatigue = Math.max(0, q.fatigue - h);
+        restore(g, q, h);
+        count++;
+        if (h > maxH) maxH = h;
+      }
+      if (isShadow(p)) {
+        return done(
+          g,
+          armyName(army, "ru") +
+            " (" +
+            count +
+            " отр.) · Снятие усталости (без лечения) · до " +
+            maxH +
+            " ч.",
+          armyName(army, "en") +
+            " (" +
+            count +
+            " companies) · Fatigue recovery (no healing) · up to " +
+            maxH +
+            " h.",
+        );
+      }
+      return done(
+        g,
+        armyName(army, "ru") +
+          " (" +
+          count +
+          " отр.) · Отдых и лечение · " +
+          (key === "camp" ? "5" : "до " + maxH) +
+          " ч.",
+        armyName(army, "en") +
+          " (" +
+          count +
+          " companies) · Rest and healing · " +
+          (key === "camp" ? "5" : "up to " + maxH) +
+          " h.",
+        { kind: "heal" },
+      );
+    }
+    if (key === "enterVeil") {
+      ensureShadowState(g);
+      let cleared = 0;
+      for (const q of members) {
+        spend(q, 2);
+        q.plane = 1;
+        cleared += cleanseStep(g, q).cleared;
+      }
+      return done(
+        g,
+        armyName(army, "ru") +
+          " (" +
+          members.length +
+          " отр.) шагнула в Разрыв — в мир за Пеленой!" +
+          (cleared > 0 ? " Очищено силы Пелены: " + cleared + "." : ""),
+        armyName(army, "en") +
+          " (" +
+          members.length +
+          " companies) stepped through the Tear into the Shadow World!" +
+          (cleared > 0 ? " Cleansed Veil strength: " + cleared + "." : ""),
+        { kind: "veil", planeSwitch: true },
+      );
+    }
+    if (key === "leaveVeil") {
+      let banked = 0,
+        firstMagicUnlock = false,
+        firstPathChoice = false;
+      for (const q of members) {
+        spend(q, 2);
+        const alive = !isSouls(g, q);
+        if (alive) {
+          const b = q.veilLoot || 0;
+          if (b > 0) {
+            ensureDarkState(g);
+            const wasUnlocked = !!g.magicUnlocked;
+            g.darkEssence = (g.darkEssence || 0) + b;
+            q.veilLoot = 0;
+            g.magicUnlocked = true;
+            if (!wasUnlocked) firstMagicUnlock = true;
+            if (!g.pathChoiceSeen) firstPathChoice = true;
+            banked += b;
+          }
+        } else {
+          wipeShadowLoot(g, q);
+        }
+        q.plane = 0;
+      }
+      reveal(g, p);
+      const foe = members.map((q) => blockingEnemy(g, q)).find(Boolean);
+      return done(
+        g,
+        armyName(army, "ru") +
+          " (" +
+          members.length +
+          " отр.) вышла из Пелены обратно в мир." +
+          (banked > 0 ? " Добыто Тёмной Эссенции: +" + banked + "." : "") +
+          (foe ? " Столкновение с врагом силы " + foe.level + "!" : ""),
+        armyName(army, "en") +
+          " (" +
+          members.length +
+          " companies) emerged from the Shadow World back to the surface." +
+          (banked > 0 ? " Banked Dark Essence: +" + banked + "." : "") +
+          (foe ? " Encounter with enemy strength " + foe.level + "!" : ""),
+        {
+          kind: foe ? "contact" : "veil",
+          planeSwitch: true,
+          banked,
+          firstMagicUnlock,
+          firstPathChoice,
+        },
+      );
+    }
+    if (key === "deliver") {
+      const totals = bag();
+      let count = 0;
+      for (const q of members) {
+        if (!sum(q.res) || q.fatigue > 23 || q.move < 3) continue;
+        for (const k of RES) {
+          if (!q.res[k]) continue;
+          recordSupply(g, s, k, q.res[k], "delivery");
+          s.resourseCurrent[k] += q.res[k];
+          totals[k] += q.res[k];
+          q.res[k] = 0;
+        }
+        spend(q, 3);
+        count++;
+      }
+      const items = RES.filter((k) => totals[k]).map((k) => [
+        RES.indexOf(k),
+        totals[k],
+      ]);
+      const manifest = (i) =>
+        items.map(([ix, n]) => NAMES.res[ix][i] + ": " + n).join(", ");
+      return done(
+        g,
+        s.name.ru +
+          " · Доставлено (" +
+          count +
+          " отр.) · " +
+          manifest(0) +
+          ".",
+        "Delivered to " +
+          s.name.en +
+          " (" +
+          count +
+          " companies) · " +
+          manifest(1) +
+          ".",
+        { deliveredKeys: RES.filter((k) => totals[k]) },
+      );
+    }
+  }
   switch (key) {
     case "gather": {
       const n = team.length * 10;
@@ -2392,6 +2996,7 @@ export function act(g, key) {
     case "enterVeil": {
       spend(p, 2);
       p.plane = 1;
+      leaveArmy(g, p.id, true);
       ensureShadowState(g);
       const stepRes = cleanseStep(g, p);
       return done(
@@ -2430,6 +3035,7 @@ export function act(g, key) {
         wipeShadowLoot(g, p);
       }
       p.plane = 0;
+      leaveArmy(g, p.id, true);
       reveal(g, p);
       const foe = blockingEnemy(g, p);
       return done(
@@ -3631,6 +4237,7 @@ export function transfer(g, ids, targetId) {
   }
   fillRanks(g, target.id);
   fillRanks(g, src.id);
+  pruneArmies(g);
   return done(g, "Состав отрядов изменён.", "Company rosters updated.");
 }
 export function rebirthCandidates(g, hero) {
@@ -4280,6 +4887,7 @@ export function castShadowPath(g) {
   if (!dest) return refusal("noSpot");
   g.darkEssence -= DARK_COSTS.shadowPath.essence;
   adjustReputation(g, DARK_COSTS.shadowPath.rep);
+  leaveArmy(g, p.id, true);
   p.x = dest.x;
   p.y = dest.y;
   reveal(g, p);
@@ -4312,6 +4920,7 @@ export function castEnterVeilCity(g) {
   if (err) return err;
   g.darkEssence -= DARK_COSTS.enterVeil.essence;
   adjustReputation(g, DARK_COSTS.enterVeil.rep);
+  leaveArmy(g, p.id, true);
   p.plane = 1;
   ensureShadowState(g);
   const stepRes = cleanseStep(g, p);
@@ -4338,6 +4947,7 @@ export function castTeleportCity(g, cityId) {
   if (!target || target.id === city.id) return refusal("city");
   g.darkEssence -= DARK_COSTS.teleportCity.essence;
   adjustReputation(g, DARK_COSTS.teleportCity.rep);
+  leaveArmy(g, p.id, true);
   p.x = target.x;
   p.y = target.y;
   reveal(g, p);

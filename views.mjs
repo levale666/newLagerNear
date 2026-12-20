@@ -111,9 +111,17 @@ export function home(g) {
 }
 export function shell(g, ui, body) {
   if (g.battle) return '<div class="game view-battle">' + body + "</div>";
-  const unused = g.parties.filter(q => q.id !== g.selected && W.available(g,q)).length;
+  const army = W.activeArmy(g);
   const p = W.party(g),
     battle = !!g.battle;
+  const unused = T.rosterEntries(g).filter((entry) =>
+    entry.type === "army"
+      ? entry.army.id !== army?.id && W.armyAvailable(g, entry.army)
+      : (!army && entry.party.id !== g.selected && W.available(g, entry.party)) ||
+        (!!army && W.available(g, entry.party)),
+  ).length;
+  const shownMove = army ? W.armyMoveHours(g, army) : p.move;
+  const shownFatigue = army ? W.armyMaxFatigue(g, army) : p.fatigue;
   return (
     '<div class="game view-' +
     ui.view +
@@ -154,18 +162,22 @@ export function shell(g, ui, body) {
     icon("sun", 18) +
     t("День ", "Day ") +
     g.day +
-    "</b><span>" +
+    "</b><span" +
+    (army ? ' title="' + esc(t("Минимум часов в армии", "Minimum hours in army")) + '"' : "") +
+    ">" +
     icon("clock", 17) +
-    p.move +
+    shownMove +
     " " +
     t("ч", "h") +
     '</span><span data-fatigue="' +
     t("Уст. ", "Fat. ") +
-    p.fatigue +
-    '">' +
+    shownFatigue +
+    '"' +
+    (army ? ' title="' + esc(t("Максимум усталости в армии", "Maximum fatigue in army")) + '"' : "") +
+    ">" +
     icon("moon", 17) +
     t("Усталость ", "Fatigue ") +
-    p.fatigue +
+    shownFatigue +
     "</span><span>" +
     icon("coins", 17) +
     g.gold +
@@ -274,10 +286,18 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
               "offer",
             ].includes(id);
           const p = showLeft ? W.party(g) : null;
-          const left = showLeft ? p.move - spent : 0;
+          const army = showLeft ? W.activeArmy(g) : null;
+          const groupAct =
+            army && ["deliver", "camp", "recover", "gather"].includes(id);
+          const baseMove = groupAct ? W.armyMoveHours(g, army) : p?.move || 0;
+          const left = showLeft ? baseMove - spent : 0;
           const dawns =
             showLeft && left < 0 && !["camp", "recover"].includes(id)
-              ? W.debtDawns(p, spent)
+              ? groupAct
+                ? Math.max(
+                    ...W.armyParties(g, army).map((q) => W.debtDawns(q, spent)),
+                  )
+                : W.debtDawns(p, spent)
               : 0;
           return (
             '<span class="cost">' +
@@ -349,18 +369,27 @@ function exitPingResult(g) {
   );
 }
 function field(g, ui) {
-  const p = W.party(g),
+  const army = W.activeArmy(g),
+    armyList = army ? W.armyParties(g, army) : null,
+    p = army ? armyList[0] : W.party(g),
     shadow = W.isShadow(p),
     souls = W.isSouls(g, p),
-    crew = W.crew(g),
+    crew = W.crew(g, p.id),
     c = cityAt(g),
     k = W.RES[W.tile(g, p)],
     s = W.siteAt(g, p),
-    bag = W.sum(p.res),
-    enemy = W.blockingEnemy(g, p);
+    bag = army
+      ? armyList.reduce((acc, q) => acc + W.sum(q.res), 0)
+      : W.sum(p.res),
+    enemy = army
+      ? armyList.map((q) => W.blockingEnemy(g, q)).find(Boolean) || null
+      : W.blockingEnemy(g, p);
+  const armyCount = armyList?.length || 1;
   const fresh = J.replacement(g),
     n = crew.filter((h) => h.groupId === 1 && !J.severe(h)).length,
-    hasHealthy = crew.some((h) => !J.severe(h));
+    hasHealthy = army
+      ? armyList.some((q) => W.crew(g, q.id).some((h) => !J.severe(h)))
+      : crew.some((h) => !J.severe(h));
   const alert = fresh
     ? btn(
         "replace",
@@ -461,11 +490,14 @@ function field(g, ui) {
         ? action(
             g,
             "leaveVeil",
-            t("Выйти из Пелены", "Exit Shadow World"),
+            t("Выйти из Пелены", "Exit Shadow World") +
+              (army ? " · ×" + armyCount : ""),
             "portal",
             W.tearUnstable(s)
               ? t("⚠ Разрыв нестабилен — успейте выйти!", "⚠ Tear unstable — exit before it closes!")
-              : t("Вернуть отряд на поверхность через Разрыв.", "Return the company to the surface through the Tear."),
+              : army
+                ? t("Вернуть всю армию на поверхность через Разрыв.", "Return the entire army to the surface through the Tear.")
+                : t("Вернуть отряд на поверхность через Разрыв.", "Return the company to the surface through the Tear."),
             hr(2),
             "priority",
           )
@@ -491,15 +523,28 @@ function field(g, ui) {
           hr(24),
         )
       : "";
+    const anyShadowTired = army
+      ? armyList.filter((q) => q.fatigue > 0)
+      : p.fatigue > 0
+        ? [p]
+        : [];
     const recBtn =
-      p.fatigue > 0
+      anyShadowTired.length
         ? action(
             g,
             "recover",
-            t("Снять усталость", "Recover fatigue"),
+            t("Снять усталость", "Recover fatigue") +
+              (army && anyShadowTired.length > 1
+                ? " · ×" + anyShadowTired.length
+                : ""),
             "moon",
             t("Без восстановления HP", "No HP healing"),
-            hr(Math.max(0, Math.min(p.fatigue, p.move))),
+            hr(
+              Math.max(
+                0,
+                ...anyShadowTired.map((q) => Math.min(q.fatigue, Math.max(0, q.move))),
+              ),
+            ),
           )
         : "";
     const loot = p.veilLoot || 0;
@@ -540,17 +585,23 @@ function field(g, ui) {
       ? action(
           g,
           "enterVeil",
-          t("Войти в Пелену", "Enter Shadow World"),
+          t("Войти в Пелену", "Enter Shadow World") +
+            (army ? " · ×" + armyCount : ""),
           "portal",
           W.tearUnstable(s)
             ? t(
                 "⚠ Разрыв нестабилен и скоро закроется! Внутри Пелены нельзя лечиться.",
                 "⚠ Tear is unstable and closing soon! No HP healing inside.",
               )
-            : t(
-                "Шагнуть в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
-                "Step inside the Veil to cleanse miasma. No healing inside; exit only through an open Tear.",
-              ),
+            : army
+              ? t(
+                  "Шагнуть всей армией в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
+                  "Step into the Shadow World with the entire army. No healing inside; exit only through an open Tear.",
+                )
+              : t(
+                  "Шагнуть в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
+                  "Step inside the Veil to cleanse miasma. No healing inside; exit only through an open Tear.",
+                ),
           hr(2),
           "priority",
         )
@@ -717,11 +768,17 @@ function field(g, ui) {
           );
         })()
       : "";
+  const loadedCount = army
+    ? armyList.filter((q) => W.sum(q.res) > 0).length
+    : bag
+      ? 1
+      : 0;
   const delivery = c
     ? action(
         g,
         "deliver",
-        t("Передать ресурсы", "Deliver supplies"),
+        t("Передать ресурсы", "Deliver supplies") +
+          (army && loadedCount > 1 ? " · ×" + loadedCount : ""),
         "bag",
         J.delivery(g, c),
         hr(3),
@@ -882,56 +939,102 @@ function field(g, ui) {
         "</span></button>"
       : "") +
     (!foreignCity
-      ? action(
-          g,
-          "gather",
-          t(
-            "Собрать " +
-              ["еду", "камень", "древесину", "травы", "руду", "самоцветы"][
-                W.RES.indexOf(k)
-              ],
-            "Gather " + resName(k).toLowerCase(),
-          ) +
-            " × " +
-            crew.length * 10,
-          "leaf",
-          J.benefit(k),
-          hr(12),
-        )
+      ? (() => {
+          const gatherPool = army
+            ? armyList.filter((q) => {
+                const tm = W.crew(g, q.id);
+                return W.sum(q.res) + tm.length * 10 <= tm.length * 100;
+              })
+            : [p];
+          const gatherAmt = gatherPool.reduce(
+            (acc, q) => acc + W.crew(g, q.id).length * 10,
+            0,
+          );
+          return action(
+            g,
+            "gather",
+            t(
+              "Собрать " +
+                ["еду", "камень", "древесину", "травы", "руду", "самоцветы"][
+                  W.RES.indexOf(k)
+                ],
+              "Gather " + resName(k).toLowerCase(),
+            ) +
+              " × " +
+              (gatherAmt || crew.length * 10) +
+              (army && gatherPool.length > 1
+                ? " (" + gatherPool.length + ")"
+                : ""),
+            "leaf",
+            J.benefit(k),
+            hr(12),
+          );
+        })()
       : "") +
     '<div class="rest-row">' +
-    (!foreignHostile && (p.fatigue || crew.some((h) => missingHp(h)))
-      ? action(
-          g,
-          "camp",
-          t("Отдых и лечение", "Rest and heal"),
-          "camp",
-          t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") + herbsMult,
-          hr(5),
-        )
-      : "") +
-    (p.fatigue && (Math.min(p.fatigue, p.move) !== 5 || p.fatigue > 20)
-      ? action(
-          g,
-          "recover",
-          t("Снять усталость", "Recover"),
-          "moon",
-          "",
-          hr(Math.max(0, Math.min(p.fatigue, p.move))),
-        )
-      : "") +
+    (() => {
+      const needy = army
+        ? armyList.filter(
+            (q) => q.fatigue > 0 || W.crew(g, q.id).some((h) => missingHp(h)),
+          )
+        : p.fatigue || crew.some((h) => missingHp(h))
+          ? [p]
+          : [];
+      const tired = army
+        ? armyList.filter((q) => q.fatigue > 0)
+        : p.fatigue
+          ? [p]
+          : [];
+      const showRecover = army
+        ? tired.length > 0 &&
+          tired.some(
+            (q) => Math.min(q.fatigue, q.move) !== 5 || q.fatigue > 20,
+          )
+        : p.fatigue && (Math.min(p.fatigue, p.move) !== 5 || p.fatigue > 20);
+      return (
+        (!foreignHostile && needy.length
+          ? action(
+              g,
+              "camp",
+              t("Отдых и лечение", "Rest and heal") +
+                (army && needy.length > 1 ? " · ×" + needy.length : ""),
+              "camp",
+              t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") + herbsMult,
+              hr(5),
+            )
+          : "") +
+        (showRecover
+          ? action(
+              g,
+              "recover",
+              t("Снять усталость", "Recover") +
+                (army && tired.length > 1 ? " · ×" + tired.length : ""),
+              "moon",
+              "",
+              hr(
+                Math.max(
+                  0,
+                  ...tired.map((q) => Math.min(q.fatigue, Math.max(0, q.move))),
+                ),
+              ),
+            )
+          : "")
+      );
+    })() +
     "</div>"
   );
 }
 export function mapView(g, ui, overlay = "", plan) {
-  const p = W.party(g),
+  const playerArmy = W.activeArmy(g),
+    armyList = playerArmy ? W.armyParties(g, playerArmy) : null,
+    p = playerArmy ? armyList[0] : W.party(g),
     actualShadow = W.isShadow(p),
     shadow =
       ui.peekPlane === 0 || ui.peekPlane === 1
         ? ui.peekPlane === 1
         : actualShadow,
     peeking = shadow !== actualShadow,
-    team = W.crew(g),
+    team = W.crew(g, p.id),
     sel = ui.cell || p,
     selKey = W.idx(sel.x, sel.y, g),
     seen = shadow ? true : g.seen[selKey],
@@ -939,7 +1042,9 @@ export function mapView(g, ui, overlay = "", plan) {
     army = !shadow && liveVis ? W.armyAt(g, {x: sel.x, y: sel.y}) : null,
     veilVis = shadow ? liveVis : seen && (liveVis || W.isHumanVisible(g, sel)),
     local = !peeking && W.distance(sel, p) === 0,
-    en = W.blockingEnemy(g, p),
+    en = playerArmy
+      ? armyList.map((q) => W.blockingEnemy(g, q)).find(Boolean) || null
+      : W.blockingEnemy(g, p),
     rawS = shadow
       ? g.sites.find((o) => o.type === "tear" && o.x === sel.x && o.y === sel.y) || null
       : W.siteAt(g, sel),
@@ -958,6 +1063,7 @@ export function mapView(g, ui, overlay = "", plan) {
     other = g.parties.find(
       (q) =>
         q.id !== p.id &&
+        (!playerArmy || !playerArmy.members.includes(q.id)) &&
         (q.plane ? 1 : 0) === (shadow ? 1 : 0) &&
         W.distance(q, sel) === 0,
     );
@@ -1138,15 +1244,24 @@ export function mapView(g, ui, overlay = "", plan) {
       .map((h) => portrait(h))
       .join("") +
     "</span><span>" +
-    t("Строй ", "Line ") +
-    team.filter((h) => h.groupId === 1).length +
-    " / 5<br>" +
-    t("Резерв ", "Reserve ") +
-    team.filter((h) => h.groupId !== 1).length +
+    (playerArmy
+      ? esc(W.armyName(playerArmy, lang)) +
+        " · " +
+        armyList.length +
+        " " +
+        t("отр.", "co.") +
+        "<br>" +
+        t("Ведущий: ", "Lead: ") +
+        esc(W.partyName(p, lang))
+      : t("Строй ", "Line ") +
+        team.filter((h) => h.groupId === 1).length +
+        " / 5<br>" +
+        t("Резерв ", "Reserve ") +
+        team.filter((h) => h.groupId !== 1).length) +
     "</span>" +
     icon("chevron", 16) +
     "</button>" +
-    partySelector(g) +
+    partySelector(g, ui) +
     (W.captured(g)
       ? '<section class="encounter captured" role="status">' + T.rescue(g) + "</section>"
       : "") +
@@ -1186,6 +1301,17 @@ export function mapView(g, ui, overlay = "", plan) {
     (!peeking && !local && W.distance(p, sel) === 1
       ? (() => {
           const selHc = !shadow ? W.hostileCityAt(g, sel) : null;
+          if (selHc && playerArmy) {
+            return btn(
+              "step:" + sel.x + ":" + sel.y,
+              t("Штурм — только отрядом", "Assault — single company only"),
+              "swords",
+              "soft full",
+              'aria-disabled="true" title="' +
+                esc(W.refusal("armyAssault")[lang]) +
+                '"',
+            );
+          }
           return selHc
             ? btn(
                 "step:" + sel.x + ":" + sel.y,
@@ -1196,7 +1322,14 @@ export function mapView(g, ui, overlay = "", plan) {
               )
             : btn(
                 "step:" + sel.x + ":" + sel.y,
-                t("Перейти · ", "Move · ") + hr(W.moveCost(g, p, sel)),
+                (playerArmy
+                  ? t("Перейти армией · ", "Move army · ")
+                  : t("Перейти · ", "Move · ")) +
+                  hr(
+                    playerArmy
+                      ? W.armyMoveCost(g, playerArmy, sel)
+                      : W.moveCost(g, p, sel),
+                  ),
                 "shoe",
                 "soft full",
                 canMove ? 'aria-disabled="true"' : "",
@@ -1204,13 +1337,19 @@ export function mapView(g, ui, overlay = "", plan) {
         })()
       : "") +
     (!en ? field(g, ui) : "") +
-    (local && !en && (p.move < 3 || p.fatigue >= 24)
-      ? '<div class="risk">' +
-        (p.move < 3
-          ? g.parties.length === 1
+    (() => {
+      const remMove = playerArmy ? W.armyMoveHours(g, playerArmy) : p.move;
+      const maxFat = playerArmy ? W.armyMaxFatigue(g, playerArmy) : p.fatigue;
+      if (!(local && !en && (remMove < 3 || maxFat >= 24))) return "";
+      return (
+        '<div class="risk">' +
+        (remMove < 3
+          ? T.rosterEntries(g).length === 1
             ? t("Мало времени. Завершите день.", "Time is short. End the day.")
-            : t("У этого отряда осталось ", "This company has ") +
-              hr(p.move) +
+            : (playerArmy
+                ? t("У армии осталось ", "This army has ")
+                : t("У этого отряда осталось ", "This company has ")) +
+              hr(remMove) +
               t(
                 ". Проверьте остальные отряды.",
                 " left. Check your other companies.",
@@ -1220,7 +1359,8 @@ export function mapView(g, ui, overlay = "", plan) {
               "Rest before moving again.",
             )) +
         "</div>"
-      : "") +
+      );
+    })() +
     (actualShadow
       ? ""
       : '<div class="side-links">' +

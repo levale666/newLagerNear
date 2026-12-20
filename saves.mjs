@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, packRle, unpackRle } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, packRle, unpackRle, pruneArmies } from "./world.mjs";
 import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -306,6 +306,7 @@ export function decode(text, external = false) {
     ensureExit(g);
     ensureKingdomState(g);
     ensureDarkState(g);
+    pruneArmies(g);
     revealHumanSeen(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
@@ -418,6 +419,9 @@ function validImport(g) {
   if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms) ||
       !g.kingdoms.every(k => Number.isSafeInteger(k.favor ?? 0) && number(k.civilianLoss ?? 0, 99)))) return false;
   if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId) && number(a.victories ?? 0, 100000)))) return false;
+  if (g.playerArmies !== undefined && (!Array.isArray(g.playerArmies) || !entities(g.playerArmies) || !g.playerArmies.every(a => Array.isArray(a.members) && a.members.every(id => number(id)) && (a.name === undefined || typeof a.name === "string")))) return false;
+  if (g.nextArmy !== undefined && !number(g.nextArmy)) return false;
+  if (g.selectedArmy !== undefined && g.selectedArmy !== null && !number(g.selectedArmy)) return false;
   if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
   if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
   if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation > 200)) return false;

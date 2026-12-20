@@ -4294,3 +4294,63 @@
 #overlay .war-table { overflow:auto }
 #overlay[data-view="passiveRank"] .k-table-wrap { max-height:62dvh; margin-bottom:12px }
 #overlay[data-view="kingdomDossier"] .kd-war-txt { color:#ff91a1 }
+
+/* Player armies inside #company-choice */
+#company-choice .company-title {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+}
+#company-choice button.army-head-btn {
+  display:inline-flex; align-items:center; gap:5px; width:auto;
+  padding:3px 9px; border-radius:999px;
+  border:1px solid #9e7f48; background:#233144; color:#ffe2a0;
+  font-size:.82rem; font-weight:600; cursor:pointer; line-height:1.3;
+}
+#company-choice button.army-head-btn:hover { background:#31435c; border-color:#d8b36d; color:#fff0c4 }
+.army-group {
+  display:grid; gap:4px;
+  border:1px solid #59697d; border-radius:9px;
+  background:#112033; padding:2px;
+}
+.army-group.active { border-color:#d2ab64; background:#1b2d43 }
+.army-head, .army-member {
+  display:grid; grid-template-columns:1fr auto; gap:4px; align-items:stretch;
+}
+#company-choice .army-head > button:first-child {
+  border-color:#786442; background:#18293d;
+}
+#company-choice .army-head > button:first-child[aria-pressed="true"] {
+  background:#283d54; border-color:#d8b36d; color:#ffe6a6;
+}
+#company-choice .army-head b {
+  display:flex; align-items:center; gap:4px; flex-wrap:wrap;
+}
+.army-count {
+  font-style:normal; font-size:.82em; padding:0 5px; border-radius:999px;
+  background:#3b2d14; border:1px solid #a6854c; color:#ffdf95;
+}
+#company-choice button.army-toggle,
+#company-choice button.detach-party {
+  display:flex; align-items:center; justify-content:center; padding:0; min-width:30px; width:30px;
+  background:#0f1b2c; border:1px solid #445670; color:#b8cbe0;
+}
+#company-choice button.army-toggle:hover { background:#233852; color:#ffe2a0 }
+#company-choice button.detach-party:hover { background:#44232c; border-color:#b55d6d; color:#ffc2cc }
+.army-members {
+  display:grid; gap:4px; padding:3px 3px 4px 10px;
+  border-top:1px solid #2b4059;
+}
+.army-bar {
+  display:flex; align-items:center; justify-content:flex-end; gap:6px; padding-bottom:2px;
+}
+#company-choice button.army-mini-btn {
+  display:inline-flex; align-items:center; gap:4px; width:auto;
+  padding:2px 8px; font-size:.78rem; min-height:24px;
+  background:#15263b; border:1px solid #3f5571; color:#c8daf0;
+}
+#company-choice button.army-mini-btn:hover { background:#243c59; color:#ffdf9c }
+#company-choice .army-member > button:first-child {
+  padding:6px 8px; font-size:.92em; background:#0d1828; border-color:#354963;
+}
+#company-choice .army-member > button:first-child[aria-pressed="true"] {
+  background:#1e334b; border-color:#b79358; color:#ffdf9c;
+}

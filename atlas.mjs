@@ -21,6 +21,10 @@ import {
   can,
   refusal,
   moveCost,
+  armyMoveCost,
+  activeArmy,
+  armyOf,
+  armyName,
   siteName,
   activeBoss,
   isShadow,
@@ -752,32 +756,44 @@ export function mountMap(canvas, g, events) {
         ),
       );
     else if (known && enemy?.blood) info.push(t("Страж врат", "Rift guardian"));
+    const active = activeArmy(g);
+    const cellParties = known
+      ? g.parties.filter((q) => !q.plane && !distance(q, cell))
+      : [];
+    const cellArmy = cellParties.map((q) => armyOf(g, q.id)).find(Boolean) || null;
     if (known) {
       for (const m of g.militia || [])
         if (!distance(m, cell))
           info.push(t("Ополчение · ", "Militia · ") + m.level);
-      const levels = g.parties
-        .filter((q) => !q.plane && !distance(q, cell))
-        .map((q) => lineLevel(g, q));
+      const levels = cellParties.map((q) => lineLevel(g, q));
       if (levels.length)
-        info.push(t("⚑ Отряды · ", "⚑ Companies · ") + levels.join("+"));
+        info.push(
+          (cellArmy
+            ? "⚑ " + armyName(cellArmy, lang) + " (×" + cellArmy.members.length + ") · "
+            : t("⚑ Отряды · ", "⚑ Companies · ")) + levels.join("+"),
+        );
     }
     if (known && enemy)
       info.push(t("Сила врага ", "Enemy strength ") + enemy.level);
     const ally =
       known &&
-      g.parties.find((q) => !q.plane && q.id !== p.id && !distance(q, cell));
+      cellParties.find(
+        (q) => q.id !== p.id && (!active || !active.members.includes(q.id)),
+      );
     if (known && events.rich?.())
       info.push("×" + (g.rich[idx(cell.x, cell.y, g)] / 5).toFixed(1));
     if (ally)
       info.push(
         ownPlane && distance(cell, p) === 1
           ? t("Перейти или выбрать отряд", "Move or select company")
-          : t("Выбрать отряд", "Select company"),
+          : cellArmy
+            ? t("Выбрать армию", "Select army")
+            : t("Выбрать отряд", "Select company"),
       );
     else if (ownPlane && known && distance(cell, p) === 1) {
       const reason = can(g, "move", cell);
       const hc = !inShadow ? hostileCityAt(g, cell) : null;
+      const stepCost = active ? armyMoveCost(g, active, cell) : moveCost(g, p, cell);
       info.push(
         reason
           ? refusal(reason)[lang]
@@ -785,7 +801,9 @@ export function mountMap(canvas, g, events) {
               ? t("Штурмовать за ", "Assault for ") + ASSAULT_HOURS
               : (enemy
                   ? t("Атаковать за ", "Attack for ")
-                  : t("Перейти за ", "Move for ")) + moveCost(g, p, cell)) +
+                  : active
+                    ? t("Перейти армией за ", "Move army for ")
+                    : t("Перейти за ", "Move for ")) + stepCost) +
               t(" ч", " h"),
       );
     }
@@ -1497,8 +1515,14 @@ export function mountMap(canvas, g, events) {
             : "#152741a6",
         0.4,
       );
-      if (v === p)
+      const cellArmy = ally
+        ? units.map((q) => armyOf(g, q.id)).find(Boolean) || null
+        : null;
+      const isSelectedAlly = ally && (v === p || (cellArmy && activeArmy(g)?.id === cellArmy.id));
+      if (isSelectedAlly)
         ring(x, y + scale * 0.26, scale * 0.53, souls ? "#b8fdff" : "#fff1b7", "#ffdf7511", 0.4);
+      if (cellArmy)
+        ring(x, y + scale * 0.26, scale * (isSelectedAlly ? 0.61 : 0.52), "#ffd875", "#b87c2418", 0.4);
       if (boss)
         ring(x, y + scale * 0.26, scale * 0.56, "#ff68cc", "#7a114955", 0.5);
       if (anchor)
@@ -1533,11 +1557,38 @@ export function mountMap(canvas, g, events) {
       ctx.restore();
       if (!inShadow && events.rich?.()) continue;
       if ((enemy || kArmy || ally || patrol) && z >= 32) {
+        const cellArmy = ally
+          ? units.map((q) => armyOf(g, q.id)).find(Boolean) || null
+          : null;
         const levels = units
           .map((q) => (ally ? (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)) : q.level))
           .join("+");
-        const tag = boss ? "☠" : enemy || kArmyHostile ? "⚔" : kArmy ? "⚑" : souls ? "✦" : ally ? "⚑" : "⛨";
-        const ink = boss ? "#ffd9f2" : enemy || kArmyHostile ? "#ffffff" : kArmy ? "#b9e1e3" : souls ? "#c6fbff" : ally ? "#c3faff" : "#a6ffdd";
+        const tag = boss
+          ? "☠"
+          : enemy || kArmyHostile
+            ? "⚔"
+            : kArmy
+              ? "⚑"
+              : souls
+                ? "✦"
+                : cellArmy
+                  ? "⚑×" + cellArmy.members.length
+                  : ally
+                    ? "⚑"
+                    : "⛨";
+        const ink = boss
+          ? "#ffd9f2"
+          : enemy || kArmyHostile
+            ? "#ffffff"
+            : kArmy
+              ? "#b9e1e3"
+              : souls
+                ? "#c6fbff"
+                : cellArmy
+                  ? "#ffe8a6"
+                  : ally
+                    ? "#c3faff"
+                    : "#a6ffdd";
         const bg = boss
           ? "#7a1149"
           : enemy
@@ -1548,9 +1599,11 @@ export function mountMap(canvas, g, events) {
                 : "#285662"
               : souls
                 ? "#1b4459"
-                : ally
-                  ? "#123e5e"
-                  : "#164739";
+                : cellArmy
+                  ? "#3f2e12"
+                  : ally
+                    ? "#123e5e"
+                    : "#164739";
         const font = z < 58 ? 12 : 14;
         const label = [cx, cy + z * 0.34, tag + " " + levels, ink, bg, font];
         labels.push(label);

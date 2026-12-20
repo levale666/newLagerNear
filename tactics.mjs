@@ -3,7 +3,7 @@ import { mapJobs } from "./jobs.mjs";
 import * as W from "./world.mjs";
 import * as B from "./combat.mjs";
 import * as H from "./hero.mjs";
-import { t, lang, esc, meter, btn, ib } from "./ui.mjs";
+import { t, lang, esc, meter, btn, ib, icon } from "./ui.mjs";
 const severe = (h) => h.health.damage >= h.health.mainStat * 100;
 export const level = (g, p) => W.crew(g, p.id).reduce((a, h) => a + h.level, 0);
 export const lineLevel = (g, p) =>
@@ -46,27 +46,137 @@ export function companyList(g) {
   }
   return list.concat([...ordered.values()]);
 }
-export function companies(g) {
-  return `<div id="company-choice"><div class="company-title">${t("Отряды", "Companies")} · ${g.parties.length} <small> · 1–9</small></div>${companyList(g)
-    .map((p,i) => {
-      let team = ranks(g, p),
-        [n, m] = team.reduce(
-          ([a, b], h) => {
-            let [c, d] = hp(h, team);
-            return [a + c, b + d];
-          },
-          [0, 0],
+export function rosterEntries(g) {
+  const list = companyList(g);
+  const seenArmies = new Set();
+  const entries = [];
+  for (const p of list) {
+    const a = W.armyOf(g, p.id);
+    if (a) {
+      if (seenArmies.has(a.id)) continue;
+      seenArmies.add(a.id);
+      entries.push({ type: "army", army: a });
+    } else {
+      entries.push({ type: "party", party: p });
+    }
+  }
+  return entries;
+}
+function companyStats(g, p) {
+  const team = ranks(g, p);
+  const [n, m] = team.reduce(
+    ([a, b], h) => {
+      const [c, d] = hp(h, team);
+      return [a + c, b + d];
+    },
+    [0, 0],
+  );
+  const members = W.crew(g, p.id);
+  const wounds = members.filter((h) => h.health.damage).length;
+  return { team, n, m, members, wounds };
+}
+function planeTagFor(g, p) {
+  return W.isSouls(g, p)
+    ? '<span class="company-souls-badge">' + t("Души", "Souls") + "</span>"
+    : W.isShadow(p)
+      ? '<span class="company-plane-badge">' + t("Пелена", "Veil") + "</span>"
+      : "";
+}
+export function companies(g, ui = null) {
+  const cur = W.party(g);
+  const active = W.activeArmy(g);
+  const entries = rosterEntries(g);
+  const here = cur
+    ? g.parties.filter(
+        (q) =>
+          q.x === cur.x &&
+          q.y === cur.y &&
+          (q.plane ? 1 : 0) === (cur.plane ? 1 : 0),
+      )
+    : [];
+  const looseHere = here.filter((q) => !W.armyOf(g, q.id));
+  const hereArmy = cur
+    ? W.playerArmies(g).find((a) => {
+        const lead = W.armyParties(g, a)[0];
+        return (
+          lead &&
+          lead.x === cur.x &&
+          lead.y === cur.y &&
+          (lead.plane ? 1 : 0) === (cur.plane ? 1 : 0)
         );
-      const members = W.crew(g, p.id),
-        wounds = members.filter((h) => h.health.damage).length,
+      })
+    : null;
+  let headAction = "";
+  if (!g.battle && cur) {
+    if (active && looseHere.length > 0) {
+      headAction = `<button type="button" class="army-head-btn" data-act="armyJoin:${active.id}" title="${t("Присоединить свободные отряды на этой клетке к армии", "Add ungrouped companies on this tile to the army")}">${icon("link", 13)}<span>+${looseHere.length} ${t("в армию", "to army")}</span></button>`;
+    } else if (!active && !W.armyOf(g, cur.id) && hereArmy) {
+      headAction = `<button type="button" class="army-head-btn" data-act="armyJoinOne:${hereArmy.id}:${cur.id}" title="${t("Присоединить этот отряд к ", "Join ") + esc(W.armyName(hereArmy, lang))}">${icon("link", 13)}<span>${t("В армию", "Join army")}</span></button>`;
+    } else if (!active && looseHere.length >= 2) {
+      headAction = `<button type="button" class="army-head-btn" data-act="armyForm" title="${t("Связать отряды на этой клетке в армию для совместного похода", "Link companies on this tile into an army to march together")}">${icon("link", 13)}<span>${t("В армию", "Form army")} (${looseHere.length})</span></button>`;
+    }
+  }
+  return `<div id="company-choice"><div class="company-title"><span>${t("Отряды", "Companies")} · ${g.parties.length} <small> · 1–9</small></span>${headAction}</div>${entries
+    .map((entry, i) => {
+      if (entry.type === "army") {
+        const a = entry.army;
+        const list = W.armyParties(g, a);
+        const lead = list[0];
+        const isSelected = active?.id === a.id;
+        const open = !!(
+          ui?.openArmies?.has(a.id) ||
+          (!active && a.members.includes(g.selected))
+        );
+        let curHp = 0,
+          maxHp = 0,
+          lineCount = 0,
+          wounds = 0,
+          totalLv = 0;
+        const allHeroes = [];
+        for (const q of list) {
+          const st = companyStats(g, q);
+          curHp += st.n;
+          maxHp += st.m;
+          lineCount += st.team.length;
+          wounds += st.wounds;
+          totalLv += level(g, q);
+          allHeroes.push(...st.members);
+        }
+        const usable = W.armyUsableHours(g, a),
+          minMove = W.armyMoveHours(g, a),
+          maxFat = W.armyMaxFatigue(g, a),
+          hoursClass = W.armyIdle(g, a)
+            ? "fresh-turn"
+            : usable <= 0 && maxFat > 0
+              ? "tired-turn"
+              : "",
+          planeTag = lead ? planeTagFor(g, lead) : "";
+        const memberRows = open
+          ? `<div class="army-members"><div class="army-bar">${btn("armyRename:" + a.id, t("Название", "Rename"), "pencil", "army-mini-btn")}${btn("armyDisband:" + a.id, t("Распустить", "Disband"), "cross", "army-mini-btn")}</div>${list
+              .map((q) => {
+                const st = companyStats(g, q),
+                  qu = W.usableHours(q),
+                  qCls = W.idle(g, q)
+                    ? "fresh-turn"
+                    : qu <= 0 && q.fatigue > 0
+                      ? "tired-turn"
+                      : "";
+                return `<div class="army-member"><button type="button" data-act="company:${q.id}" aria-pressed="${!active && g.selected === q.id}" title="${t("Выбрать отдельный отряд (герои, груз, штурм города)", "Select individual company (heroes, cargo, city assault)")}"><b>${esc(W.partyName(q, lang))} · ${t("ур.", "Lv.")} ${level(g, q)}${planeTagFor(g, q)}</b><small class="${qCls}" title="${t("Часы ", "Hours ")}${q.move} · ${t("Усталость ", "Fatigue ")}${q.fatigue}">${qu} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("armyLeave:" + q.id, t("Вывести из армии ", "Detach from army ") + W.partyName(q, lang), "cross", "detach-party")}</div>`;
+              })
+              .join("")}</div>`
+          : "";
+        return `<div class="army-group${isSelected ? " active" : ""}${open ? " open" : ""}" data-army-row="${a.id}"><div class="army-head"><button type="button" data-act="army:${a.id}" aria-pressed="${isSelected}" title="${t("Армия · поход и групповые бои вместе, со скоростью самого медленного отряда.", "Army · marches and enters group battles together at the slowest company’s speed.")}"><b>${i < 9 ? i + 1 + " · " : ""}${icon("flag", 13)} ${esc(W.armyName(a, lang))} <em class="army-count">×${list.length}</em> · ${t("ур.", "Lv.")} ${totalLv}${planeTag}</b><small class="${hoursClass}" title="${t("Мин. часы ", "Min hours ")}${minMove} · ${t("Макс. усталость ", "Max fatigue ")}${maxFat}">${usable} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${lineCount}/${list.length * 5}${wounds ? " · ✚ " + wounds : ""}</small><small>${maxHp ? curHp + " / " + maxHp + " HP" : "—"}</small></span>${meter(curHp, maxHp || 1, curHp / (maxHp || 1) < 0.5 ? "red" : "health")}${woundBar(allHeroes)}</button>${ib("armyToggle:" + a.id, open ? t("Свернуть состав армии", "Collapse army roster") : t("Показать отряды в армии", "Show companies in army"), open ? "down" : "chevron", "army-toggle")}</div>${memberRows}</div>`;
+      }
+      const p = entry.party;
+      const st = companyStats(g, p),
         usable = W.usableHours(p),
-        hoursClass = W.idle(g, p) ? "fresh-turn" : usable <= 0 && p.fatigue > 0 ? "tired-turn" : "",
-        planeTag = W.isSouls(g, p)
-          ? '<span class="company-souls-badge">' + t("Души", "Souls") + "</span>"
-          : W.isShadow(p)
-            ? '<span class="company-plane-badge">' + t("Пелена", "Veil") + "</span>"
-            : "";
-      return `<div class="company-entry" data-company-row="${p.id}"><button data-act="company:${p.id}" aria-pressed="${g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? (i+1)+" · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}${planeTag}</b><small class="${hoursClass}" title="${t("Часы ","Hours ")}${p.move} · ${t("Усталость ","Fatigue ")}${p.fatigue}">${usable} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${team.length}/5 ${wounds ? " · ✚ " + wounds : ""}</small><small>${m ? n + " / " + m + " HP" : "—"}</small></span>${meter(n, m || 1, n / (m || 1) < 0.5 ? "red" : "health")}${woundBar(members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
+        hoursClass = W.idle(g, p)
+          ? "fresh-turn"
+          : usable <= 0 && p.fatigue > 0
+            ? "tired-turn"
+            : "",
+        planeTag = planeTagFor(g, p);
+      return `<div class="company-entry" data-company-row="${p.id}"><button data-act="company:${p.id}" aria-pressed="${!active && g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? i + 1 + " · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}${planeTag}</b><small class="${hoursClass}" title="${t("Часы ", "Hours ")}${p.move} · ${t("Усталость ", "Fatigue ")}${p.fatigue}">${usable} ${t("ч", "h")}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5 ${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
     })
     .join("")}</div>`;
 }

@@ -115,6 +115,7 @@ let ui = {
   view: "home",
   heroesOpen: false,
   buildMenu: false,
+  openArmies: new Set(),
   heroSections: savedHeroSections(),
   workshopReadyOnly: savedWorkshopReady(),
   modal: null,
@@ -403,7 +404,7 @@ function updateMap(key, resetHeroesScroll = false) {
     ...fragment.content.querySelector(".map-side").childNodes,
   );
   side.scrollTop = ["move", "build", "end"].includes(key) ? 0 : scroll;
-  for (const selector of [".status-set", ".map-hud", ".map-tools"]) {
+  for (const selector of [".status-set", ".day-actions", ".map-hud", ".map-tools"]) {
     const cur = screen.querySelector(selector);
     const next = fragment.content.querySelector(selector);
     if (cur && next) cur.replaceWith(next);
@@ -558,7 +559,10 @@ function selectParty(id) {
   if (!p || g.battle) return;
   const side = screen.querySelector(".map-side")?.scrollTop || 0;
   const top = screen.querySelector("#company-choice")?.scrollTop || 0;
+  g.selectedArmy = null;
   g.selected = p.id;
+  const parentArmy = W.armyOf(g, p.id);
+  if (parentArmy) ui.openArmies.add(parentArmy.id);
   ui.heroId = null;
   ui.cityId = null;
   ui.buildMenu = false;
@@ -575,8 +579,33 @@ function selectParty(id) {
   if (screen.querySelector("#company-choice"))
     screen.querySelector("#company-choice").scrollTop = top;
 }
+function selectArmy(id) {
+  const a = W.armyById(g, id);
+  const lead = a && W.armyParties(g, a)[0];
+  if (!a || !lead || g.battle) return;
+  const side = screen.querySelector(".map-side")?.scrollTop || 0;
+  const top = screen.querySelector("#company-choice")?.scrollTop || 0;
+  g.selectedArmy = a.id;
+  g.selected = lead.id;
+  ui.heroId = null;
+  ui.cityId = null;
+  ui.buildMenu = false;
+  ui.peekPlane = null;
+  setCell(lead, true);
+  persist();
+  if (ui.view === "map" && screen.querySelector("#world-map")) {
+    updateMap(null, true);
+  } else {
+    render();
+  }
+  if (screen.querySelector(".map-side"))
+    screen.querySelector(".map-side").scrollTop = side;
+  if (screen.querySelector("#company-choice"))
+    screen.querySelector("#company-choice").scrollTop = top;
+}
 function pickCell(c, inspect) {
-  const p = W.party(g),
+  const active = W.activeArmy(g),
+    p = active ? W.armyParties(g, active)[0] : W.party(g),
     actualShadow = W.isShadow(p),
     shadow =
       ui.peekPlane === 0 || ui.peekPlane === 1
@@ -599,6 +628,7 @@ function pickCell(c, inspect) {
     const other = g.parties.find(
       (q) =>
         q.id !== p.id &&
+        (!active || !active.members.includes(q.id)) &&
         (q.plane ? 1 : 0) === (shadow ? 1 : 0) &&
         W.distance(q, c) === 0,
     );
@@ -608,7 +638,9 @@ function pickCell(c, inspect) {
         modal("cross");
         return;
       }
-      selectParty(other.id);
+      const otherArmy = W.armyOf(g, other.id);
+      if (otherArmy) selectArmy(otherArmy.id);
+      else selectParty(other.id);
       return;
     }
     if (!peeking && W.distance(p, c) === 1) {
@@ -702,7 +734,7 @@ function act(key, confirmed = false) {
   } else {
     const j = J.progress(g);
     if (key === "deliver")
-      j.lastDelivery = { city: W.siteAt(g).id, keys: delivered };
+      j.lastDelivery = { city: W.siteAt(g).id, keys: r.deliveredKeys || delivered };
     if (key === "exit") {
       j.track = 8;
       j.exitHint = J.bearing(g, key, r);
@@ -1394,8 +1426,45 @@ function drawDialog() {
       break;
     case "cross": {
       const c = ui.cross,
+        active = W.activeArmy(g),
         err = W.can(g, "move", c),
-        s = W.siteAt(g, { ...c, plane: p.plane ? 1 : 0 });
+        stepCost = active ? W.armyMoveCost(g, active, c) : W.moveCost(g, p, c),
+        moverLabel = active ? W.armyName(active, lang) : W.partyName(p, lang),
+        s = W.siteAt(g, { ...c, plane: p.plane ? 1 : 0 }),
+        onTile = g.parties.filter(
+          (q) =>
+            (q.plane ? 1 : 0) === (p.plane ? 1 : 0) && !W.distance(q, c),
+        ),
+        seenArmies = new Set(),
+        selectBtns = [];
+      for (const q of onTile) {
+        const qa = W.armyOf(g, q.id);
+        if (qa) {
+          if (seenArmies.has(qa.id)) continue;
+          seenArmies.add(qa.id);
+          selectBtns.push(
+            btn(
+              "selectArmy:" + qa.id,
+              t("Выбрать ", "Select ") +
+                esc(W.armyName(qa, lang)) +
+                " (×" +
+                qa.members.length +
+                ")",
+              "flag",
+              "soft",
+            ),
+          );
+        } else {
+          selectBtns.push(
+            btn(
+              "selectAlly:" + q.id,
+              t("Выбрать ", "Select ") + esc(W.partyName(q, lang)),
+              "flag",
+              "soft",
+            ),
+          );
+        }
+      }
       title =
         (s?.type === "city" ? esc(W.siteName(s, lang)) + " · " : "") +
         c.x +
@@ -1407,28 +1476,26 @@ function drawDialog() {
           "crossTile",
           t("Перейти", "Move") +
             " · " +
-            esc(W.partyName(p, lang)) +
+            esc(moverLabel) +
             " · " +
-            hr(W.moveCost(g, p, c)),
+            hr(stepCost),
           "shoe",
           "primary",
           err ? "disabled" : "",
         ) +
-        (err ? "<small>" + esc(W.refusal(err)[lang]) + "</small>" : "") +
-        g.parties
-          .filter(
-            (q) =>
-              (q.plane ? 1 : 0) === (p.plane ? 1 : 0) && !W.distance(q, c),
-          )
-          .map((q) =>
-            btn(
-              "selectAlly:" + q.id,
-              t("Выбрать ", "Select ") + esc(W.partyName(q, lang)),
-              "flag",
+        (onTile.length
+          ? btn(
+              "crossJoin",
+              t("Перейти и в армию", "Move & join army") +
+                " · " +
+                hr(stepCost),
+              "link",
               "soft",
-            ),
-          )
-          .join("") +
+              err ? "disabled" : "",
+            )
+          : "") +
+        (err ? "<small>" + esc(W.refusal(err)[lang]) + "</small>" : "") +
+        selectBtns.join("") +
         "</div>";
       break;
     }
@@ -1438,6 +1505,18 @@ function drawDialog() {
       body =
         `<label class="form-field">${t("Название", "Name")}<input id="party-name" maxlength="36" value="${esc(W.partyName(q, lang))}"></label>` +
         btn("nameParty", t("Сохранить", "Save"), "check", "primary");
+      break;
+    }
+    case "armyRename": {
+      const a = W.armyById(g, ui.renameArmy);
+      if (!a) {
+        close();
+        return;
+      }
+      title = t("Переименовать армию", "Rename army");
+      body =
+        `<label class="form-field">${t("Название", "Name")}<input id="army-name" maxlength="36" value="${esc(W.armyName(a, lang))}"></label>` +
+        btn("nameArmy", t("Сохранить", "Save"), "check", "primary");
       break;
     }
     case "inspectCity": {
@@ -2137,10 +2216,152 @@ function action(value) {
       close();
       walk(ui.cross);
       return;
+    case "crossJoin": {
+      const c = ui.cross;
+      close();
+      const activeBefore = W.activeArmy(g);
+      const movingIds = activeBefore
+        ? [...activeBefore.members]
+        : [W.party(g).id];
+      const r = W.move(g, c.x, c.y);
+      if (!r.ok) {
+        setCell(c);
+        if (r[lang]) msg(r[lang]);
+        updateMap();
+        return;
+      }
+      ui.buildMenu = false;
+      const pNow = W.party(g);
+      const plane = pNow.plane ? 1 : 0;
+      const onTile = g.parties.filter(
+        (q) => q.x === pNow.x && q.y === pNow.y && (q.plane ? 1 : 0) === plane,
+      );
+      const existingArmy = onTile
+        .map((q) => W.armyOf(g, q.id))
+        .find((a) => a && a.id !== activeBefore?.id);
+      let jr = null;
+      if (existingArmy) {
+        jr = W.joinArmy(g, existingArmy.id, movingIds);
+      } else if (activeBefore && W.armyById(g, activeBefore.id)) {
+        const loose = onTile
+          .filter((q) => !W.armyOf(g, q.id))
+          .map((q) => q.id);
+        if (loose.length) jr = W.joinArmy(g, activeBefore.id, loose);
+      } else {
+        const loose = onTile
+          .filter((q) => !W.armyOf(g, q.id))
+          .map((q) => q.id);
+        if (loose.length >= 2) jr = W.formArmy(g, loose);
+      }
+      setCell(W.party(g));
+      stepTutorial("move");
+      persist();
+      if (r[lang]) msg(r[lang]);
+      else if (jr?.[lang]) msg(jr[lang]);
+      updateMap("move");
+      return;
+    }
     case "selectAlly":
       close();
       selectParty(arg);
       return;
+    case "selectArmy":
+      close();
+      selectArmy(arg);
+      return;
+    case "army":
+      selectArmy(arg);
+      return;
+    case "armyToggle": {
+      const id = Number(arg);
+      if (ui.openArmies.has(id)) ui.openArmies.delete(id);
+      else ui.openArmies.add(id);
+      updateMap();
+      return;
+    }
+    case "armyForm": {
+      const pNow = W.party(g);
+      if (!pNow) return;
+      const plane = pNow.plane ? 1 : 0;
+      const loose = g.parties
+        .filter(
+          (q) =>
+            q.x === pNow.x &&
+            q.y === pNow.y &&
+            (q.plane ? 1 : 0) === plane &&
+            !W.armyOf(g, q.id),
+        )
+        .sort((a, b) => (a.id === pNow.id ? -1 : b.id === pNow.id ? 1 : 0))
+        .map((q) => q.id);
+      const r = W.formArmy(g, loose);
+      if (showResult(r)) {
+        persist();
+        updateMap();
+      }
+      return;
+    }
+    case "armyJoin": {
+      const a = W.armyById(g, arg);
+      const lead = a && W.armyParties(g, a)[0];
+      if (!a || !lead) return;
+      const plane = lead.plane ? 1 : 0;
+      const loose = g.parties
+        .filter(
+          (q) =>
+            q.x === lead.x &&
+            q.y === lead.y &&
+            (q.plane ? 1 : 0) === plane &&
+            !W.armyOf(g, q.id),
+        )
+        .map((q) => q.id);
+      const r = W.joinArmy(g, a.id, loose);
+      if (showResult(r)) {
+        persist();
+        updateMap();
+      }
+      return;
+    }
+    case "armyJoinOne": {
+      const r = W.joinArmy(g, Number(arg), Number(extra));
+      if (showResult(r)) {
+        persist();
+        updateMap();
+      }
+      return;
+    }
+    case "armyLeave": {
+      const r = W.leaveArmy(g, Number(arg));
+      if (showResult(r)) {
+        persist();
+        updateMap();
+      }
+      return;
+    }
+    case "armyDisband": {
+      const id = Number(arg);
+      const r = W.disbandArmy(g, id);
+      if (showResult(r)) {
+        ui.openArmies.delete(id);
+        persist();
+        updateMap();
+      }
+      return;
+    }
+    case "armyRename":
+      ui.renameArmy = Number(arg);
+      modal("armyRename");
+      dialog.querySelector("#army-name")?.select();
+      return;
+    case "nameArmy": {
+      const name = document.querySelector("#army-name")?.value.trim();
+      if (name && W.renameArmy(g, ui.renameArmy, name)) {
+        close();
+        persist();
+        render();
+        msg(t("Название армии сохранено.", "Army renamed."));
+      }
+      return;
+    }
     case "partyRename":
       ui.renameParty = Number(arg);
       modal("partyRename");
@@ -2933,6 +3154,11 @@ document.addEventListener("keydown", (e) => {
     action("nameParty");
     return;
   }
+  if (e.key === "Enter" && ui.modal === "armyRename" && !e.isComposing) {
+    e.preventDefault();
+    action("nameArmy");
+    return;
+  }
   if (
     e.ctrlKey ||
     e.metaKey ||
@@ -2965,10 +3191,13 @@ document.addEventListener("keydown", (e) => {
     const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (n) {
       e.preventDefault();
-      const company = T.companyList(g)[Number(n[1])-1];
-      if (company) {
-        if (ui.modal === "forge") action("ig:party:" + company.id);
-        else selectParty(company.id);
+      if (ui.modal === "forge") {
+        const company = T.companyList(g)[Number(n[1]) - 1];
+        if (company) action("ig:party:" + company.id);
+      } else {
+        const entry = T.rosterEntries(g)[Number(n[1]) - 1];
+        if (entry?.type === "army") selectArmy(entry.army.id);
+        else if (entry?.type === "party") selectParty(entry.party.id);
       }
       return;
     }
@@ -3169,7 +3398,7 @@ function release(e) {
       g.companyOrder = [...list.querySelectorAll("[data-company-row]")].map(el=>+el.dataset.companyRow);
       persist();
       const fresh = document.createElement("template");
-      fresh.innerHTML = T.companies(g);
+      fresh.innerHTML = T.companies(g, ui);
       list.replaceChildren(...fresh.content.firstElementChild.childNodes);
       scrollBox.scrollTop = top;
     }
