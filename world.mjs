@@ -65,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13de";
+export const VERSION = "0.13df";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1587,7 +1587,7 @@ function assaultCity(g, p, hc) {
   const fell = hc.humans <= 0;
   if (fell) {
     plunder = raidValue(hc);
-    if (fk) changeFavor(fk, -5 - Math.ceil(plunder / goldPerPoint()));
+    if (fk) changeFavor(fk, -5 - Math.ceil(plunder / favorGoldPerPoint(g, fk)));
     g.gold += plunder;
     g.sites = g.sites.filter((o) => o !== hc);
     releaseCityDefense(g, hc);
@@ -1802,16 +1802,36 @@ function build(g, p) {
   g.sites = g.sites.filter((o) => !(o.type === "tower" && o.x === p.x && o.y === p.y));
   g.sites.push(s);
   reveal(g, s, cityVision(s));
+  // Building inside a kingdom's 5-tile border zone hurts standing with that kingdom (-25%)
+  const offended = [];
+  for (const k of g.kingdoms || []) {
+    if (factionCities(g, k.id).some((c) => distance(c, s) <= BORDER_RANGE)) {
+      changeFavor(k, -25);
+      offended.push(k);
+    }
+  }
   const foe = spawnEnemy(g, p, 3);
+  const borderRu = offended.length
+    ? " Нарушена граница: " +
+      offended.map((k) => k.name.ru + " (−25% реп.)").join(", ") +
+      "."
+    : "";
+  const borderEn = offended.length
+    ? " Border encroached: " +
+      offended.map((k) => k.name.en + " (−25% standing)").join(", ") +
+      "."
+    : "";
   return done(
     g,
     "Основано поселение " +
       s.name.ru +
       "." +
+      borderRu +
       (foe ? " Строительство привлекло монстров. Проверьте окрестности." : ""),
     "Founded " +
       s.name.en +
       "." +
+      borderEn +
       (foe ? " Construction drew monsters. Check nearby tiles." : ""),
   );
 }
@@ -3279,8 +3299,13 @@ export const townStage = (c) => {
   return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
 };
 const raidValue = c => Math.max(50, townLevel(c) * 20);
-const goldPerPoint = () => DARK_COSTS.bribe.gold / -DARK_COSTS.bribe.rep;
-export const peaceCost = k => Math.max(0, -(k.favor || 0)) * goldPerPoint();
+export function favorGoldPerPoint(g, k) {
+  const pop = k ? factionPop(g, k.id) : 0;
+  const raw = 15 + 2 * Math.sqrt(Math.max(0, pop));
+  return Math.max(20, Math.round(raw / 5) * 5);
+}
+export const peaceCost = (g, k) =>
+  Math.max(0, -(k?.favor || 0)) * favorGoldPerPoint(g, k);
 function changeFavor(k, amount) {
   if (k) k.favor = (k.favor || 0) + amount;
 }
@@ -3347,6 +3372,10 @@ export function declareWarOn(g, kingdomId) {
   if (!k) return refusal("stage");
   k.manualWar = true;
   setWar(g, 0, k.id, true);
+  // Declaring war wipes any positive standing and applies -30% war guilt.
+  const prevFavor = k.favor || 0;
+  k.favor = Math.min(0, prevFavor) - 30;
+  const favorLost = prevFavor - k.favor;
   // Breaking peace while in green Sanctity immediately strips 50% of the green bar.
   let sanctityLost = 0;
   if ((g.reputation || 0) < 0) {
@@ -3378,11 +3407,19 @@ export function declareWarOn(g, kingdomId) {
     g,
     "Вы объявили войну державе «" +
       kingdomTitle(g, k, "ru") +
-      "»!" +
+      "»! Репутация −" +
+      favorLost +
+      "% (сейчас " +
+      k.favor +
+      "%)." +
       (sanctityLost ? " Святость снижена на " + sanctityLost + "%." : ""),
     'You declared war on "' +
       kingdomTitle(g, k, "en") +
-      '"!' +
+      '"! Standing −' +
+      favorLost +
+      "% (now " +
+      k.favor +
+      "%)." +
       (sanctityLost ? " Sanctity reduced by " + sanctityLost + "%." : ""),
     { kind: "siege" },
   );
@@ -3414,7 +3451,8 @@ export function proposePeace(g, kingdomId) {
       if (d < minDist) minDist = d;
     }
   }
-  if (minDist <= BORDER_RANGE) {
+  const alliedPeace = (k.favor || 0) >= 100 || (g.reputation || 0) <= -100;
+  if (minDist <= BORDER_RANGE && !alliedPeace) {
     return {
       ok: false,
       rejected: true,
@@ -3433,7 +3471,7 @@ export function proposePeace(g, kingdomId) {
         " tiles).",
     };
   }
-  const cost = peaceCost(k);
+  const cost = peaceCost(g, k);
   if (cost > g.gold) return { ...refusal("gold"), rejected: true,
     ru: "Для заключения мира требуется " + cost + " золота.",
     en: "Peace requires " + cost + " gold." };
@@ -4839,13 +4877,17 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
 }
 
 export function bribeTerms(g, k) {
-  const debt = peaceCost(k);
-  const cost = Math.min(debt || Infinity, DARK_COSTS.bribe.gold);
-  const gain = (k.favor || 0) < 100 ? cost / goldPerPoint() : 0;
+  const rate = favorGoldPerPoint(g, k);
+  const step = -DARK_COSTS.bribe.rep;
+  const debtPoints = Math.max(0, -(k.favor || 0));
+  const debt = debtPoints * rate;
+  const points = debtPoints > 0 ? Math.min(debtPoints, step) : step;
+  const cost = points * rate;
+  const gain = (k.favor || 0) < 100 ? points : 0;
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
-  const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), -DARK_COSTS.bribe.rep) : 0;
-  return { cost, gain, relief, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
+  const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), step) : 0;
+  return { cost, gain, relief, rate, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
 }
 
 export function bribeReputation(g, id) {

@@ -1653,8 +1653,8 @@ function drawDialog() {
         W.factionArmyPower(g, k.id) +
         "</small></div></div><p>" +
         t(
-          "Армии этого королевства начнут атаковать ваши города и отряды, торговля и отдых в их городах станут недоступны. Вы сможете штурмовать их города и сражаться с их армиями.",
-          "This kingdom's armies will march against your settlements and companies; trade and resting in their towns will close. You will be able to assault their cities and engage their armies.",
+          "Армии этого королевства начнут атаковать ваши города и отряды, торговля и отдых в их городах станут недоступны. Вы сможете штурмовать их города и сражаться с их армиями. Объявление войны обнулит положительную репутацию с этой державой и добавит −30% долга.",
+          "This kingdom's armies will march against your settlements and companies; trade and resting in their towns will close. You will be able to assault their cities and engage their armies. Declaring war wipes positive standing with this realm and adds −30% war debt.",
         ) +
         '</p><div class="dialog-actions confirm-actions">' +
         btn("confirmWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger") +
@@ -1685,11 +1685,11 @@ function drawDialog() {
         W.factionArmyPower(g, k.id) +
         "</small></div></div><p>" +
         t(
-          "Вы уверены, что хотите предложить мир этому королевству? Мир будет отвергнут, если ваши города всё ещё нарушают пограничную зону в 5 клеток.",
-          "Are you sure you want to offer peace to this kingdom? Peace will be rejected if your settlements still violate the 5-tile border rule.",
+          "Вы уверены, что хотите предложить мир этому королевству? Мир будет отвергнут, если ваши города всё ещё нарушают пограничную зону в 5 клеток (при репутации ниже +100%).",
+          "Are you sure you want to offer peace to this kingdom? Peace will be rejected if your settlements still violate the 5-tile border rule (below +100% standing).",
         ) +
         '</p><div class="dialog-actions confirm-actions">' +
-        (W.peaceCost(k) ? '<b class="kd-war-txt">' + t("Выплата за мир · ", "Peace payment · ") + W.peaceCost(k) + t(" золота → репутация 0%", " gold → standing 0%") + "</b>" : "") +
+        (W.peaceCost(g, k) ? '<b class="kd-war-txt">' + t("Выплата за мир · ", "Peace payment · ") + W.peaceCost(g, k) + t(" золота → репутация 0%", " gold → standing 0%") + "</b>" : "") +
         btn("confirmPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +
         "</div>";

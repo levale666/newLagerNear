@@ -207,14 +207,20 @@ export function hostileArmyAt(g, pos) {
   );
 }
 
-export function potentialDraft(g, factionId) {
-  const totalPop = factionPop(g, factionId);
+export function potentialDraft(g, factionId, origin = null, radius = 10) {
+  const towns = factionCities(g, factionId);
+  const pool = origin
+    ? towns.filter(
+        (c) => Math.abs(c.x - origin.x) + Math.abs(c.y - origin.y) <= radius,
+      )
+    : towns;
+  const totalPop = pool.reduce((a, c) => a + (c.humans || 0), 0);
   const draft = Math.floor(totalPop * 0.1);
   const base = Math.floor(draft / 20);
-  if (base < 1) return { draft: 0, base: 0, bonus: 0, power: 0 };
+  if (base < 1) return { draft: 0, base: 0, bonus: 0, power: 0, cities: pool };
   const smiths = factionSmiths(g, factionId);
   const bonus = Math.min(base, Math.floor(smiths / 10));
-  return { draft, base, bonus, power: base + bonus };
+  return { draft, base, bonus, power: base + bonus, cities: pool };
 }
 export function cityDefenseDraft(g, city) {
   if (!city || !(city.factionId > 0) || (city.humans || 0) < 2)
@@ -1168,6 +1174,24 @@ export function kingdomsTurn(g, api) {
       setWar(g, k.id, 0, true);
       if (crusade) k.wars = (k.wars || []).filter((w) => w === 0);
     }
+  } else {
+    // Allied kingdoms (+100% standing) automatically end non-manual border wars (e.g. inherited via protectorate)
+    for (const k of g.kingdoms) {
+      if (isAtWar(g, k.id, 0) && !k.manualWar && (k.favor || 0) >= 100) {
+        if (setWar(g, k.id, 0, false)) {
+          note(
+            g,
+            "Союзные узы (+100%): " +
+              kingdomTitle(g, k, "ru") +
+              " прекратило войну с вами.",
+            "Allied standing (+100%): " +
+              kingdomTitle(g, k, "en") +
+              " ended its war with you.",
+            "build",
+          );
+        }
+      }
+    }
   }
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
@@ -1176,6 +1200,10 @@ export function kingdomsTurn(g, api) {
       const bId = factionIds[j];
       if (annexed.has(bId)) continue;
       if (fullSanctity && (aId === 0 || bId === 0)) continue;
+      if (!allHostile && (aId === 0 || bId === 0)) {
+        const fk = kingdomById(g, aId || bId);
+        if (fk && (fk.favor || 0) >= 100) continue;
+      }
       if (crusade && aId > 0 && bId > 0) continue;
       const d = minFactionDist(aId, bId);
       if (d <= BORDER_RANGE) {
@@ -1390,12 +1418,14 @@ export function kingdomsTurn(g, api) {
     }
     return null;
   };
+  const DRAFT_REGION_RADIUS = 10;
   const draftFieldAt = (k, myCities, spawnCity) => {
-    const pot = potentialDraft(g, k.id);
+    const pot = potentialDraft(g, k.id, spawnCity, DRAFT_REGION_RADIUS);
     if (pot.power < 1) return null;
-    const totalPop = factionPop(g, k.id);
+    const regionCities = pot.cities || myCities;
+    const totalPop = regionCities.reduce((a, c) => a + (c.humans || 0), 0);
     let left = pot.draft;
-    for (const c of myCities) {
+    for (const c of regionCities) {
       const share = Math.min(
         Math.max(0, c.humans - 1),
         Math.floor((pot.draft * c.humans) / Math.max(1, totalPop)),
@@ -1403,7 +1433,7 @@ export function kingdomsTurn(g, api) {
       c.humans -= share;
       left -= share;
     }
-    for (const c of myCities) {
+    for (const c of regionCities) {
       if (left <= 0) break;
       const take = Math.min(Math.max(0, c.humans - 1), left);
       c.humans -= take;
@@ -1468,7 +1498,7 @@ export function kingdomsTurn(g, api) {
       const picked = pickArmyTarget(k, myCities, th.city);
       if (!picked || picked.target !== th.pos) continue;
       const spawned = draftFieldAt(k, myCities, th.city);
-      if (!spawned) break;
+      if (!spawned) continue;
       fieldArmies.push(spawned);
     }
     if (fieldArmies.length === 0 && (k.wars || []).length > 0) {
