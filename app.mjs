@@ -378,7 +378,7 @@ function navigation(view, top = true) {
   }
   const wasHeroes = ui.heroesOpen;
   ui.heroesOpen = false;
-  if (view === "map" && ui.view === "map" && screen.querySelector("#world-map")) {
+  if (view === "map" && ui.view === "map" && ui.cell && screen.querySelector("#world-map")) {
     if (wasHeroes) syncHeroes();
     return;
   }
@@ -920,9 +920,6 @@ function finishBattle() {
         if (r.souls > 0) g.souls = (g.souls || 0) + r.souls;
         W.seedVeilFromMonsterHuman(g, p.id, b.monsterLevel);
         g.armies = (g.armies || []).filter((q) => q !== e);
-      } else {
-        W.guardianFell(g, e);
-        g.enemies = g.enemies.filter((q) => q !== e);
       }
     } else {
       e.level = r.enemyRemaining;
@@ -2025,8 +2022,14 @@ function action(value) {
     case "doRewind": {
       const prev = S.readSlot("previous");
       if (prev) {
+        // The mounted canvas still owns the later day's world and pending draws.
+        disposeMap();
         g = prev;
         ui.cell = null;
+        ui.peekPlane = null;
+        ui.border = null;
+        ui.cityId = null;
+        ui.buildMenu = false;
         ui.heroId = null;
         ui.auto = false;
         persist();
@@ -2965,11 +2968,6 @@ document.addEventListener("change", (e) => {
     landWarning.enabled = c.checked;
     dialog.querySelector("[data-land-threshold]").disabled = !c.checked;
     saveWarning();
-    return;
-  }
-  if (k === "demonCity") {
-    ui.inventory.demonCity = Number(c.value);
-    drawDialog();
     return;
   }
   if (k === "pauseHidden") {

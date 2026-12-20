@@ -999,7 +999,7 @@ export function kingdomsTurn(g, api) {
       if (s && s.type !== "tower") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
-      if (fullSanctity && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
+      if ((fullSanctity || k.favor >= 100) && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
         return;
       if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = Infinity;

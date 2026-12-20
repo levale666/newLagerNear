@@ -59,7 +59,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13cb";
+export const VERSION = "0.13cc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2587,7 +2587,7 @@ const raidValue = c => Math.max(50, townLevel(c) * 20);
 const goldPerPoint = () => DARK_COSTS.bribe.gold / -DARK_COSTS.bribe.rep;
 export const peaceCost = k => Math.max(0, -(k.favor || 0)) * goldPerPoint();
 function changeFavor(k, amount) {
-  if (k) k.favor = Math.min(100, (k.favor || 0) + amount);
+  if (k) k.favor = (k.favor || 0) + amount;
 }
 
 // One issuer per target. The nearest threatened town sets the base price.
@@ -2631,10 +2631,15 @@ export function playerVictory(g, enemy, level = enemy.level) {
     changeFavor(kingdomById(g, enemy.factionId), -10);
     return 0;
   }
-  const [order] = monsterOrders(g, [{ ...enemy, level }]);
+  // Settle the target and its order together, only on the final victory.
+  const index = g.enemies.findIndex(e => e.id === enemy.id && !!e.plane === !!enemy.plane);
+  if (index < 0) return 0;
+  const [defeated] = g.enemies.splice(index, 1);
+  const [order] = monsterOrders(g, [{ ...defeated, level }]);
+  guardianFell(g, defeated);
   if (!order) return 0;
   const { kingdom, reward } = order;
-  const increase = Math.min(20, 100 - (kingdom.favor || 0));
+  const increase = 20;
   changeFavor(kingdom, increase);
   g.gold += reward;
   note(g, kingdom.name.ru + " · Приказ выполнен. +" + reward + " золота, репутация +" + increase + "%.",
@@ -3950,9 +3955,6 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
             seedVeilFromMonsterHuman(g, partyObj.id, totalKilled, true);
           }
           g.armies = (g.armies || []).filter((q) => q !== enemy);
-        } else {
-          guardianFell(g, enemy);
-          g.enemies = g.enemies.filter((q) => q !== enemy);
         }
       }
       clearGroupBattle(g);
@@ -4208,7 +4210,7 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
 export function bribeTerms(g, k) {
   const debt = peaceCost(k);
   const cost = Math.min(debt || Infinity, DARK_COSTS.bribe.gold);
-  const gain = Math.min(100 - (k.favor || 0), cost / goldPerPoint());
+  const gain = Math.max(0, Math.min(100 - (k.favor || 0), cost / goldPerPoint()));
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
   const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), -DARK_COSTS.bribe.rep) : 0;
@@ -4449,11 +4451,17 @@ export function castCityWaygate(g, target = "auto") {
   return result;
 }
 
+export function demonicForgeCity(g) {
+  const p = party(g);
+  const city = p && siteAt(g, p);
+  return city?.type === "city" && !(city.factionId > 0) ? city : null;
+}
+
 export function forgeDemonicItem(g, cityId) {
   ensureDarkState(g);
   if (g.battle) return refusal("active");
-  const city = cities(g).find(c => c.id === cityId);
-  if (!city) return refusal("city");
+  const city = demonicForgeCity(g);
+  if (!city || (cityId != null && cityId !== city.id)) return refusal("city");
   if (!Gear.maximum(g)) return refusal("forge");
   if (g.darkEssence < DARK_COSTS.demonicForge.essence) return refusal("essence");
   if (city.humans < DARK_COSTS.demonicForge.humans + 1) return refusal("people");

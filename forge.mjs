@@ -366,9 +366,7 @@ function mergePanel(g, u, i) {
 function demonicForgePanel(g, u) {
   const cost = W.DARK_COSTS.demonicForge;
   const ess = g.darkEssence || 0;
-  const towns = W.cities(g).sort((a,b) => b.humans - a.humans);
-  const c = towns.find(q => q.id === u.demonCity) || towns.find(q => q === W.siteAt(g) && q.humans > cost.humans) || towns[0];
-  u.demonCity = c?.id;
+  const c = W.demonicForgeCity(g);
   const inOwnCity = !!c, pop = c?.humans || 0;
   const canForge = inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
   const created = u.demonForged ? find(g, u.demonForged) : null;
@@ -379,7 +377,7 @@ function demonicForgePanel(g, u) {
         ${card(created, null, created.slot, true)}</div>`
     : "";
   const why = !inOwnCity
-    ? t("Нужно собственное поселение.", "You need a settlement of your own.")
+    ? t("Выбранный отряд должен находиться в своём поселении.", "The selected company must be in one of your towns.")
     : !I.maximum(g)
       ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
       : ess < cost.essence
@@ -405,9 +403,6 @@ function demonicForgePanel(g, u) {
           )}</small>
         </div>
       </div>
-      <label class="form-field">${t("Поселение для жертвы", "Settlement providing residents")}
-        <select data-change="demonCity">${towns.map(q => '<option value="' + q.id + '"' + (q === c ? ' selected' : '') + '>' + esc(W.siteName(q, lang)) + ' · ' + q.humans + '</option>').join("")}</select>
-      </label>
       <div class="ig-demon-footer">
         <div class="ig-demon-cost">
           <span>${t("Цена: ", "Cost: ")}<b>${cost.essence} ${t("Эссенции", "Essence")}</b> · <b>${cost.humans} ${t("жителей", "residents")}</b> · <b>+${cost.rep}% ${t("недоверия", "distrust")}</b></span>
@@ -616,7 +611,7 @@ export function handleForge(g, ui, cmd, arg) {
       if (arg !== "store" && !I.maximum(g)) return;
       u.tab = arg; u.kind = ""; u.recycle = null; u.forged = 0; u.demonForged = 0; reset(u); break;
     case "forgeDemon": {
-      const res = W.forgeDemonicItem(g, u.demonCity);
+      const res = W.forgeDemonicItem(g);
       if (res.ok && res.item) {
         u.demonForged = res.item.id;
         changed = true;
