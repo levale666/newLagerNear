@@ -1568,7 +1568,7 @@ export function battleReport(g, r) {
  ${gains.length ? '<small class="gain">↑ ' + gains.join(" · ") + "</small>" : ""}</div></article>`;
     })
     .join("");
-  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.bounty ? '<b class="gain">' + t("Приказ", "Order") + " +" + r.bounty + "</b>" : ""}${r.souls ? '<b class="souls-gain">' + t("Души", "Souls") + " +" + r.souls + "</b>" : ""}${r.blood ? "<b>" + t("Кровь", "Blood") + " +" + r.blood + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
+  return `<div class="result-totals"><b>${t("Золото", "Gold")} +${r.gold}</b>${r.bounty ? '<b class="gain">' + t("Приказ", "Order") + " +" + r.bounty + "</b>" : ""}${r.souls ? '<b class="souls-gain">' + t("Души", "Souls") + " +" + r.souls + "</b>" : ""}${r.bloodObtained || (r.bloodObtained === undefined && r.blood) ? "<b>" + t("Кровь монстров получена", "Monster blood obtained") + "</b>" : ""}<span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span></div>
 <div class="result-team">${cards}</div>
 ${won ? "<p>" + t("Здоровье после боя без временных HP перевязок. Отдых сначала снимает красные ранения.", "Health after temporary bandages expire. Rest clears red wounds first.") + "</p>" : T.rescue(g)}
 ${W.captured(g) ? "" : btn("close", t("Продолжить поход", "Continue expedition"), "flag", "primary")}`;

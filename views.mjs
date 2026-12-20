@@ -69,8 +69,8 @@ export function home(g) {
     ) +
     '</h1><p class="premise">' +
     t(
-      "Соберите отряд, основайте поселения и закройте пять порталов, пока вторжение не поглотило мир.",
-      "Gather your company, build settlements and close five rifts before the invasion consumes the world.",
+      "Соберите отряд, основайте поселения и отразите три волны вторжения Пелены, пока тьма не поглотила мир.",
+      "Gather your company, build settlements and repel three waves of the Veil invasion before darkness consumes the world.",
     ) +
     '</p><div class="launch-actions">' +
     btn(
@@ -174,9 +174,16 @@ export function shell(g, ui, body) {
       ? (!g.finished
           ? '<span class="seal-score">' +
             icon("portal", 16) +
-            t("Порталы ", "Rifts ") +
-            g.closed +
-            "/3</span>"
+            (g.stage === 2
+              ? t("Волна ", "Wave ") +
+                (g.closed + 1) +
+                "/3 · " +
+                t("ост. ", "left ") +
+                W.activeSpawners(g).length +
+                "/" +
+                (g.closed + 1)
+              : t("Волны ", "Waves ") + g.closed + "/3") +
+            "</span>"
           : "") +
         (g.kingdoms?.some(k => W.isAtWar(g, 0, k.id))
           ? btn("warList", t("Война", "War"), "swords", "report-top war-alert") : "") +
@@ -816,7 +823,7 @@ function field(g, ui) {
             t("Ежедневно · ", "Daily · ") +
               resName(k) +
               (isTower ? t(" · уберёт башню", " · replaces tower") : "") +
-              (g.finished ? "" : t(" · привлечёт врага", " · draws a foe")),
+              (W.veilTotal(g) > 0 ? t(" · может привлечь врага", " · may draw a foe") : ""),
             hr(W.buildCost(g)),
           )
         : "") +
@@ -1336,8 +1343,8 @@ function townOrders(g, ui, here, list, cost, rec) {
                   "Other towns can upgrade again.",
                 )
               : t(
-                  "Только столица улучшает здания и собирает запасы по дорогам.",
-                  "Only the capital upgrades and collects supplies by road.",
+                  "Только столица улучшает здания и стягивает запасы по дорогам (обратная подача еды в другие города отключается).",
+                  "Only the capital upgrades and pulls supplies by road (reverse food supply to other towns stops).",
                 ),
           )
         : "") +
@@ -1791,7 +1798,7 @@ export function magicView(g, ui = {}) {
       t("Битва против Пелены · Подготовка", "Battle against the Veil · Preparation") +
       "</h3></div><p>" +
       t(
-        "Нажатие «Найти печать» безопасно и ещё не запускает осаду: сначала откроется Этап 1 — нужно победить любую армию за кровь монстров и самому выбрать город-очаг. Три волны (1, 2 и 3 портала со Стражем) начнутся только после окропления выбранного города.",
+        "Нажатие «Начать битву с Пеленой» безопасно и ещё не запускает осаду: сначала откроется Этап 1 — нужно победить любую армию за кровь монстров и самому выбрать город-очаг. Три волны (1, 2 и 3 портала со Стражем) начнутся только после окропления выбранного города.",
         "Clicking «Begin Veil battle» is safe and does not start any siege yet: it opens Stage 1 where you win any battle for monster blood and choose your anchor city. The three waves (1, 2, and 3 portals with Guardians) begin only after you anoint that city.",
       ) +
       '</p><div class="veil-warn">' +
@@ -1832,8 +1839,8 @@ export function magicView(g, ui = {}) {
       labelLine(t("Отряды с кровью монстров", "Companies with blood"), carriersText) +
       '<div class="veil-warn">' +
       t(
-        "Внимание: выбранный город станет источником разрыва. Страж врат и волны из порталов пойдут строго на него. Пока город стоит — битва продолжается; если он будет разрушен, весь прогресс порталов откатится к 0/3.",
-        "Warning: the chosen city becomes the rift anchor. The Guardian and portal waves march straight for it. While it stands, the battle continues; if it falls, all portal progress resets to 0/3.",
+        "Внимание: выбранный город станет источником разрыва. Страж врат пойдёт строго на него, а порталы будут выпускать стаи к очагу (или на ближайший отряд в 8 клетках). Пока город стоит — битва продолжается; если он будет разрушен, весь прогресс волн откатится к 0/3.",
+        "Warning: the chosen city becomes the rift anchor. The Guardian marches straight for it, while portals send packs toward it (or any company within 8 tiles). While it stands, the battle continues; if it falls, all wave progress resets to 0/3.",
       ) +
       "</div>" +
       (p.blood && atCity
@@ -2085,7 +2092,7 @@ export function magicView(g, ui = {}) {
       ? action(
           g,
           "seal",
-          t("Найти печать", "Begin Veil battle"),
+          t("Начать битву с Пеленой", "Begin Veil battle"),
           "compass",
           t(
             "Безопасный старт · открывает Этап 1 (добыть кровь монстров и выбрать город-очаг).",
@@ -2870,7 +2877,7 @@ export function guide(page = "basics") {
     ["squad", t("Отряд и бой", "Company & combat")],
     ["settle", t("Поселения", "Settlements")],
     ["realms", t("Королевства", "Kingdoms")],
-    ["goal", t("Порталы", "Rifts")],
+    ["goal", t("Пелена и волны", "Veil & waves")],
     ["capture", t("Плен", "Capture")],
   ];
   const txt = (a, b) => "<p>" + t(a, b) + "</p>";
@@ -2920,8 +2927,8 @@ export function guide(page = "basics") {
         "▲ marks a weapon advantage. Swords beat bows, bows beat staves and staves beat swords. Matching armour boosts final damage: sword with plate and bow with leather add +50% damage, while staff with robe adds +100% damage and +15% accuracy. Try combinations on the training dummy in Heroes. Skills learn from success and failure. Each level adds one initiative. Talents arrive at level 1 and multiples of five. Flags show total hero levels, swords show monster strength. Colours reflect this line.",
       ) +
       txt(
-        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в любое поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или собрать нужные свойства за золото (2 → 1). Врата переносят хранилище и надетые вещи.",
-        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in any town. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) for free or merge stats (2 → 1) for gold. Equipped and stored items cross the gate.",
+        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",
+        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
       ) + randomTalents();
   if (page === "settle")
     body =
@@ -2930,8 +2937,8 @@ export function guide(page = "basics") {
         "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы, а столица собирает их по дорогам. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods and the capital collects them. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы без улучшений, а столица стягивает их по дорогам и приостанавливает улучшения и обратную подачу еды в другие города. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods without upgrading, while the capital pulls supplies by road and pauses upgrades and reverse food supply to other towns. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       );
   if (page === "realms") body =
     txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
@@ -2947,12 +2954,20 @@ export function guide(page = "basics") {
   if (page === "goal")
     body =
       txt(
-        "Ищите печать в разделе «Пелена». Заклинание укажет направление по двум осям и примерную дальность. Повторите его на самой печати, чтобы открыть портал.",
-        "Seek a seal in The Veil. The spell gives a direction along each axis and a rough distance. Cast it again on the seal to open a rift.",
+        "Откройте раздел «Пелена» и нажмите «Начать битву с Пеленой» (4 ч) — это безопасная подготовка. На Этапе 1 достаточно победить любую стаю монстров, чтобы отряд получил кровь монстров, затем привести его в выбранное поселение и окропить город.",
+        "Open The Veil and press «Begin Veil battle» (4 h) — this is a safe preparation step. In Stage 1, win any battle against monsters so the company obtains monster blood, then bring it to a chosen town and anoint it.",
       ) +
       txt(
-        "Побеждайте монстров и приносите кровь на алтарь одного поселения. Для первой печати нужно 100 единиц, затем на 100 больше за каждую закрытую. Найдите портал и закройте его на месте. Пятый закрытый портал останавливает вторжение.",
-        "Defeat monsters and carry their blood to one settlement altar. The first seal needs 100 blood, then 100 more for each sealed rift. Find the rift and close it on its tile. Sealing the fifth ends the invasion.",
+        "Окроплённый город становится очагом на три волны подряд: 1, 2 и 3 портала-спаунера (всего 6 порталов). В каждой волне выходит Страж врат и идёт строго разрушить город-очаг. Пока Страж жив, порталы нельзя закрыть; после его гибели встаньте отрядом на каждый портал и уничтожьте его. Если город-очаг падёт, весь прогресс волн откатится к 0/3.",
+        "The anointed town becomes the anchor for three consecutive waves: 1, 2, and 3 portal spawners (6 portals total). Each wave sends a Rift Guardian marching straight to destroy the anchor town. Portals cannot be destroyed while the Guardian lives; once it falls, move onto each portal and destroy it. If the anchor town falls, wave progress resets to 0/3.",
+      ) +
+      txt(
+        "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку, очищает миазмы и добывает Тёмную Эссенцию (зачисляется при выходе живым).",
+        "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside lets companies cleanse the Shadow World and gather Dark Essence (banked upon exiting alive).",
+      ) +
+      txt(
+        "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
+        "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
       );
   if (page === "capture")
     body =
@@ -2961,12 +2976,12 @@ export function guide(page = "basics") {
         "If every fighter in a company falls in battle, the enemy stays on the tile and holds the company captive. You can free them in two ways:",
       ) +
       txt(
-        "1) Уничтожить вражеских монстров, которые победили отряд. Подведите другой свободный отряд на клетку с пленными и победите врага — после победы отряд сразу освободится. Если в самом пленном отряде остался здоровый резерв, замените раненых и снова вступите в бой.",
-        "1) Defeat the enemy monsters that beat the company. Move another free company onto the captured tile and win the battle — the captives are freed immediately. If the captured company still has healthy reserves, replace the wounded and fight again.",
+        "1) Уничтожить врага, который победил отряд. Подведите другой свободный отряд на клетку с пленными и победите — после победы отряд сразу освободится. Если в самом пленном отряде остался здоровый резерв, замените раненых и снова вступите в бой.",
+        "1) Defeat the enemy that beat the company. Move another free company onto the captured tile and win the battle — the captives are freed immediately. If the captured company still has healthy reserves, replace the wounded and fight again.",
       ) +
       txt(
-        "2) Перейти в другой мир — пленный отряд перенесётся вместе с вами и будет освобождён (поселения останутся в старом мире). Для перехода откройте раздел «Пелена» и идите по подсказкам к Вратам исхода любым свободным отрядом.",
-        "2) Cross into a new world — the captured company travels with you and is freed upon arrival (settlements stay behind). Open The Veil and follow the directions to the Waygate with any free company.",
+        "2) Перейти в другой мир — пленный отряд перенесётся вместе с вами и будет освобождён (текущий мир встанет на паузу со всеми городами). Для перехода откройте раздел «Пелена» и идите по подсказкам к Вратам исхода любым свободным отрядом.",
+        "2) Cross into another world — the captured company travels with you and is freed upon arrival (the current world pauses with all its towns). Open The Veil and follow the directions to the Waygate with any free company.",
       );
   return (
     '<div class="tabs">' +

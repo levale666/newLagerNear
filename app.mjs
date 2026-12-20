@@ -900,10 +900,9 @@ function finishBattle() {
   p.acted = true;
   p.move -= r.hours;
   p.fatigue += r.fatigue;
-  if (!b.enemyArmy) {
-    if (g.stage === 1 && r.status === "victory") p.blood = 1;
-    else p.blood += r.blood;
-  }
+  const bloodObtained = !b.enemyArmy && g.stage === 1 && r.status === "victory";
+  r.bloodObtained = bloodObtained;
+  if (bloodObtained) p.blood = 1;
   g.gold += r.gold;
   if (e && b.enemyArmy && r.status === "defeat") e.victories = (e.victories || 0) + 1;
   const gr = b.groupSlice
@@ -950,16 +949,14 @@ function finishBattle() {
       r.gold +
       ", опыт выжившим " +
       r.experience +
-      ", кровь " +
-      r.blood +
+      (r.bloodObtained ? ", добыта кровь монстров" : "") +
       ".",
     W.partyName(p,"en")+" · Enemy strength "+b.monsterLevel+" · "+(won ? "Victory" : "Defeat") +
       ". Gold " +
       r.gold +
       ", survivor XP " +
       r.experience +
-      ", blood " +
-      r.blood +
+      (r.bloodObtained ? ", monster blood obtained" : "") +
       ".", "battle",
   );
   r.fighters = prior;
@@ -1300,12 +1297,20 @@ function drawDialog() {
         (g.forge.pile.length
           ? " " +
             t(
-              "В кузне останутся предметы — перенесите нужные в хранилище. Всего: ",
-              "Items left in the smithy will be lost — move needed ones to the Vault. Total: ",
-            ) +
-            g.forge.pile.length +
-            "."
-          : "") +
+              "При переходе будут потеряны все предметы в кузне (" +
+                g.forge.pile.length +
+                ") и накопленный прогресс ковки — перенесите нужные вещи в хранилище.",
+              "All items left in the smithy (" +
+                g.forge.pile.length +
+                ") and accumulated forging progress will be lost on crossing — move needed items to Storage.",
+            )
+          : (g.forge.work || 0) > 0
+            ? " " +
+              t(
+                "При переходе обнулится накопленный прогресс ковки в этом мире.",
+                "Accumulated forging progress in this world will reset on crossing.",
+              )
+            : "") +
         "</p>" +
         '<div class="wg-list">' +
         rows +
@@ -1381,8 +1386,8 @@ function drawDialog() {
         labelLine(t("Сила монстров в мире","World monster strength"), W.monsterTotal(g)) +
         labelLine(t("Открыто миров","Discovered worlds"), W.worldChoices(g).total + " / " + W.MAX_WORLDS) +
         "<p>" + t(
-          "Рост Пелены в этом мире остановлен — новые монстры внутри Пелены больше не рождаются. В дни, кратные 10, начнут открываться временные Разрывы Пелены (8–12 ходов): через них можно войти в Изнанку и очищать миазмы. В других мирах Пелена очищается отдельно.",
-          "Veil growth in this world has stopped — no new monsters grow inside it. On days divisible by 10, temporary Veil Tears (8–12 turns) will open: companies can step inside the Shadow World to cleanse miasma. Other worlds must be cleansed separately.",
+          "Рост Пелены в этом мире остановлен, и на карте начнут появляться свободные поселения и королевства. Пока в земле остаётся Пелена, редкие стаи ещё могут выходить из неё. В дни, кратные 10, открываются временные Разрывы (8–12 ходов): через них можно войти в Изнанку, очищать миазмы и добывать Тёмную Эссенцию (Освящение и каждые −50% остатка Пелены порождают врагов и Сверхбоссов внутри Изнанки). В других мирах Пелена очищается отдельно.",
+          "Veil growth in this world has stopped, and free settlements and kingdoms will begin to emerge. Remaining Veil can still release occasional packs. On days divisible by 10, temporary Tears (8–12 turns) open so companies can enter the Shadow World to cleanse miasma and gather Dark Essence (Consecration and every 50% drop spawn Shadow foes and Superbosses). Other worlds are cleansed separately.",
         ) + "</p>" +
         btn("close", t("Вернуться к миру","Return to the world"),"map","primary");
       break;
@@ -1418,7 +1423,7 @@ function drawDialog() {
         W.crew(g).length * 100 +
         "</p>" +
         W.RES.map((k) => labelLine(resName(k), p.res[k])).join("") +
-        labelLine(t("Кровь монстров", "Monster blood"), p.blood) +
+        labelLine(t("Кровь монстров", "Monster blood"), p.blood ? t("Получена", "Obtained") : t("Нет", "None")) +
         (cityAt(g) && !W.can(g, "deliver")
           ? btn(
               "unload",

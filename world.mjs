@@ -59,7 +59,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13cc";
+export const VERSION = "0.13cd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2007,12 +2007,16 @@ function magic(g, p, action) {
     g.scry = { day: g.day, x: p.x, y: p.y };
     return done(
       g,
-      "Если основать поселение здесь сегодня, появится стая силой " +
-        n +
-        ". При слиянии с другой стаей их сила сложится.",
-      "Founding here today will attract a pack of strength " +
-        n +
-        ". If it joins another pack, their strengths add up.",
+      n > 0
+        ? "Если основать поселение здесь сегодня, появится стая силой " +
+            n +
+            ". При слиянии с другой стаей их сила сложится."
+        : "На этой клетке нет Пелены — основание поселения здесь сегодня не привлечёт монстров.",
+      n > 0
+        ? "Founding here today will attract a pack of strength " +
+            n +
+            ". If it joins another pack, their strengths add up."
+        : "No Veil on this tile — founding a town here today will not attract monsters.",
     );
   }
   spend(p, 4);
@@ -2938,7 +2942,7 @@ export function guardianFell(g, e) {
       "contact",
     );
   } else if (e?.blood) {
-    note(g, "Страж печати повержен.", "The seal guardian has fallen.", "contact");
+    note(g, "Страж врат повержен.", "The Rift Guardian has fallen.", "contact");
   }
 }
 

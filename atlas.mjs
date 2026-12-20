@@ -751,7 +751,7 @@ export function mountMap(canvas, g, events) {
           "Rift Guardian Boss (×2 city dmg, 50% def dmg)",
         ),
       );
-    else if (known && enemy?.blood) info.push(t("Страж печати", "Seal guardian"));
+    else if (known && enemy?.blood) info.push(t("Страж врат", "Rift guardian"));
     if (known) {
       for (const m of g.militia || [])
         if (!distance(m, cell))

@@ -190,7 +190,7 @@ const heroClass = h => H.roleName(h.weapon.equipmentClass, lang);
 const wrongArmour = (weapon, armour) => armour.level > 0 && armour.equipmentClass !== weapon.equipmentClass;
 
 function roster(g, u, h) {
-  if (!h) return '<p class="ig-note">' + t("Для смены снаряжения войдите в любое поселение.", "Enter any town to change equipment.") + "</p>";
+  if (!h) return '<p class="ig-note">' + t("Для смены снаряжения войдите в своё поселение.", "Enter one of your own towns to change equipment.") + "</p>";
   const list = W.crew(g).sort((a, b) => b.groupId - a.groupId || a.partyPosition - b.partyPosition);
   const faces = list.map(q => {
     const up = I.hasUpgrade(g, q);

@@ -1,4 +1,5 @@
 import * as W from "./world.mjs";
+import * as I from "./gear.mjs";
 import { risk, riskName, estimateText } from "./tactics.mjs";
 import * as H from "./hero.mjs";
 import { t, lang, esc, btn, ib, icon, labelLine } from "./ui.mjs";
@@ -181,7 +182,7 @@ export function completed(g) {
     !!j.victory,
     !!j.upgradeGear,
     !!roadGoal(g)?.linked,
-    g.closed > 0,
+    !!(g.finished || g.closed >= W.MAX_WAVES),
   ];
 }
 function topic(g) {
@@ -391,8 +392,8 @@ export function advice(g) {
     const gate = g.sites.find((v) => v.type === "exit" && accessible(v)),
       hint = j.exitHint;
     const explain = t(
-      "У Врат нужен один отряд. Все уйдут из любой точки, появятся врозь и потеряют города и кровь.",
-      "One company at the gate brings all others from any distance. They arrive separately and lose towns and blood.",
+      "У Врат нужен один отряд. Текущий мир встанет на паузу со всеми городами; вещи в кузне, прогресс ковки и кровь монстров пропадут.",
+      "One company at the gate takes everyone across. The current world pauses with its towns; items left in the smithy, forge progress, and monster blood are lost.",
     );
     if (gate && distance(p, gate))
       return go(
@@ -424,10 +425,10 @@ export function advice(g) {
   }
   if (g.finished)
     return goal(
-      t("Вторжение остановлено", "Invasion ended"),
+      t("Стадия зачистки мира", "World cleansing stage"),
       t(
-        "Развивайте поселения или отправляйтесь в другой мир.",
-        "Grow your towns or travel to another world.",
+        "Рост Пелены остановлен. Ищите Разрывы (в дни, кратные 10), очищайте Изнанку ради Тёмной Эссенции, взаимодействуйте с королевствами или откройте другой мир.",
+        "Veil growth has stopped. Look for Tears (days divisible by 10), cleanse the Shadow World for Dark Essence, engage with kingdoms, or travel to another world.",
       ),
       "nav:magic",
       t("Пелена", "The Veil"),
@@ -531,16 +532,13 @@ export function advice(g) {
       "build",
       title + " · ×" + yieldAt(p),
       t(
-        "Множитель влияет на добычу жителей. До победы каждая стройка привлекает монстров. Подготовьте строй в разделе «Герои».",
-        "Yield affects town production. Before victory each new town attracts monsters. Prepare your line in Heroes.",
+        "Множитель влияет на добычу жителей. Пока в клетке есть Пелена, основание поселения может привлечь монстров (проверьте «Заглянуть за Пелену»). Подготовьте строй в разделе «Герои».",
+        "Yield affects town production. While Veil remains on the tile, founding a town may attract monsters (check «Read the Veil»). Prepare your line in Heroes.",
       ),
       W.buildCost(g),
     );
   }
-  if (
-    !towns.length &&
-    !(phase === 0 && siteAt(g)?.type === "seal" && chapter === 6)
-  ) {
+  if (!towns.length) {
     chapter = 2;
     return build(false);
   }
@@ -696,11 +694,32 @@ export function advice(g) {
     if (smith) {
       const ready = g.forge.pile.length || g.forge.store.length;
       if (ready && !atTown(g)) return returnTo(nearest(towns),
-        t("В любом городе можно надеть готовый предмет.","Visit any town to equip a finished item."));
+        t("В своём поселении можно надеть готовый предмет.","Visit one of your towns to equip a finished item."));
+      const fs = I.forgeStatus(g);
+      const speedText = fs.daily > 0
+        ? t(
+            "Откройте «Кузню» сверху. Топ-3 свободные кузницы дают +" +
+              Math.round(fs.daily * 10) / 10 +
+              " очк./утро (" +
+              Math.round(fs.work) +
+              "/100 · до предмета ~" +
+              fs.days +
+              " дн.).",
+            "Open Smithy above. Your top 3 unbesieged smithies produce +" +
+              Math.round(fs.daily * 10) / 10 +
+              " pts/dawn (" +
+              Math.round(fs.work) +
+              "/100 · ~" +
+              fs.days +
+              " d to next item).",
+          )
+        : t(
+            "Откройте «Кузню» сверху. Сейчас все кузницы под осадой — освободите город, чтобы возобновить ковку.",
+            "Open Smithy above. All smithies are currently under siege — relieve a town to resume forging.",
+          );
       return goal(ready?t("Наденьте предмет","Equip an item"):t("Дождитесь первой вещи","Wait for an item"),
         ready?t("В «Кузне» выберите героя, затем вещь и нажмите «Надеть».","Open Smithy, pick a hero and an item, then press Equip."):
-        t("Откройте «Кузню» сверху. Вне осады каждый город с кузницей получает 24 очка утром. На 1-м уровне нужно 100 очков.",
-          "Open Smithy above. Each unbesieged smithy earns 24 points at dawn. Level 1 needs 100 points."),
+        speedText,
         "world:forge",t("Кузня","Smithy"));
     }
     const ready = waitUpgrade(base, "ore");
@@ -802,15 +821,15 @@ export function advice(g) {
     return goal(
       t("Готовы к походу?", "Ready to venture out?"),
       t(
-        "Столица остановит улучшения во всех остальных городах. Сначала укрепите сеть. Открытие печати призовёт стража. Главу «За Пеленой» выбирайте, когда готовы.",
-        "A capital freezes upgrades elsewhere. Build up first. Opening the seal summons a guardian. Choose Beyond the Veil when ready.",
+        "Столица остановит улучшения и обратную подачу еды в другие города — сначала укрепите сеть. В главе «За Пеленой» вы сначала безопасно добудете кровь монстров и сами выберете город-очаг для трёх волн.",
+        "A capital pauses upgrades and reverse food supply to other towns — build up first. In Beyond the Veil you safely gather monster blood first and choose the anchor city for the three waves.",
       ),
       "next",
       t("Главы пути", "Chapters"),
     );
   }
   chapter = 6;
-  const altar = towns[0];
+  const altar = nearest(towns);
   if (phase === 1) {
     const carrier = g.parties.find((q) => q.blood > 0);
     if (!p.blood && carrier)
@@ -831,8 +850,8 @@ export function advice(g) {
         "offer",
         t("Окропить кровью монстра", "Anoint with monster blood"),
         t(
-          "Этот город станет целью осады Стража и порталов-спаунеров.",
-          "This city becomes the siege target of the Guardian and portal spawners.",
+          "Этот город станет целью осады Стража и волн из порталов-спаунеров.",
+          "This city becomes the siege target of the Guardian and portal spawner waves.",
         ),
         4,
       );
@@ -840,7 +859,7 @@ export function advice(g) {
     if (enemy) return foe(enemy);
     return goal(
       t("Победите любую армию монстров", "Defeat any monster army"),
-      t("Любая победа даст кровь монстров для старта волны 1/3.", "Any victory grants monster blood to start Wave 1/3."),
+      t("Достаточно одной победы над любой стаей — отряд получит кровь монстров для старта волны 1/3.", "One victory over any pack grants monster blood to start Wave 1/3."),
       "map:fit",
       t("Обзор", "Overview"),
     );
@@ -850,11 +869,11 @@ export function advice(g) {
     if (boss)
       return goal(
         t("Уничтожьте Стража врат", "Defeat the Rift Guardian"),
-        t("Пока Страж жив, порталы-спаунеры нельзя закрыть.", "Portals cannot be destroyed while the Guardian lives."),
+        t("Пока Страж жив, порталы-спаунеры нельзя закрыть. Страж идёт строго к городу-очагу.", "Portals cannot be destroyed while the Guardian lives. It marches straight for the anchor city."),
         "nav:magic",
         t("Пелена", "Veil"),
       );
-    const sp = W.activeSpawners(g).find((q) => W.siteVisible(g, q));
+    const sp = nearest(W.activeSpawners(g).filter((q) => W.siteVisible(g, q)));
     if (sp && accessible(sp)) {
       if (distance(p, sp))
         return go(
@@ -865,71 +884,27 @@ export function advice(g) {
       return work(
         "rift",
         t("Уничтожить портал", "Destroy portal"),
-        t("Уничтожьте портал-спаунер.", "Destroy the portal spawner."),
+        t("Уничтожьте портал-спаунер на этой клетке.", "Destroy the portal spawner on this tile."),
         4,
       );
     }
-  }
-  const key = phase === 0 ? "seal" : "rift",
-    target = g.sites.find((s) => s.type === key);
-  if (target && accessible(target)) {
-    if (distance(p, target))
-      return go(
-        t("Дойдите до цели", "Reach your destination"),
-        named(target) +
-          t(" · примените заклинание на месте.", " · cast again on its tile."),
-        (q) => !distance(target, q),
-      );
-    return work(
-      key,
-      key === "seal"
-        ? t("Открыть печать", "Open the seal")
-        : t("Закрыть портал", "Seal the rift"),
-      key === "seal"
-        ? t(
-            "Появится страж. После побед добывайте кровь для закрытия портала.",
-            "A guardian will appear. Win blood in battles to seal the rift.",
-          )
-        : t(
-            "Заклинание действует на этой клетке.",
-            "Cast the spell on this tile.",
-          ),
-      4,
+    return goal(
+      t("Найдите портал-спаунер", "Locate the portal spawner"),
+      t(
+        "Страж повержен, но оставшиеся порталы волны скрыты в тумане. Следуйте навстречу стаям монстров, чтобы найти их источник.",
+        "The Guardian has fallen, but the wave’s remaining portals are hidden in fog. Follow incoming monster packs back to their source.",
+      ),
+      "map:fit",
+      t("Обзор", "Overview"),
     );
   }
-  const hint = j.hint?.key === key ? j.hint : null;
-  // Use only the bearing learned at the last cast. Never route to an unseen site.
-  if (
-    hint &&
-    hint.party === p.id &&
-    hint.waypoint &&
-    distance(p, hint.waypoint) > 0 &&
-    distance(p, hint) < 10
-  ) {
-    const trail = route(g, (q) => !distance(q, hint.waypoint));
-    if (trail.length)
-      return go(
-        key === "seal"
-          ? t("По следу печати", "Follow the seal")
-          : t("К порталу", "Towards the rift"),
-        esc(hint[lang]),
-        (q) => !distance(q, hint.waypoint),
-      );
-  }
-  const why = hint
-    ? t("Уточните направление.", "Refresh your bearing.")
-    : phase === 0
-      ? t(
-          "Во вкладке «Пелена» узнайте направление. Повторите заклинание на печати.",
-          "Get a bearing in The Veil. Cast again on the seal.",
-        )
-      : t("Ищите во вкладке «Пелена».", "Search in The Veil.");
   return work(
-    key,
-    phase === 0
-      ? t("Найти печать", "Seek the seal")
-      : t("Найти портал", "Seek the rift"),
-    why,
+    "seal",
+    t("Начать битву с Пеленой", "Begin Veil battle"),
+    t(
+      "Откройте «Пелену» и начните подготовку (4 ч): сначала нужно победить любую стаю за кровь и самому выбрать город-очаг.",
+      "Open The Veil and begin preparation (4 h): win monster blood from any pack first, then choose an anchor city.",
+    ),
     4,
   );
 }
@@ -956,7 +931,7 @@ export function journalEntry(e) {
   if (["rare3","rare4","rare5"].includes(e.kind))
     return '<p class="event-line ig-alert event-'+e.kind+'">'+esc(e[lang])+'</p>';
   // Older journals only have translated messages.
-  const kind = ["battle","contact","siege"].includes(e.kind) || /Победа|Поражение|противник|атакой|Бой ополчения|разрушено|монстр|Страж печати/i.test(e.ru) ? "battle" :
+  const kind = ["battle","contact","siege"].includes(e.kind) || /Победа|Поражение|противник|атакой|Бой ополчения|разрушено|монстр|Страж (печати|врат)/i.test(e.ru) ? "battle" :
     e.kind==="heal" || /отдыхал|лечение отряда/i.test(e.ru) ? "heal" :
     e.kind==="build" || /Основано|Назначена столица| · (Продовольствие|Дороги|Рост поселения|Лечение|Кузница|Оборона|Ремесло) \d/.test(e.ru) ? "build" :
     /Собрано|доставлено|подношение/i.test(e.ru) ? "stock" :
@@ -1056,7 +1031,7 @@ export function guideSnapshot(g) {
     terrain: Uint8Array.from(g.terrain), seen: Uint8Array.from(g.seen), rich: Uint8Array.from(g.rich),
     parties: g.parties, enemies: g.enemies, heroes: g.heroes, roads: g.roads || [],
     sites: g.sites.map(({ledger, smithyStart, ...site}) => site),
-    forge: { pile: {length: g.forge.pile.length}, store: {length: g.forge.store.length} },
+    forge: { pile: {length: g.forge.pile.length}, store: {length: g.forge.store.length}, work: g.forge.work || 0 },
   };
 }
 export function mission(g, ui, plan) {
@@ -1105,16 +1080,13 @@ export function mission(g, ui, plan) {
             : a.chapter === 5
               ? "passExpand"
               : null;
-  const hazard = a.act === "world:rift" && siteAt(g)?.type !== "rift";
   const label =
     a.act === "next"
       ? a.label
       : a.path.length
         ? t("Показать шаг", "Show step")
         : t("Показать где", "Show where");
-  const why = hazard
-    ? t("Поиск призовёт врага. ", "Searching summons a foe. ") + a.why
-    : a.why;
+  const why = a.why;
   return (
     '<div class="map-hud trail-head ' +
     (j.fold ? "slim" : "") +
@@ -1255,24 +1227,24 @@ export function roadmap(g, plan) {
     ],
     [
       [
-        g.stage > 0 || g.closed,
+        g.stage > 0 || g.closed > 0 || g.finished,
         t(
           "Начните битву против Пелены и добудьте кровь победой над любой армией.",
           "Begin the Veil battle and win blood from any monster army.",
         ),
       ],
       [
-        g.stage === 2 || g.closed,
+        g.stage === 2 || g.closed > 0 || g.finished,
         t(
           "Окропите кровью выбранный город и защитите его от Стража и волн из порталов.",
           "Anoint a chosen city and defend it against the Guardian and portal waves.",
         ),
       ],
       [
-        g.closed,
+        g.finished || g.closed >= W.MAX_WAVES,
         t(
-          "Уничтожьте Стража врат, затем закройте все порталы-спаунеры волны (3 волны).",
-          "Defeat the Rift Guardian, then destroy all portal spawners of the wave (3 waves).",
+          "Уничтожьте Стража врат, затем закройте все порталы-спаунеры волны (3 волны, всего 6 порталов).",
+          "Defeat the Rift Guardian, then destroy all portal spawners in each wave (3 waves, 6 portals total).",
         ),
       ],
     ],
@@ -1342,8 +1314,8 @@ export function roadmap(g, plan) {
     side(
       t("Риск плена и Врата", "Capture and escape"),
       t(
-        "⚔ Прогноз автобоя. Серый — нет оценки. Зелёный — высокий шанс победы, жёлтый — шансы примерно равны, оранжевый — высокий риск поражения, красный — победа маловероятна. Нажмите на соседнего монстра, чтобы атаковать. Правая кнопка мыши покажет прогноз без хода. Если мир слишком опасен, найдите Врата исхода. Достаточно одного отряда на месте. Все перейдут, появятся врозь и оставят города позади.",
-        "⚔ Auto battle estimate. Grey means no forecast. Green means victory is likely, amber means even odds, orange means defeat is likely and red means victory is unlikely. Click an adjacent enemy to engage. Right-click to inspect without moving. Seek the waygate to escape. One company on the gate takes everyone through. They arrive apart, leaving towns behind.",
+        "⚔ Прогноз автобоя. Серый — нет оценки. Зелёный — высокий шанс победы, жёлтый — шансы примерно равны, оранжевый — высокий риск поражения, красный — победа маловероятна. Нажмите на соседнего врага, чтобы атаковать. Правая кнопка мыши покажет прогноз без хода. Если мир слишком опасен, найдите Врата исхода: текущий мир встанет на паузу со всеми городами (вещи в самой кузне и прогресс ковки пропадут — перенесите нужное в хранилище).",
+        "⚔ Auto battle estimate. Grey means no forecast. Green means victory is likely, amber means even odds, orange means defeat is likely and red means victory is unlikely. Click an adjacent enemy to engage. Right-click to inspect without moving. Seek the Waygate to travel: the current world pauses with all towns (items left in the smithy and forge progress are lost — move needed items to Storage).",
       ),
       "track:8",
       g.jumps,
@@ -1354,8 +1326,8 @@ export function roadmap(g, plan) {
       ? side(
           t("Дороги и столица", "Roads and capital"),
           t(
-            "Без столицы города делят запасы. Выбирайте столицу, если хотите улучшать здания только в ней. Склад просто копит ресурсы.",
-            "Towns share supplies until you choose a capital. Choose one to concentrate upgrades there. Hubs just stockpile supplies.",
+            "Без столицы города делят запасы. Столица стягивает ресурсы в один город, но останавливает улучшения и обратную подачу еды в другие города. Склад просто копит ресурсы.",
+            "Towns share supplies until you choose a capital. A capital pulls resources into one town, pausing upgrades and reverse food supply to others. Hubs just stockpile supplies.",
           ),
           "nav:town",
           j.capital && j.hub,
@@ -1397,8 +1369,8 @@ export function roadmap(g, plan) {
     side(
       t("Пятёрка и резерв", "Formation and reserves"),
       t(
-        "Все идут вместе. Каждый несёт 100 единиц и добывает 10 за сбор. В строю можно менять раненых на резервистов.",
-        "Everyone moves together. Each carries 100 and gathers 10. Swap wounded fighters for reserves.",
+        "Все идут вместе. Каждый несёт 100 единиц и добывает 10 за сбор. В строю можно менять раненых на резервистов; резерв также усиливает оборону города и Освящение в Изнанке.",
+        "Everyone moves together. Each carries 100 and gathers 10. Swap wounded fighters for reserves; reserves also add to town defence and Shadow Consecration.",
       ),
       "nav:heroes",
       j.replace,
