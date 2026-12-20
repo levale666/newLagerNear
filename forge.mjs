@@ -57,7 +57,9 @@ function lock(i) {
 }
 
 const viewKey = "wayfarers.expedition.forgeView";
+const moveTiersKey = "wayfarers.expedition.forgeMoveTiers";
 const VIEW_MODES = ["full", "compact", "icons"];
+const MOVE_TIERS = [1, 2, 3, 4, 5];
 function readViewMode() {
   try {
     const v = localStorage.getItem(viewKey);
@@ -69,6 +71,21 @@ function readViewMode() {
 function saveViewMode(v) {
   try {
     localStorage.setItem(viewKey, v);
+  } catch {}
+}
+function readMoveTiers() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(moveTiersKey) || "null");
+    if (Array.isArray(raw)) {
+      const valid = raw.map(Number).filter(n => MOVE_TIERS.includes(n));
+      return new Set(valid);
+    }
+  } catch {}
+  return new Set(MOVE_TIERS);
+}
+function saveMoveTiers(set) {
+  try {
+    localStorage.setItem(moveTiersKey, JSON.stringify([...set].sort((a, b) => a - b)));
   } catch {}
 }
 function itemTip(i) {
@@ -177,9 +194,13 @@ function reforgePicksFor(u, group) {
   return keep;
 }
 
+function activeReforgeGroup(groups, u) {
+  return groups.find(gr => gr.key === u.reforgeGroup) || groups[groups.length - 1] || null;
+}
+
 export function openForge(g, ui, hero) {
   const h = W.crew(g).find(x => x.id === hero) || W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
-  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), hero: h.id, kind: "", selected: 0, picks: [] };
+  ui.inventory = { tab: hero || !I.maximum(g) ? "store" : "pile", workMode: "reforge", view: readViewMode(), moveTiers: readMoveTiers(), moveOpen: false, hero: h.id, kind: "", selected: 0, picks: [] };
 }
 
 function reset(u, selected = 0) {
@@ -458,13 +479,21 @@ function storagePanel(u, list) {
 
 function reforgePanel(g, u) {
   const groups = reforgeGroups(g, u.kind);
-  const current = groups.find(gr => gr.key === u.reforgeGroup) || groups[0] || null;
+  const current = activeReforgeGroup(groups, u);
   const picks = reforgePicksFor(u, current);
   const created = u.forged ? find(g, u.forged) : null;
-  const resultBox = created ? `<div class="ig-inspect ig-forged">
-    <div class="ig-forged-head"><b>${t("Объединение завершено · добавлено в Хранилище", "Reforge complete · added to Storage")}</b>
-      <div class="ig-line">${lock(created)}${button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag")}</div></div>
-    ${card(created, null, created.slot, true)}</div>` : "";
+  const batch = u.forgedBatch;
+  const resultBox = batch
+    ? `<div class="ig-inspect ig-forged">
+        <div class="ig-forged-head"><b>${t("Повышено в категории: ", "Promoted in category: ")}${batch.count} × T${batch.tier} (${tier(batch.tier)}) · ${t("добавлено в Хранилище", "added to Storage")}</b>
+          <div class="ig-line">${created ? lock(created) + button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag") : button("tab:store", t("Открыть Хранилище", "Open Storage"), "bag")}</div></div>
+        ${created ? card(created, null, created.slot, true) : ""}</div>`
+    : created
+      ? `<div class="ig-inspect ig-forged">
+        <div class="ig-forged-head"><b>${t("Объединение завершено · добавлено в Хранилище", "Reforge complete · added to Storage")}</b>
+          <div class="ig-line">${lock(created)}${button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag")}</div></div>
+        ${card(created, null, created.slot, true)}</div>`
+      : "";
   if (!groups.length) {
     return `${resultBox}<div class="ig-rules"><small>${t(
       "Объедините 3 незаблокированных оружия или 3 брони одного тира (Т1–Т4) в 1 предмет следующего тира — бесплатно. Три одинаковых вида гарантируют тот же вид; смешанные выбирают вид среди трёх. Результат попадает в Хранилище.",
@@ -472,6 +501,7 @@ function reforgePanel(g, u) {
     )}</small></div><p class="ig-empty">${t("Пока нет троек для повышения тира.", "No sets of 3 available to promote.")}</p>`;
   }
   const nextTier = current.tier + 1;
+  const batches = Math.floor(current.items.length / 3);
   const chosenItems = picks.map(id => current.items.find(q => q.id === id)).filter(Boolean);
   const sameKind = chosenItems.length === 3 && chosenItems.every(q => q.equipmentClass === chosenItems[0].equipmentClass);
   const outcomeHint = chosenItems.length === 3
@@ -479,7 +509,9 @@ function reforgePanel(g, u) {
         ? t("Гарантированно: ", "Guaranteed: ") + title(I.type(chosenItems[0])) + " · T" + nextTier
         : t("Случайный вид из выбранных трёх · T", "Random type from the 3 chosen · T") + nextTier)
     : t("Выберите ровно 3 предмета ниже (выбрано ", "Choose exactly 3 items below (selected ") + picks.length + "/3).";
-  const needConfirm = current.tier >= 3, confirming = needConfirm && u.confirm === "reforge";
+  const needConfirm = current.tier >= 4;
+  const confirmingOne = needConfirm && u.confirm === "reforge";
+  const confirmingAll = needConfirm && u.confirm === "reforgeAll";
   return `${resultBox}
   <div class="ig-reforge-groups">${groups.map(gr => `
     <button class="ig-chip ig-reforge-group tier-${gr.tier + 1}" data-act="ig:reforgeGroup:${gr.key}" aria-pressed="${gr === current}">
@@ -491,10 +523,19 @@ function reforgePanel(g, u) {
       <b>3 × ${slotName(current.slot)} · T${current.tier} (${tier(current.tier)}) → 1 × T${nextTier} (${tier(nextTier)})</b>
     </div>
     <div class="ig-line">
-      ${confirming ? button("cancel", t("Отмена", "Cancel")) : ""}
-      ${button(needConfirm && !confirming ? "ask:reforge" : "reforge",
-        (confirming ? t("Подтвердить объединение", "Confirm promotion") : t("Повысить тир", "Promote tier")) + " · " + t("Бесплатно", "Free"),
-        "hammer", picks.length === 3, confirming ? "danger" : "primary")}
+      ${confirmingOne || confirmingAll ? button("cancel", t("Отмена", "Cancel")) : ""}
+      ${!confirmingAll
+        ? button(needConfirm && !confirmingOne ? "ask:reforge" : "reforge",
+            (confirmingOne ? t("Подтвердить объединение", "Confirm promotion") : t("Повысить тир", "Promote tier")) + " · " + t("Бесплатно", "Free"),
+            "hammer", picks.length === 3, confirmingOne ? "danger" : "primary")
+        : ""}
+      ${!confirmingOne && batches >= 1
+        ? button(needConfirm && !confirmingAll ? "ask:reforgeAll" : "reforgeAll",
+            confirmingAll
+              ? t("Подтвердить все в категории (×", "Confirm all in category (×") + batches + ")"
+              : t("Повысить тир для всех в категории (×", "Promote all in category (×") + batches + ")",
+            "hammer", batches >= 1, confirmingAll ? "danger" : "soft")
+        : ""}
       <small>${outcomeHint}</small>
     </div>
   </div>
@@ -504,6 +545,33 @@ function reforgePanel(g, u) {
     return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}" title="${itemTip(q)}">
       <b>${on ? t("✓ В объединение", "✓ Selected") : t("Останется", "Keeping")} · ${origin}</b>${card(q)}</button>`;
   }).join("")}</div>`;
+}
+
+function moveToStoragePanel(g, u) {
+  if (u.tab !== "pile" || !u.moveOpen) return "";
+  const tiers = u.moveTiers instanceof Set ? u.moveTiers : (u.moveTiers = readMoveTiers());
+  const counts = Object.fromEntries(MOVE_TIERS.map(k => [k, 0]));
+  let total = 0;
+  for (const q of g.forge.pile) {
+    if (counts[q.tier] !== undefined) counts[q.tier]++;
+    if (tiers.has(q.tier)) total++;
+  }
+  return `<div class="ig-rules ig-move-panel" role="region" aria-label="${esc(t("Переместить в Хранилище", "Move to Storage"))}">
+    <div class="ig-move-head">
+      <b>${icon("bag", 16)} ${t("Переместить из Кузни в Хранилище", "Move from Smithy to Storage")}</b>
+      <small>${t("Выберите тиры (состояние запоминается)", "Select tiers (remembered)")}</small>
+    </div>
+    <div class="ig-line ig-move-tiers">
+      ${MOVE_TIERS.map(n => {
+        const on = tiers.has(n);
+        return `<button type="button" class="ig-chip ig-move-tier tier-${n}" data-act="ig:moveTier:${n}" aria-pressed="${on}"><span>T${n} · ${tier(n)}</span><small>${counts[n]}</small></button>`;
+      }).join("")}
+    </div>
+    <div class="ig-line">
+      ${button("moveBulk", t("Переместить", "Move") + " · " + total, "bag", total > 0, "primary")}
+      ${button("moveMenu", t("Закрыть", "Close"), "", true, "soft")}
+    </div>
+  </div>`;
 }
 
 // A selection never changes the order, contents or filters of a normal grid.
@@ -573,7 +641,10 @@ export function forgeDialog(g, ui) {
     ${chip("view:compact", t("Компакт", "Compact"), viewMode === "compact")}
     ${chip("view:icons", t("Иконки", "Icons"), viewMode === "icons")}
   </div>`;
-  const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], kindPressed(k))).join("")}</div>${viewSwitch}</div>`;
+  const moveBtn = u.tab === "pile"
+    ? chip("moveMenu", icon("bag", 15) + t("Переместить", "Move"), !!u.moveOpen, !f.pile.length, "ig-move-btn")
+    : "";
+  const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], kindPressed(k))).join("")}</div>${moveBtn}${viewSwitch}</div>${moveToStoragePanel(g, u)}`;
 
   if (u.tab === "demon") return `<div class="ig">${toolbar}${demonicForgePanel(g, u)}</div>`;
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
@@ -619,7 +690,29 @@ export function handleForge(g, ui, cmd, arg) {
   switch (cmd) {
     case "tab":
       if (arg !== "store" && !I.maximum(g)) return;
-      u.tab = arg; u.kind = ""; u.recycle = null; u.forged = 0; u.demonForged = 0; reset(u); break;
+      u.tab = arg; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; u.demonForged = 0; reset(u); break;
+    case "moveMenu":
+      if (u.tab !== "pile") return;
+      u.moveOpen = !u.moveOpen;
+      break;
+    case "moveTier": {
+      if (u.tab !== "pile" || !MOVE_TIERS.includes(n)) return;
+      const tiers = u.moveTiers instanceof Set ? u.moveTiers : (u.moveTiers = readMoveTiers());
+      if (!tiers.delete(n)) tiers.add(n);
+      saveMoveTiers(tiers);
+      break;
+    }
+    case "moveBulk": {
+      if (u.tab !== "pile") return;
+      const tiers = u.moveTiers instanceof Set ? u.moveTiers : (u.moveTiers = readMoveTiers());
+      const targets = f.pile.filter(q => tiers.has(q.tier));
+      if (!targets.length) return;
+      for (const q of targets) I.storeItem(g, q);
+      u.moveOpen = false;
+      reset(u);
+      changed = true;
+      break;
+    }
     case "forgeDemon": {
       const res = W.forgeDemonicItem(g);
       if (res.ok && res.item) {
@@ -630,14 +723,14 @@ export function handleForge(g, ui, cmd, arg) {
     }
     case "workMode":
       if (!["reforge", "merge"].includes(arg)) return;
-      u.workMode = arg; u.forged = 0; reset(u); break;
+      u.workMode = arg; u.forged = 0; u.forgedBatch = null; reset(u); break;
     case "openStore":
-      u.tab = "store"; u.kind = ""; u.recycle = null; u.forged = 0; reset(u, n); break;
+      u.tab = "store"; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; reset(u, n); break;
     case "reforgeGroup":
-      u.reforgeGroup = arg; delete u.reforgePicks; u.forged = 0; break;
+      u.reforgeGroup = arg; delete u.reforgePicks; u.forged = 0; u.forgedBatch = null; break;
     case "reforgePick": {
       const groups = reforgeGroups(g, u.kind);
-      const current = groups.find(gr => gr.key === u.reforgeGroup) || groups[0];
+      const current = activeReforgeGroup(groups, u);
       if (!current || !current.items.some(q => q.id === n)) return;
       const picks = reforgePicksFor(u, current).slice();
       const idx = picks.indexOf(n);
@@ -648,14 +741,41 @@ export function handleForge(g, ui, cmd, arg) {
     }
     case "reforge": {
       const groups = reforgeGroups(g, u.kind);
-      const current = groups.find(gr => gr.key === u.reforgeGroup) || groups[0];
+      const current = activeReforgeGroup(groups, u);
       if (!current) return;
-      if (current.tier >= 3 && confirm !== "reforge") { u.confirm = "reforge"; break; }
+      if (current.tier >= 4 && confirm !== "reforge") { u.confirm = "reforge"; break; }
       const picks = reforgePicksFor(u, current);
       if (picks.length !== 3) return;
       const created = I.reforge(g, picks, () => W.random(g));
       if (created) {
         u.forged = created.id;
+        u.forgedBatch = null;
+        delete u.reforgePicks;
+        changed = true;
+      }
+      break;
+    }
+    case "reforgeAll": {
+      const groups = reforgeGroups(g, u.kind);
+      const current = activeReforgeGroup(groups, u);
+      if (!current || current.items.length < 3) return;
+      if (current.tier >= 4 && confirm !== "reforgeAll") { u.confirm = "reforgeAll"; break; }
+      const picked = reforgePicksFor(u, current);
+      const ordered = picked.length === 3
+        ? [...picked, ...current.items.map(q => q.id).filter(id => !picked.includes(id))]
+        : current.items.map(q => q.id);
+      const nextTier = current.tier + 1;
+      let count = 0, lastCreated = null;
+      for (let k = 0; k + 2 < ordered.length; k += 3) {
+        const res = I.reforge(g, [ordered[k], ordered[k + 1], ordered[k + 2]], () => W.random(g));
+        if (res) {
+          count++;
+          lastCreated = res;
+        }
+      }
+      if (count > 0) {
+        u.forged = lastCreated ? lastCreated.id : 0;
+        u.forgedBatch = { count, tier: nextTier };
         delete u.reforgePicks;
         changed = true;
       }

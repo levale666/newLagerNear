@@ -447,3 +447,58 @@
   color: #8fffc8;
   border: 1px solid #59e3a3;
 }
+
+/* Bulk move from Smithy to Storage */
+.ig-move-btn {
+  border-color: #d8ad6388;
+  color: #ffe2a0;
+  background: #1a2d44;
+}
+.ig-move-btn + .ig-view-modes {
+  margin-left: 0;
+}
+.ig-move-panel {
+  border-color: #d8ad6388;
+  background: linear-gradient(155deg, #102136f0, #0a1524f5);
+}
+.ig-move-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.ig-move-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+}
+.ig-move-tier {
+  --rarity: #b1c6d9;
+  gap: 6px;
+  padding: 5px 10px;
+}
+.ig-move-tier.tier-1 { --rarity: #e6edf9 }
+.ig-move-tier.tier-2 { --rarity: #75e5aa }
+.ig-move-tier.tier-3 { --rarity: #7cbcff }
+.ig-move-tier.tier-4 { --rarity: #d8a4ff }
+.ig-move-tier.tier-5 { --rarity: #ffb94e }
+.ig-move-tier[aria-pressed="true"] {
+  color: var(--rarity);
+  border-color: color-mix(in srgb, var(--rarity) 85%, #fff);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--rarity) 24%, #15273d), #112035);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rarity) 40%, transparent);
+}
+.ig-move-tier[aria-pressed="false"] {
+  color: #7d8fa6;
+  border-color: #344459;
+  background: #0b1624;
+  opacity: .68;
+}
+.ig-move-tier small {
+  color: inherit;
+  opacity: .85;
+  font-weight: 700;
+}
