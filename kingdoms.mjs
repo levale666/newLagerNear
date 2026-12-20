@@ -1333,6 +1333,63 @@ export function kingdomsTurn(g, api) {
   }
 
   // 5b. Draft field armies (10% total pop / 20 + smith bonus up to 2x) at nearest city to each threat
+  const THREAT_RANGE = 15;
+  const nearestOf = (from, list) =>
+    list.reduce(
+      (a, b) => (!a || distance(from, b) < distance(from, a) ? b : a),
+      null,
+    );
+  const pickArmyTarget = (k, myCities, from) => {
+    const warWithPlayer = isAtWar(g, k.id, 0);
+    // Priority 1: Combat threats within 15 tiles of any kingdom city
+    // (monsters, hostile field armies, and hostile player parties on equal footing -> nearest)
+    const nearThreats = [
+      ...g.enemies.filter(
+        (e) =>
+          !e.plane &&
+          !e.gone &&
+          e.level > 0 &&
+          myCities.some((c) => distance(e, c) <= THREAT_RANGE),
+      ),
+      ...g.armies.filter(
+        (o) =>
+          o.level > 0 &&
+          !o.defense &&
+          isAtWar(g, k.id, o.factionId) &&
+          myCities.some((c) => distance(o, c) <= THREAT_RANGE),
+      ),
+      ...(warWithPlayer
+        ? surfaceParties.filter((p) =>
+            myCities.some((c) => distance(p, c) <= THREAT_RANGE),
+          )
+        : []),
+    ];
+    if (nearThreats.length) {
+      return { kind: "unit", target: nearestOf(from, nearThreats) };
+    }
+    if ((k.wars || []).length > 0) {
+      // Priority 2: War campaign at any distance (nearest enemy field army, player party, or enemy city)
+      const enemyCities = allCities().filter(
+        (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
+      );
+      const enemyArmies = [
+        ...g.armies.filter(
+          (o) => o.level > 0 && !o.defense && isAtWar(g, k.id, o.factionId),
+        ),
+        ...(warWithPlayer ? surfaceParties : []),
+      ];
+      const targetCity = nearestOf(from, enemyCities);
+      const targetArmy = nearestOf(from, enemyArmies);
+      if (
+        targetArmy &&
+        (!targetCity || distance(from, targetArmy) < distance(from, targetCity))
+      ) {
+        return { kind: "unit", target: targetArmy };
+      }
+      if (targetCity) return { kind: "city", target: targetCity };
+    }
+    return null;
+  };
   const draftFieldAt = (k, myCities, spawnCity) => {
     const pot = potentialDraft(g, k.id);
     if (pot.power < 1) return null;
@@ -1373,44 +1430,31 @@ export function kingdomsTurn(g, api) {
     );
     const warWithPlayer = isAtWar(g, k.id, 0);
     const threats = [];
-    for (const e of surfaceMonsters) {
+    const addThreat = (pos) => {
       let bestC = null,
         bestD = Infinity;
       for (const c of myCities) {
-        const d = distance(e, c);
+        const d = distance(pos, c);
         if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
           bestD = d;
           bestC = c;
         }
       }
-      if (bestD <= 8) threats.push({ pos: e, city: bestC, dist: bestD });
-    }
+      if (bestD <= THREAT_RANGE) threats.push({ pos, city: bestC, dist: bestD });
+    };
+    for (const e of surfaceMonsters) addThreat(e);
     if (warWithPlayer) {
-      for (const p of surfaceParties) {
-        let bestC = null,
-          bestD = Infinity;
-        for (const c of myCities) {
-          const d = distance(p, c);
-          if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
-            bestD = d;
-            bestC = c;
-          }
-        }
-        if (bestD <= 8) threats.push({ pos: p, city: bestC, dist: bestD });
-      }
+      for (const p of surfaceParties) addThreat(p);
     }
     for (const o of g.armies) {
-      if (o.level <= 0 || !isAtWar(g, k.id, o.factionId)) continue;
-      let bestC = null,
-        bestD = Infinity;
-      for (const c of myCities) {
-        const d = distance(o, c);
-        if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
-          bestD = d;
-          bestC = c;
-        }
+      if (o.level <= 0 || o.defense || !isAtWar(g, k.id, o.factionId)) continue;
+      addThreat(o);
+    }
+    if ((k.wars || []).length > 0) {
+      for (const ec of allCities()) {
+        if (ec.humans <= 0 || !isAtWar(g, k.id, ec.factionId || 0)) continue;
+        addThreat(ec);
       }
-      if (bestD <= 8) threats.push({ pos: o, city: bestC, dist: bestD });
     }
     threats.sort((a, b) => a.dist - b.dist);
     for (const th of threats) {
@@ -1418,18 +1462,23 @@ export function kingdomsTurn(g, api) {
         (m, a) => Math.min(m, distance(a, th.pos)),
         Infinity,
       );
-      if (th.dist < nearestArmyDist) {
-        const spawned = draftFieldAt(k, myCities, th.city);
-        if (!spawned) break;
-        fieldArmies.push(spawned);
-      }
+      if (th.dist >= nearestArmyDist) continue;
+      // Only spawn at th.city if an army created there would actually march toward th.pos
+      // (prevents infinite 1-army/turn conga lines when a closer threat pulls new armies away).
+      const picked = pickArmyTarget(k, myCities, th.city);
+      if (!picked || picked.target !== th.pos) continue;
+      const spawned = draftFieldAt(k, myCities, th.city);
+      if (!spawned) break;
+      fieldArmies.push(spawned);
     }
     if (fieldArmies.length === 0 && (k.wars || []).length > 0) {
       const warTargets = [
         ...allCities().filter(
           (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
         ),
-        ...g.armies.filter((o) => o.level > 0 && isAtWar(g, k.id, o.factionId)),
+        ...g.armies.filter(
+          (o) => o.level > 0 && !o.defense && isAtWar(g, k.id, o.factionId),
+        ),
         ...(warWithPlayer ? surfaceParties : []),
       ];
       let spawnCity = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
@@ -1456,11 +1505,6 @@ export function kingdomsTurn(g, api) {
     if (dx && (!dy || a.ai === 2 || (a.ai !== 3 && roll(g, 0, 1)))) a.x += dx;
     else if (dy) a.y += dy;
   };
-  const nearestOf = (from, list) =>
-    list.reduce(
-      (a, b) => (!a || distance(from, b) < distance(from, a) ? b : a),
-      null,
-    );
 
   const myPlayerTowns = new Set(factionCities(g, 0).map(c => c.id));
   for (const a of g.armies) {
@@ -1482,21 +1526,6 @@ export function kingdomsTurn(g, api) {
       a.level = 0;
       continue;
     }
-    // Priority 1: Threats (monsters + hostile player parties) within 15 tiles of any kingdom city
-    const nearThreats = [
-      ...g.enemies.filter(
-        (e) =>
-          !e.plane &&
-          !e.gone &&
-          e.level > 0 &&
-          myCities.some((c) => distance(e, c) <= 15),
-      ),
-      ...(isAtWar(g, k.id, 0)
-        ? surfaceParties.filter((p) =>
-            myCities.some((c) => distance(p, c) <= 15),
-          )
-        : []),
-    ];
     let moved = false;
     if (crusade) {
       // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
@@ -1558,28 +1587,11 @@ export function kingdomsTurn(g, api) {
         }
         moved = true;
       }
-    } else if (nearThreats.length) {
-      const m = nearestOf(a, nearThreats);
-      if (m && distance(a, m) > 0) stepToward(a, m);
-      moved = true;
-    } else if ((k.wars || []).length > 0) {
-      // Priority 2: March toward nearest enemy city (or enemy army / hostile player party)
-      const enemyCities = allCities().filter(
-        (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
-      );
-      const enemyArmies = [
-        ...g.armies.filter((o) => o.level > 0 && isAtWar(g, k.id, o.factionId)),
-        ...(isAtWar(g, k.id, 0) ? surfaceParties : []),
-      ];
-      const targetCity = nearestOf(a, enemyCities);
-      const targetArmy = nearestOf(a, enemyArmies);
-      const target =
-        targetArmy &&
-        (!targetCity || distance(a, targetArmy) < distance(a, targetCity))
-          ? targetArmy
-          : targetCity;
-      if (target) {
-        if (target === targetCity && distance(a, targetCity) <= 1) {
+    } else {
+      const plan = pickArmyTarget(k, myCities, a);
+      if (plan) {
+        if (plan.kind === "city" && distance(a, plan.target) <= 1) {
+          const targetCity = plan.target;
           // Besiege enemy city!
           if ((targetCity.factionId || 0) > 0) {
             const targetK = kingdomById(g, targetCity.factionId);
@@ -1634,8 +1646,8 @@ export function kingdomsTurn(g, api) {
               );
             }
           }
-        } else if (distance(a, target) > 0) {
-          stepToward(a, target);
+        } else if (distance(a, plan.target) > 0) {
+          stepToward(a, plan.target);
         }
         moved = true;
       }
