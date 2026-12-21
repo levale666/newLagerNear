@@ -156,12 +156,33 @@ function filtered(g, u, h) {
     : g.forge[u.tab];
   const fit = u.kind === "fit" && h && !(u.tab === "store" && u.recycle);
   const cls = fit ? h.weapon.equipmentClass : 0;
+  const cmp = u.tab === "store" || u.tab === "work" ? I.orderByStats : I.order;
   return list
     .filter(i => (u.tab !== "work" || I.craftable(i)) &&
       (fit
         ? i.equipmentClass === cls
         : (!u.kind || u.kind === "fit" || i.slot === u.kind || I.type(i) === Number(u.kind))))
-    .sort((a, b) => (u.tab === "work" ? Number(wornIds.has(b.id)) - Number(wornIds.has(a.id)) : 0) || I.order(a, b));
+    .sort((a, b) => (u.tab === "work" ? Number(wornIds.has(b.id)) - Number(wornIds.has(a.id)) : 0) || cmp(a, b));
+}
+
+function bestItemIds(list) {
+  const groups = new Map();
+  for (const q of list) {
+    if (!q || q.tier < 2) continue;
+    const key = `${q.tier}-${I.type(q)}-${q.sacred ? "s" : q.demonic ? "d" : "n"}`;
+    let grp = groups.get(key);
+    if (!grp) {
+      grp = { count: 0, best: q };
+      groups.set(key, grp);
+    }
+    grp.count++;
+    if (I.compareStats(q, grp.best) < 0) grp.best = q;
+  }
+  const ids = new Set();
+  for (const grp of groups.values()) {
+    if (grp.count >= 2 && grp.best) ids.add(grp.best.id);
+  }
+  return ids;
 }
 
 function reforgeGroups(g, kindFilter = "") {
@@ -204,7 +225,7 @@ export function openForge(g, ui, hero) {
 }
 
 function reset(u, selected = 0) {
-  Object.assign(u, { selected, donor: 0, picks: [], confirm: "" });
+  Object.assign(u, { selected, donor: 0, picks: [], confirm: "", bestMerged: null });
 }
 
 const heroClass = h => H.roleName(h.weapon.equipmentClass, lang);
@@ -346,27 +367,99 @@ function selection(g, u, h, i) {
       </div></div></div></div>`;
 }
 
+function bestMergePreview(g, i, plan) {
+  const count = plan.donors.length;
+  const k = I.type(i);
+  const donorRows = plan.donors.map(q => {
+    const origin = g.forge.store.includes(q) ? t("Хранилище", "Storage") : t("Кузня", "Smithy");
+    const takes = new Set(plan.donorTakes.get(q.id) || []);
+    const mods = I.sortedBonuses(q).map(({ b }) => {
+      const taken = takes.has(b.key);
+      return `<span class="ig-best-donor-mod${taken ? " is-taken" : ""}">${taken ? "✓ " : ""}${bonusLabel(b)}</span>`;
+    }).join("");
+    return `<div class="ig-best-donor">
+      <div class="ig-best-donor-head">${art(k, q)}<span><b>${title(k)} · T${q.tier}</b><small>${origin}</small></span></div>
+      <div class="ig-best-donor-mods">${mods}</div>
+    </div>`;
+  }).join("");
+  const resultRows = plan.changes.map(c => {
+    if (c.added) {
+      return `<span class="ig-best-stat is-new">${bonusLabel({ key: c.key, value: c.value })} <b>${t("новое", "new")}</b></span>`;
+    }
+    if (c.upgraded) {
+      return `<span class="ig-best-stat is-up">${bonusLabel({ key: c.key, value: c.value })} <b>+${c.value - c.oldValue}%</b> <small>(${t("было ", "was ")}${c.oldValue}%)</small></span>`;
+    }
+    return `<span class="ig-best-stat is-keep">${bonusLabel({ key: c.key, value: c.value })}</span>`;
+  }).join("");
+  const droppedNote = plan.dropped.length
+    ? `<small class="ig-best-dropped">${t("Заменяются: ", "Replaced: ")}${plan.dropped.map(bonusLabel).join(" · ")}</small>`
+    : "";
+  return `<div class="ig-best-preview" role="region" aria-label="${esc(t("Сделать лучший предмет", "Make best item"))}">
+    <div class="ig-best-preview-head">
+      <b>★ ${t("Сделать лучший предмет", "Make best item")}</b>
+      <span>${t("Будет слито доноров: ", "Donors to consume: ")}<b>${count}</b> · ${t("Бесплатно", "Free")}</span>
+    </div>
+    <small>${t(
+      "Доноры ниже исчезнут навсегда, а выбранный предмет получит лучшие доступные статы по приоритету. Заблокированные и надетые вещи не затрагиваются.",
+      "The donors below will be permanently consumed, and the selected item will receive the best available stats by priority. Locked and equipped items are never touched.",
+    )}</small>
+    <div class="ig-best-section">
+      <small>${t("Итоговые статы предмета", "Resulting item stats")}</small>
+      <div class="ig-best-stats">${resultRows}</div>
+      ${droppedNote}
+    </div>
+    <div class="ig-best-section">
+      <small>${t("Поглощаемые доноры (" + count + ")", "Donors to consume (" + count + ")")}</small>
+      <div class="ig-best-donors">${donorRows}</div>
+    </div>
+    <div class="ig-line">
+      ${button("bestMerge", t("Подтвердить слияние (×", "Confirm merge (×") + count + ")", "hammer", true, "primary")}
+      ${button("cancel", t("Отмена", "Cancel"))}
+    </div>
+  </div>`;
+}
+
 function mergePanel(g, u, i) {
   const wearer = I.owner(g, i);
-  const candidates = [...g.forge.pile, ...g.forge.store].filter(d => I.compatible(i, d));
+  const candidates = [...g.forge.pile, ...g.forge.store]
+    .filter(d => I.compatible(i, d))
+    .sort(I.orderByStats);
   const d = candidates.find(q => q.id === u.donor);
   const picks = d ? [...i.bonuses, ...d.bonuses] : [];
   const hasSiphonPick = !i.demonic || u.picks.some(x => picks[x]?.key === "soulSiphon");
   const canConfirmMerge = u.picks.length === i.tier - 1 && hasSiphonPick;
   const effA = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
   const effB = d?.demonEffect ? I.demonEffectInfo(d.demonEffect) : null;
+  const plan = !i.demonic ? I.bestMergePlan(g, i) : null;
+  const confirmingBest = u.confirm === "bestMerge" && !!plan?.ok;
+  const bestDone = u.bestMerged && u.bestMerged.id === i.id ? u.bestMerged : null;
+  const bestHeaderBtn = !i.demonic && candidates.length
+    ? (plan?.ok
+        ? button(
+            confirmingBest ? "cancel" : "ask:bestMerge",
+            "★ " + t("Сделать лучший предмет", "Make best item") + " (×" + plan.donors.length + ")",
+            "",
+            true,
+            confirmingBest ? "soft" : "primary ig-best-btn",
+          )
+        : plan?.reason === "alreadyBest"
+          ? `<span class="ig-best-status">★ ${t("Уже лучший среди доступных", "Already best available")}</span>`
+          : "")
+    : "";
   return `<div class="ig-work">
     <div>${card(i, wearer, i.slot, true)}
       <div class="ig-line">${lock(i)}${button("back", t("Другой предмет", "Change item"))}</div>
       <small>${wearer
         ? t("Предмет останется на герое — выберите донора справа, чтобы перенести нужные свойства.", "Stays equipped on the hero — pick a donor on the right to transfer desired bonuses.")
         : t("Выберите донора того же вида и тира справа, чтобы оставить нужные свойства и выжечь лишние.", "Pick a donor of the same type and tier on the right to keep the bonuses you want.")}</small>
-    </div><div><h3>${t("Слияние статов (2 → 1)", "Stat merge (2 → 1)")}</h3>
+    </div><div><div class="ig-merge-head"><h3>${t("Слияние статов (2 → 1)", "Stat merge (2 → 1)")}</h3>${bestHeaderBtn}</div>
+    ${bestDone ? `<div class="ig-best-done">★ ${t("Готово! Слито доноров: ", "Done! Merged donors: ")}<b>${bestDone.count}</b> — ${t("предмет получил лучшие доступные статы.", "the item now has the best available stats.")}</div>` : ""}
+    ${confirmingBest ? bestMergePreview(g, i, plan) : ""}
     ${!candidates.length
       ? t("Нет донора. Нужен незаблокированный предмет того же вида и тира в кузне или хранилище.",
         "No donor. Unlock an item of the same type and tier in the smithy or storage.")
-      : `<small>${t("Донор исчезнет. Выберите предмет.", "The donor will be consumed. Choose one.")}</small>
-        <div class="ig-donors">${candidates.map(q => itemButton(g, q, d === q, true, "donor")).join("")}</div>
+      : confirmingBest ? "" : `<small>${t("Донор исчезнет. Доноры отсортированы по приоритету статов.", "The donor will be consumed. Donors are sorted by stat priority.")}</small>
+        <div class="ig-donors">${candidates.map((q, idx) => itemButton(g, q, d === q, true, "donor", idx === 0 && candidates.length >= 2)).join("")}</div>
         ${d ? `<h4>${t("Оставить свойства", "Keep bonuses")} · ${u.picks.length}/${i.tier - 1}</h4>
           ${i.demonic ? `<div class="ig-demon-merge-note">${t(
             "Демоническое слияние: «Высасывание жизни» обязательно должно быть выбрано (нельзя удалить — только усилить).",
@@ -444,10 +537,13 @@ function demonicForgePanel(g, u) {
     </div>`;
 }
 
-function itemButton(g, i, on, source, action = "item") {
+function itemButton(g, i, on, source, action = "item", isBest = false) {
   const isWorn = source && !g.forge.store.includes(i) && !g.forge.pile.includes(i);
   const origin = source ? (g.forge.store.includes(i) ? t("Хранилище", "Storage") : g.forge.pile.includes(i) ? t("Кузня", "Smithy") : t("Надето", "Equipped")) : "";
-  return `<button class="ig-item${isWorn ? " ig-is-worn" : ""}" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}${isWorn ? "\n" + t("Надето на герое (останется надетым)", "Equipped on hero (stays equipped)") : ""}">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null)}</button>`;
+  const head = origin || isBest
+    ? `<span class="ig-item-head">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${isBest ? '<span class="ig-best-badge">★ ' + t("Лучший", "Best") + "</span>" : ""}</span>`
+    : "";
+  return `<button class="ig-item${isWorn ? " ig-is-worn" : ""}${isBest ? " ig-is-best" : ""}" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}${isBest ? "\n★ " + t("Лучший в своей группе по приоритету статов", "Best in group by stat priority") : ""}${isWorn ? "\n" + t("Надето на герое (останется надетым)", "Equipped on hero (stays equipped)") : ""}">${head}${card(i, source ? I.owner(g, i) : null)}</button>`;
 }
 
 function storageBatch(list, rule) {
@@ -624,10 +720,11 @@ export function forgeDialog(g, ui) {
       </div></div>`
     : "";
   const hint = work && workMode === "merge"
-    ? t("Выберите предмет тира 2 или выше, чтобы объединить его статы с донором того же вида и тира.", "Choose a tier 2+ item to merge its bonuses with a donor of the same type and tier.")
+    ? t("Выберите предмет тира 2 или выше, чтобы объединить его статы с донором того же вида и тира. Предметы отсортированы по приоритету статов.", "Choose a tier 2+ item to merge its bonuses with a donor of the same type and tier. Items are sorted by stat priority.")
     : u.tab === "pile"
       ? t("Через Врата пройдут только надетые вещи и хранилище. Сверх 150 вещей слабейшие без замка уйдут в утиль.", "Only equipped and stored items cross the gate. Above 150 items the weakest unlocked ones are recycled.")
       : "";
+  const bestIds = u.tab === "store" || (work && workMode === "merge") ? bestItemIds(list) : new Set();
   const viewMode = VIEW_MODES.includes(u.view) ? u.view : "full";
   const fitActive = u.kind === "fit" && !!h && !batch && !(work && workMode === "reforge");
   const fitClass = fitActive ? h.weapon.equipmentClass : 0;
@@ -657,7 +754,7 @@ export function forgeDialog(g, ui) {
     ${i ? selection(g, u, h, i) : ""}
     ${filters}
     ${hint ? '<div class="ig-hint">' + hint + "</div>" : ""}
-    <div class="ig-grid ig-view-${viewMode}">${list.map(q => itemButton(g, q, i === q, work)).join("")}</div>
+    <div class="ig-grid ig-view-${viewMode}">${list.map(q => itemButton(g, q, i === q, work, "item", bestIds.has(q.id))).join("")}</div>
     ${list.length ? "" : '<p class="ig-empty">' + (u.kind ? t("Нет предметов по фильтру.", "No matching items.") : u.tab === "pile" ? t("Пока пусто. Кузницы королевства работают каждое утро вне осады.", "Empty for now. Kingdom smithies work at dawn unless besieged.") : t("Пока нет предметов.", "No items yet.")) + "</p>"}`}
   </div>`;
 }
@@ -873,7 +970,7 @@ export function handleForge(g, ui, cmd, arg) {
       if (I.craftable(i) && I.maximum(g)) { u.tab = "work"; u.workMode = "merge"; }
       break;
     case "back": reset(u); break;
-    case "donor": u.donor = n; u.picks = []; break;
+    case "donor": u.donor = n; u.picks = []; u.bestMerged = null; break;
     case "pick": {
       const d = find(g, u.donor);
       if (!i || !d) return;
@@ -885,6 +982,16 @@ export function handleForge(g, ui, cmd, arg) {
     case "merge":
       if (confirm === "merge" && i && I.merge(g, i, find(g, u.donor), u.picks, () => W.random(g))) { reset(u, i.id); changed = true; }
       break;
+    case "bestMerge": {
+      if (confirm !== "bestMerge" || !i || i.demonic) return;
+      const res = I.applyBestMerge(g, i);
+      if (res) {
+        reset(u, i.id);
+        u.bestMerged = { id: i.id, count: res.consumed };
+        changed = true;
+      }
+      break;
+    }
   }
   const cur = selectedHero(g, u);
   if (changed && cur) H.syncHealth(W.crew(g));

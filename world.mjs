@@ -65,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14";
+export const VERSION = "0.14a";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -3441,9 +3441,19 @@ function changeFavor(k, amount) {
 // Recompute from the live world so dead or departed targets cannot be cashed twice.
 export function monsterOrders(g, enemies = g.enemies) {
   if (!g.kingdoms?.length) return [];
-  const realms = new Map(g.kingdoms.map(k => [k.id, {
-    kingdom: k, towns: [], strongest: 0, budget: 0,
-  }]));
+  const realms = new Map(
+    g.kingdoms
+      .filter((k) => !isHegemon(g, k.id))
+      .map((k) => [
+        k.id,
+        {
+          kingdom: k,
+          towns: [],
+          strongest: 0,
+          budget: 0,
+        },
+      ]),
+  );
   for (const c of g.sites) {
     const info = realms.get(c.factionId);
     if (!info || c.type !== "city" || c.humans <= 0) continue;

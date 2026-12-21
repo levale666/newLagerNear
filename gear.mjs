@@ -103,6 +103,23 @@ const ATTR_KEYS = ["", "str", "dex", "mag"];
 export const fresh = () => ({ pile: [], store: [], next: 1, work: 0, autoTier: 0, notifyTier: 3 });
 export const type = i => i.equipmentClass + (i.slot === "armour" ? 3 : 0);
 export const order = (a, b) => b.tier - a.tier || type(a) - type(b) || b.id - a.id;
+export function compareStats(a, b) {
+  const prio = bonusPriority(a);
+  for (const key of prio) {
+    const diff = value(b, key) - value(a, key);
+    if (diff) return diff;
+  }
+  const siphonDiff = value(b, "soulSiphon") - value(a, "soulSiphon");
+  if (siphonDiff) return siphonDiff;
+  return 0;
+}
+export const orderByStats = (a, b) =>
+  b.tier - a.tier ||
+  type(a) - type(b) ||
+  Number(!!b.sacred) - Number(!!a.sacred) ||
+  Number(!!b.demonic) - Number(!!a.demonic) ||
+  compareStats(a, b) ||
+  b.id - a.id;
 export const smiths = g => g.sites.filter(c => c.type === "city" && !(c.factionId > 0) && c.resourseLevel.ore > 0);
 export const maximum = g => smiths(g).reduce((n, c) => Math.max(n, c.resourseLevel.ore), 0);
 export const inTown = g => {
@@ -417,6 +434,138 @@ export function merge(g, i, d, indices, rng = Math.random) {
   }
   remove(listOf(g, d), d);
   return true;
+}
+
+// Compute the optimal stat-priority merge plan for a non-demonic craftable item
+// using the minimum number of unlocked compatible donors from Smithy & Storage.
+export function bestMergePlan(g, baseItem) {
+  if (!baseItem || !craftable(baseItem) || !maximum(g) || !canWork(g, baseItem)) {
+    return { ok: false, reason: "unavailable", donors: [], bonuses: [], changes: [] };
+  }
+  if (baseItem.demonic) {
+    return { ok: false, reason: "demonic", donors: [], bonuses: [], changes: [] };
+  }
+  const donors = [...g.forge.pile, ...g.forge.store].filter(d => compatible(baseItem, d));
+  if (!donors.length) {
+    return { ok: false, reason: "noDonors", donors: [], bonuses: [], changes: [] };
+  }
+  const need = baseItem.tier - 1;
+  const prio = bonusPriority(baseItem);
+  const all = [baseItem, ...donors];
+  const maxVal = {};
+  for (const key of prio) {
+    let best = 0;
+    for (const q of all) {
+      const v = value(q, key);
+      if (v > best) best = v;
+    }
+    maxVal[key] = best;
+  }
+  const target = prio
+    .filter(k => maxVal[k] > 0)
+    .slice(0, need)
+    .map(k => ({ key: k, value: maxVal[k] }));
+  const missing = target.filter(t => value(baseItem, t.key) < t.value);
+  if (!missing.length) {
+    return { ok: false, reason: "alreadyBest", donors: [], bonuses: target, changes: [] };
+  }
+  const inPile = new Set(g.forge.pile);
+  const weakestFirst = (a, b) =>
+    compareStats(b, a) ||
+    Number(inPile.has(b)) - Number(inPile.has(a)) ||
+    a.id - b.id;
+
+  const byMask = new Map();
+  for (const d of donors) {
+    let mask = 0;
+    for (let j = 0; j < missing.length; j++) {
+      if (value(d, missing[j].key) === missing[j].value) mask |= 1 << j;
+    }
+    if (!mask) continue;
+    const prev = byMask.get(mask);
+    if (!prev || weakestFirst(d, prev) < 0) byMask.set(mask, d);
+  }
+
+  const fullMask = (1 << missing.length) - 1;
+  const dp = new Array(fullMask + 1).fill(null);
+  dp[0] = [];
+  for (const [m, d] of byMask.entries()) {
+    for (let s = 0; s <= fullMask; s++) {
+      if (!dp[s]) continue;
+      const ns = s | m;
+      if (ns === s) continue;
+      const cand = [...dp[s], d];
+      const cur = dp[ns];
+      if (!cur || cand.length < cur.length) {
+        dp[ns] = cand;
+      } else if (cand.length === cur.length) {
+        const aSorted = cand.slice().sort(weakestFirst);
+        const bSorted = cur.slice().sort(weakestFirst);
+        for (let k = 0; k < aSorted.length; k++) {
+          const cmp = weakestFirst(aSorted[k], bSorted[k]);
+          if (cmp !== 0) {
+            if (cmp < 0) dp[ns] = cand;
+            break;
+          }
+        }
+      }
+    }
+  }
+  const chosenDonors = dp[fullMask];
+  if (!chosenDonors || !chosenDonors.length) {
+    return { ok: false, reason: "alreadyBest", donors: [], bonuses: target, changes: [] };
+  }
+  const totalCost = mergePrice(baseItem) * chosenDonors.length;
+  const donorTakes = new Map(chosenDonors.map(d => [d.id, []]));
+  const changes = target.map(t => {
+    const oldValue = value(baseItem, t.key);
+    let sourceId = baseItem.id;
+    if (oldValue < t.value) {
+      const provider = chosenDonors.find(d => value(d, t.key) === t.value);
+      if (provider) {
+        sourceId = provider.id;
+        donorTakes.get(provider.id).push(t.key);
+      }
+    }
+    return {
+      key: t.key,
+      oldValue,
+      value: t.value,
+      upgraded: oldValue > 0 && t.value > oldValue,
+      added: oldValue === 0,
+      sourceId,
+    };
+  });
+  const dropped = (baseItem.bonuses || [])
+    .filter(b => !target.some(t => t.key === b.key))
+    .map(b => ({ key: b.key, value: b.value }));
+  return {
+    ok: true,
+    donors: chosenDonors,
+    donorTakes,
+    bonuses: target,
+    changes,
+    dropped,
+    cost: totalCost,
+  };
+}
+
+export function applyBestMerge(g, baseItem) {
+  const plan = bestMergePlan(g, baseItem);
+  if (!plan.ok || g.gold < plan.cost) return null;
+  g.gold -= plan.cost;
+  baseItem.bonuses = sortedBonuses({
+    ...baseItem,
+    bonuses: plan.bonuses.map(b => ({ key: b.key, value: b.value })),
+  }).map(({ b }) => b);
+  for (const d of plan.donors) {
+    remove(listOf(g, d), d);
+  }
+  return {
+    consumed: plan.donors.length,
+    bonuses: baseItem.bonuses,
+    changes: plan.changes,
+  };
 }
 
 // Free 3-to-1 tier promotion: 3 unlocked items of the same slot (weapon or armour) and same tier (T1–T4).
