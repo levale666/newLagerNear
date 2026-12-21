@@ -711,12 +711,16 @@ export function mountMap(canvas, g, events) {
           ? rawSpot
           : null,
       enemy = veilVis ? enemyAt(g, cell) : null;
+    const biomeLabel = NAMES.terrain[tile(g, cell)][lang === "ru" ? 0 : 1];
     const title = known
       ? spot
         ? siteName(spot, lang)
-        : NAMES.terrain[tile(g, cell)][lang === "ru" ? 0 : 1]
+        : biomeLabel
       : t("Туман войны", "Unexplored");
-    const info = [title, cell.x + ", " + cell.y];
+    const info =
+      known && spot?.type === "city"
+        ? [title, biomeLabel]
+        : [title, cell.x + ", " + cell.y];
     if (known && hasRoad(g, cell)) info.push(t("Дорога", "Road"));
     if (known && spot?.capital) info.push(t("Центр снабжения", "Supply focus"));
     if (known && spot?.type === "city" && spot.factionId > 0) {
@@ -728,8 +732,7 @@ export function mountMap(canvas, g, events) {
           ? t("⚔ Война", "⚔ At war")
           : t("Мир · торговля и отдых", "Peace · trade & rest"),
       );
-    } else if (known && spot?.type === "city")
-      info.push(t("Обзор ", "Vision ") + cityVision(spot));
+    }
     if (known && liveVis) {
       const ka = armyAt(g, cell);
       if (ka) {
@@ -787,7 +790,7 @@ export function mountMap(canvas, g, events) {
       if (levels.length)
         info.push(
           (cellArmy
-            ? "⚑ " + armyName(cellArmy, lang) + " (×" + cellArmy.members.length + ") · "
+            ? "⚑ " + armyName(cellArmy, lang, g) + " (×" + cellArmy.members.length + ") · "
             : t("⚑ Отряды · ", "⚑ Companies · ")) + levels.join("+"),
         );
     }
@@ -1589,11 +1592,9 @@ export function mountMap(canvas, g, events) {
               ? "⚑"
               : souls
                 ? "✦"
-                : cellArmy
-                  ? "⚑×" + cellArmy.members.length
-                  : ally
-                    ? "⚑"
-                    : "⛨";
+                : ally
+                  ? "⚑"
+                  : "⛨";
         const ink = boss
           ? "#ffd9f2"
           : enemy || kArmyHostile
@@ -1660,7 +1661,7 @@ export function mountMap(canvas, g, events) {
         labels.push([
           x,
           y + (groups.length ? 0 : z * 0.4),
-          t("Дороги ", "Roads ") + v.resourseLevel.stones,
+          t("Логистика ", "Logistics ") + v.resourseLevel.stones,
           "#ffe2a0",
           "#132534",
         ]);

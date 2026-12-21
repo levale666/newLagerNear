@@ -19,8 +19,8 @@ export const benefit = (k) =>
       "Wood speeds up population growth",
     ),
     stones: t(
-      "Камень связывает поселения дорогами",
-      "Stone connects towns by road",
+      "Камень развивает логистику и связывает поселения",
+      "Stone develops logistics and connects towns",
     ),
     herbs: t(
       "Травы ускоряют лечение на отдыхе",
@@ -171,7 +171,7 @@ export const chapters = () => [
   t("Новый дом", "A new home"),
   t("Первая угроза", "First threat"),
   t("Сталь и мастерство", "Steel and craft"),
-  t("Города и дороги", "Towns and roads"),
+  t("Города и логистика", "Towns and logistics"),
   t("За Пеленой", "Beyond the Veil"),
 ];
 export function completed(g) {
@@ -513,8 +513,8 @@ export function advice(g) {
           : t("Найдите равнину", "Find the plains"),
         second
           ? t(
-              "Желательно в двух шагах от первого. Тогда хватит дорог 2-го уровня.",
-              "Aim for two steps from home so level 2 roads can connect them.",
+              "Желательно в двух шагах от первого. Тогда хватит логистики 2-го уровня.",
+              "Aim for two steps from home so level 2 logistics can connect them.",
             )
           : t(
               "Для еды ищите богатую равнину. При ×2 жители добудут в среднем в 10 раз больше, чем при ×0,2.",
@@ -575,7 +575,7 @@ export function advice(g) {
     const reason =
       (key === "stones"
         ? named(s) +
-          t(" · дороги ", " · roads ") +
+          t(" · логистика ", " · logistics ") +
           s.resourseLevel.stones +
           " → " +
           (s.resourseLevel.stones + 1)
@@ -734,18 +734,18 @@ export function advice(g) {
       const names = named(source) + " ↔ " + named(dest);
       if (linked && !j.roadRead)
         return goal(
-          t("Города соединены", "Road connected"),
+          t("Города соединены", "Towns connected"),
           names +
             ". " +
             (threatened(g, source)
               ? t(
-                  "Дорога построена, но осада остановила обмен.",
-                  "Road built. Siege suspends trade.",
+                  "Логистика налажена, но осада остановила обмен.",
+                  "Logistics linked. Siege suspends trade.",
                 )
               : source.capital
                 ? t(
-                    "Ресурсы перенаправляются в этот город по дороге.",
-                    "Supplies are redirected into this town along this road.",
+                    "Ресурсы перенаправляются в этот город по сети логистики.",
+                    "Supplies are redirected into this town via logistics.",
                   )
                 : t(
                     "Теперь города делят запасы каждое утро. Можно выбрать следующую цель.",
@@ -761,7 +761,7 @@ export function advice(g) {
         const task =
           waitUpgrade(source, "stones") || material("stones", source);
         const head =
-          names + t(" · дороги ", " · roads ") + level + "/" + need + ". ";
+          names + t(" · логистика ", " · logistics ") + level + "/" + need + ". ";
         const step =
           t("До уровня ", "For level ") +
           (level + 1) +
@@ -915,11 +915,16 @@ export function cargo(p) {
     .join(" · ");
 }
 export function delivery(g, c) {
-  const p = party(g);
-  if (!sum(p.res)) return t("Рюкзаки пусты. Соберите местный ресурс.", "Bags empty. Gather local supplies.");
-  const ready = W.RES.filter(k => p.res[k] && c.resourseCurrent[k] < c.resourseNeed[k] &&
-    p.res[k] + c.resourseCurrent[k] >= c.resourseNeed[k]);
-  return t("Весь груз: ", "Entire cargo: ") + cargo(p) +
+  const army = W.activeArmy(g);
+  const members = army ? W.armyParties(g, army) : [party(g)];
+  const totalRes = {};
+  for (const k of W.RES) {
+    totalRes[k] = members.reduce((n, q) => n + (q.res[k] || 0), 0);
+  }
+  if (!sum(totalRes)) return t("Рюкзаки пусты. Соберите местный ресурс.", "Bags empty. Gather local supplies.");
+  const ready = W.RES.filter(k => totalRes[k] && c.resourseCurrent[k] < c.resourseNeed[k] &&
+    totalRes[k] + c.resourseCurrent[k] >= c.resourseNeed[k]);
+  return t("Весь груз: ", "Entire cargo: ") + cargo({ res: totalRes }) +
     (ready.length && !c.hub && !townBlock(g,c)
       ? "<br>" + t("Даст прирост: ", "Will upgrade: ") + ready.map(k => resource(k)).join(", ") : "");
 }
@@ -933,7 +938,7 @@ export function journalEntry(e) {
   // Older journals only have translated messages.
   const kind = ["battle","contact","siege"].includes(e.kind) || /Победа|Поражение|противник|атакой|Бой ополчения|разрушено|монстр|Страж (печати|врат)/i.test(e.ru) ? "battle" :
     e.kind==="heal" || /отдыхал|лечение отряда/i.test(e.ru) ? "heal" :
-    e.kind==="build" || /Основано|Назначена столица|Ресурсы перенаправлены| · (Продовольствие|Дороги|Рост поселения|Лечение|Кузница|Оборона|Ремесло) \d/.test(e.ru) ? "build" :
+    e.kind==="build" || /Основано|Назначена столица|Ресурсы перенаправлены| · (Продовольствие|Дороги|Логистика|Рост поселения|Лечение|Кузница|Оборона|Ремесло) \d/.test(e.ru) ? "build" :
     /Собрано|доставлено|подношение/i.test(e.ru) ? "stock" :
     /Начался день/.test(e.ru) ? "time" : "event";
   return reportLine(kind,esc(e[lang]));
@@ -1213,8 +1218,8 @@ export function roadmap(g, plan) {
       [
         done[4],
         t(
-          "Камень развивает дороги. Со 2-го уровня они связывают близкие города.",
-          "Stone builds roads. Level 2 connects nearby towns.",
+          "Камень развивает логистику. Со 2-го уровня она связывает близкие города.",
+          "Stone develops logistics. Level 2 connects nearby towns.",
         ),
       ],
       [
@@ -1324,7 +1329,7 @@ export function roadmap(g, plan) {
       ? "<h3>" + t("По желанию", "Optional paths") + "</h3>" : "") +
     (townsReady(g)
       ? side(
-          t("Дороги и перенаправление ресурсов", "Roads and supply focus"),
+          t("Логистика и перенаправление ресурсов", "Logistics and supply focus"),
           t(
             "Обычно города делят запасы поровну. «Перенаправить ресурсы» стягивает всё в один город для рывка, но останавливает улучшения и подачу еды в остальные — включайте точечно и потом отключайте. Склад просто копит ресурсы.",
             "Normally towns share supplies evenly. «Redirect supplies» pulls everything into one town for a quick boost, pausing upgrades and food supply to others — use it selectively, then disable. Hubs just stockpile supplies.",
@@ -1501,9 +1506,5 @@ export function network(g, s) {
         (food + 1 - stocks.food)
       : t("Еды в запасе — ", "Food stored — ") + stocks.food;
   return `<section class="supply"><div><b>${named(s)} · ${resource(W.RES[tile(g, s)])} ×${g.rich[idx(s.x, s.y, g)] / 5}</b><p>${status} · ${t("расход в день ", "daily use ")}${food}</p>
-   ${t("Дороги ур. ", "Roads Lv. ")}${r}</div><details><summary>${t("Как соединить города", "Connecting towns")}</summary>
- <p>${t("Если до соседа три клетки вправо и две вверх, достаточно дорог уровня 5 в любом из двух городов. Для соседних клеток нужен минимум уровень 2. Одинаковые уровни тоже подходят.", "Three tiles right and two up require level 5 roads in either town. Even adjacent towns need at least level 2. Equal levels work too.")}</p>
- <p>${t("Золотые линии показывают маршруты снабжения. В обычном режиме города делят запасы каждое утро.", "Gold lines show supply routes. Normally towns share their stocks each morning.")}</p></details>
- <details><summary>${t("Когда перенаправлять ресурсы", "When to redirect supplies")}</summary>
- <p>${t("В этом режиме улучшается только выбранный город: он забирает материалы и три четверти еды с равнин по прямым дорогам, а развитие остальных городов ставится на паузу. Удобно включать точечно для ускорения одного города и потом отключать.", "Only the focused town upgrades: it pulls all materials and three quarters of food from plains along direct roads while other towns pause upgrades. Best used selectively to boost one town, then turned off.")}</p></details></section>`;
+   ${t("Логистика ур. ", "Logistics Lv. ")}${r}</div></section>`;
 }

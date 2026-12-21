@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14ca";
+export const VERSION = "0.14cb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -92,7 +92,7 @@ export const NAMES = {
   ],
   facilities: [
     ["Продовольствие", "Provisions"],
-    ["Дороги", "Roads"],
+    ["Логистика", "Logistics"],
     ["Рост поселения", "Housing"],
     ["Лечение", "Healing"],
     ["Кузница", "Smithy"],
@@ -300,8 +300,16 @@ export function armyParties(g, army) {
   const byId = new Map(g.parties.map((p) => [p.id, p]));
   return army.members.map((id) => byId.get(id)).filter(Boolean);
 }
-export function armyName(army, lang) {
-  return army?.name || (lang === "ru" ? "Армия " : "Army ") + army.id;
+export function armyName(army, lang, g = null) {
+  if (army?.name) return army.name;
+  if (g && playerArmies(g).length <= 1) return lang === "ru" ? "Армия" : "Army";
+  const list = g ? playerArmies(g) : null;
+  const num =
+    (Number.isInteger(army?.number) && army.number > 0 ? army.number : 0) ||
+    (list ? list.indexOf(army) + 1 : 0) ||
+    army?.id ||
+    1;
+  return (lang === "ru" ? "Армия " : "Army ") + num;
 }
 export function pruneArmies(g) {
   if (!g) return [];
@@ -333,6 +341,22 @@ export function pruneArmies(g) {
     if (members.length >= 2) {
       a.members = members;
       kept.push(a);
+    }
+  }
+  const usedNums = new Set();
+  for (const a of kept) {
+    if (Number.isInteger(a.number) && a.number > 0 && !usedNums.has(a.number)) {
+      usedNums.add(a.number);
+    } else {
+      a.number = 0;
+    }
+  }
+  for (const a of kept) {
+    if (!a.number) {
+      let n = 1;
+      while (usedNums.has(n)) n++;
+      a.number = n;
+      usedNums.add(n);
     }
   }
   g.playerArmies = kept;
@@ -413,15 +437,18 @@ export function formArmy(g, partyIds) {
     a.members = a.members.filter((id) => !moving.has(id));
   pruneArmies(g);
   const maxId = g.playerArmies.reduce((m, a) => Math.max(m, a.id), 0);
-  g.nextArmy = Math.max(g.nextArmy || 1, maxId + 1);
-  const army = { id: g.nextArmy++, members: ids };
+  g.nextPlayerArmy = Math.max(g.nextPlayerArmy || 1, maxId + 1);
+  const usedNums = new Set(g.playerArmies.map((a) => a.number).filter((n) => n > 0));
+  let num = 1;
+  while (usedNums.has(num)) num++;
+  const army = { id: g.nextPlayerArmy++, number: num, members: ids };
   g.playerArmies.push(army);
   g.selectedArmy = army.id;
   g.selected = ids[0];
   return done(
     g,
-    "Сформирована " + armyName(army, "ru") + " (" + ids.length + " отр.).",
-    "Formed " + armyName(army, "en") + " (" + ids.length + " companies).",
+    "Сформирована " + armyName(army, "ru", g) + " (" + ids.length + " отр.).",
+    "Formed " + armyName(army, "en", g) + " (" + ids.length + " companies).",
     { armyId: army.id },
   );
 }
@@ -453,8 +480,8 @@ export function joinArmy(g, armyId, partyIds) {
   g.selected = army.members[0];
   return done(
     g,
-    armyName(army, "ru") + " пополнена (" + army.members.length + " отр.).",
-    armyName(army, "en") + " reinforced (" + army.members.length + " companies).",
+    armyName(army, "ru", g) + " пополнена (" + army.members.length + " отр.).",
+    armyName(army, "en", g) + " reinforced (" + army.members.length + " companies).",
     { armyId: army.id },
   );
 }
@@ -462,8 +489,8 @@ export function leaveArmy(g, partyId, silent = false) {
   const id = Number(partyId);
   const army = armyOf(g, id);
   if (!army) return { ok: false };
-  const labelRu = armyName(army, "ru"),
-    labelEn = armyName(army, "en");
+  const labelRu = armyName(army, "ru", g),
+    labelEn = armyName(army, "en", g);
   const p = g.parties.find((q) => q.id === id);
   army.members = army.members.filter((m) => m !== id);
   const dissolved = army.members.length < 2;
@@ -490,8 +517,8 @@ export function leaveArmy(g, partyId, silent = false) {
 export function disbandArmy(g, armyId) {
   const army = armyById(g, armyId);
   if (!army) return { ok: false };
-  const labelRu = armyName(army, "ru"),
-    labelEn = armyName(army, "en");
+  const labelRu = armyName(army, "ru", g),
+    labelEn = armyName(army, "en", g);
   g.playerArmies = g.playerArmies.filter((a) => a !== army);
   if (g.selectedArmy === army.id) g.selectedArmy = null;
   return done(g, labelRu + " распущена.", labelEn + " disbanded.");
@@ -1261,7 +1288,7 @@ const FAIL = {
     "A road is already paved on this tile.",
   ),
   cityRoad: pair(
-    "В поселении уже действуют городские дороги.",
+    "В поселении передвижение уже ускорено.",
     "Settlements already speed up travel.",
   ),
   bossAlive: pair(
@@ -1776,13 +1803,13 @@ export function move(g, x, y) {
     if (foe)
       return done(
         g,
-        armyName(army, "ru") +
+        armyName(army, "ru", g) +
           " (" +
           members.length +
           " отр.) · Столкновение · Сила врага " +
           foe.level +
           ". Готов групповой бой.",
-        armyName(army, "en") +
+        armyName(army, "en", g) +
           " (" +
           members.length +
           " companies) · Encounter · Enemy strength " +
@@ -2907,7 +2934,7 @@ export function act(g, key) {
       }
       return done(
         g,
-        armyName(army, "ru") +
+        armyName(army, "ru", g) +
           " (" +
           count +
           " отр.) · Собрано: " +
@@ -2921,7 +2948,7 @@ export function act(g, key) {
           ", " +
           p.y +
           ").",
-        armyName(army, "en") +
+        armyName(army, "en", g) +
           " (" +
           count +
           " companies) · Gathered " +
@@ -2960,13 +2987,13 @@ export function act(g, key) {
       if (isShadow(p)) {
         return done(
           g,
-          armyName(army, "ru") +
+          armyName(army, "ru", g) +
             " (" +
             count +
             " отр.) · Снятие усталости (без лечения) · до " +
             maxH +
             " ч.",
-          armyName(army, "en") +
+          armyName(army, "en", g) +
             " (" +
             count +
             " companies) · Fatigue recovery (no healing) · up to " +
@@ -2976,13 +3003,13 @@ export function act(g, key) {
       }
       return done(
         g,
-        armyName(army, "ru") +
+        armyName(army, "ru", g) +
           " (" +
           count +
           " отр.) · Отдых и лечение · " +
           (key === "camp" ? "5" : "до " + maxH) +
           " ч.",
-        armyName(army, "en") +
+        armyName(army, "en", g) +
           " (" +
           count +
           " companies) · Rest and healing · " +
@@ -3001,12 +3028,12 @@ export function act(g, key) {
       }
       return done(
         g,
-        armyName(army, "ru") +
+        armyName(army, "ru", g) +
           " (" +
           members.length +
           " отр.) шагнула в Разрыв — в мир за Пеленой!" +
           (cleared > 0 ? " Очищено силы Пелены: " + cleared + "." : ""),
-        armyName(army, "en") +
+        armyName(army, "en", g) +
           " (" +
           members.length +
           " companies) stepped through the Tear into the Shadow World!" +
@@ -3042,13 +3069,13 @@ export function act(g, key) {
       const foe = members.map((q) => blockingEnemy(g, q)).find(Boolean);
       return done(
         g,
-        armyName(army, "ru") +
+        armyName(army, "ru", g) +
           " (" +
           members.length +
           " отр.) вышла из Пелены обратно в мир." +
           (banked > 0 ? " Добыто Тёмной Эссенции: +" + banked + "." : "") +
           (foe ? " Столкновение с врагом силы " + foe.level + "!" : ""),
-        armyName(army, "en") +
+        armyName(army, "en", g) +
           " (" +
           members.length +
           " companies) emerged from the Shadow World back to the surface." +

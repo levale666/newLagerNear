@@ -1093,8 +1093,8 @@ function drawDialog() {
       body =
         "<p>" +
         t(
-          "Рекомендуется включать этот режим точечно — чтобы быстро вытянуть один приоритетный город, а затем отключать. Пока перенаправление активно, остальные поселения не улучшаются и не получают еду по дорогам.",
-          "Use this mode selectively to boost one priority town, then turn it off. While redirection is active, other settlements stop upgrading and receive no food by road.",
+          "Рекомендуется включать этот режим точечно — чтобы быстро вытянуть один приоритетный город, а затем отключать. Пока перенаправление активно, остальные поселения не улучшаются и не получают еду по сети логистики.",
+          "Use this mode selectively to boost one priority town, then turn it off. While redirection is active, other settlements stop upgrading and receive no food via logistics.",
         ) +
         "</p>" +
         btn("close", t("Понятно", "Got it"), "check", "primary");
@@ -1461,7 +1461,7 @@ function drawDialog() {
         active = W.activeArmy(g),
         err = W.can(g, "move", c),
         stepCost = active ? W.armyMoveCost(g, active, c) : W.moveCost(g, p, c),
-        moverLabel = active ? W.armyName(active, lang) : W.partyName(p, lang),
+        moverLabel = active ? W.armyName(active, lang, g) : W.partyName(p, lang),
         s = W.siteAt(g, { ...c, plane: p.plane ? 1 : 0 }),
         onTile = g.parties.filter(
           (q) =>
@@ -1478,7 +1478,7 @@ function drawDialog() {
             btn(
               "selectArmy:" + qa.id,
               t("Выбрать ", "Select ") +
-                esc(W.armyName(qa, lang)) +
+                esc(W.armyName(qa, lang, g)) +
                 " (×" +
                 qa.members.length +
                 ")",
@@ -1515,17 +1515,6 @@ function drawDialog() {
           "primary",
           err ? "disabled" : "",
         ) +
-        (onTile.length
-          ? btn(
-              "crossJoin",
-              t("Перейти и в армию", "Move & join army") +
-                " · " +
-                hr(stepCost),
-              "link",
-              "soft",
-              err ? "disabled" : "",
-            )
-          : "") +
         (err ? "<small>" + esc(W.refusal(err)[lang]) + "</small>" : "") +
         selectBtns.join("") +
         "</div>";
@@ -1547,7 +1536,7 @@ function drawDialog() {
       }
       title = t("Переименовать армию", "Rename army");
       body =
-        `<label class="form-field">${t("Название", "Name")}<input id="army-name" maxlength="36" value="${esc(W.armyName(a, lang))}"></label>` +
+        `<label class="form-field">${t("Название", "Name")}<input id="army-name" maxlength="36" value="${esc(W.armyName(a, lang, g))}"></label>` +
         btn("nameArmy", t("Сохранить", "Save"), "check", "primary");
       break;
     }
@@ -1557,6 +1546,7 @@ function drawDialog() {
         close();
         return;
       }
+      wide = true;
       title = t("Поселение", "Settlement");
       body = cityDetail(g, s);
       break;
@@ -1807,19 +1797,10 @@ function drawDialog() {
       : 0;
   dialog.dataset.view = m;
   dialog.className = wide ? "wide" : "";
-  const headExtra =
-    m === "family" && (g.magicUnlocked || (g.souls || 0) > 0)
-      ? '<span class="dialog-head-souls">' +
-        t("Души", "Souls") +
-        ": <b>" +
-        (g.souls || 0).toLocaleString(lang) +
-        "</b></span>"
-      : "";
   const headAndBody =
     '<div class="dialog-head"><h2 id="dialog-title">' +
     title +
     "</h2>" +
-    headExtra +
     ib("close", t("Закрыть", "Close"), "cross") +
     '</div><div class="dialog-body">' +
     body +
@@ -2404,51 +2385,6 @@ function action(value) {
       close();
       walk(ui.cross);
       return;
-    case "crossJoin": {
-      const c = ui.cross;
-      close();
-      const activeBefore = W.activeArmy(g);
-      const movingIds = activeBefore
-        ? [...activeBefore.members]
-        : [W.party(g).id];
-      const r = W.move(g, c.x, c.y);
-      if (!r.ok) {
-        setCell(c);
-        if (r[lang]) msg(r[lang]);
-        updateMap();
-        return;
-      }
-      ui.buildMenu = false;
-      const pNow = W.party(g);
-      const plane = pNow.plane ? 1 : 0;
-      const onTile = g.parties.filter(
-        (q) => q.x === pNow.x && q.y === pNow.y && (q.plane ? 1 : 0) === plane,
-      );
-      const existingArmy = onTile
-        .map((q) => W.armyOf(g, q.id))
-        .find((a) => a && a.id !== activeBefore?.id);
-      let jr = null;
-      if (existingArmy) {
-        jr = W.joinArmy(g, existingArmy.id, movingIds);
-      } else if (activeBefore && W.armyById(g, activeBefore.id)) {
-        const loose = onTile
-          .filter((q) => !W.armyOf(g, q.id))
-          .map((q) => q.id);
-        if (loose.length) jr = W.joinArmy(g, activeBefore.id, loose);
-      } else {
-        const loose = onTile
-          .filter((q) => !W.armyOf(g, q.id))
-          .map((q) => q.id);
-        if (loose.length >= 2) jr = W.formArmy(g, loose);
-      }
-      setCell(W.party(g));
-      stepTutorial("move");
-      persist();
-      if (r[lang]) msg(r[lang]);
-      else if (jr?.[lang]) msg(jr[lang]);
-      updateMap("move");
-      return;
-    }
     case "selectAlly":
       close();
       selectParty(arg);

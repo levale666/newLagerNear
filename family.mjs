@@ -159,9 +159,9 @@ function column(g, list, selected, first, ui) {
   const heading = first ? t("Второй родитель","Second parent") : t("Все герои города","All heroes in town");
   const headAct = first
     ? (showSouls
-      ? `<button type="button" class="tiny-btn fam-head-btn fam-dark-btn" data-act="familyDarkPair" aria-pressed="${!!ui.darkPair}" title="${esc(t("Снять ограничения пола, родства и поколения (+" + dc.childDarkPair.souls + " Душ, +" + dc.childDarkPair.blood + "% крови)", "Lift sex, kinship, and generation limits (+" + dc.childDarkPair.souls + " Souls, +" + dc.childDarkPair.blood + "% blood)"))}">${t("Использовать души", "Use Souls")}</button>`
+      ? `<button type="button" class="soft fam-head-btn fam-dark-btn" data-act="familyDarkPair" aria-pressed="${!!ui.darkPair}" title="${esc(t("Снять ограничения пола, родства и поколения (+" + dc.childDarkPair.souls + " Душ, +" + dc.childDarkPair.blood + "% крови)", "Lift sex, kinship, and generation limits (+" + dc.childDarkPair.souls + " Souls, +" + dc.childDarkPair.blood + "% blood)"))}">${t("Использовать души", "Use Souls")}</button>`
       : "")
-    : `<button type="button" class="tiny-btn fam-head-btn" data-act="familySort" title="${esc(t("Переключить сортировку списков", "Switch list sorting"))}">⇅ ${sortFamilyLabel(sortKey)}</button>`;
+    : `<button type="button" class="soft fam-head-btn" data-act="familySort" title="${esc(t("Переключить сортировку списков", "Switch list sorting"))}">⇅ ${sortFamilyLabel(sortKey)}</button>`;
   const caption = first
     ? (ui.darkPair
       ? t("Все герои · без ограничений (+" + dc.childDarkPair.souls + " Душ, +" + dc.childDarkPair.blood + "% крови для запрещённых пар)", "All heroes · unrestricted (+" + dc.childDarkPair.souls + " Souls, +" + dc.childDarkPair.blood + "% blood for forbidden pairs)")
@@ -214,10 +214,16 @@ function parentDetails(h, hint) {
   </div>`;
 }
 
-function training(g, plan, summary, showControls) {
+function training(g, plan, summary, showControls, a, b) {
   const dc = W.DARK_COSTS;
   const soulsAvail = g.souls || 0;
   const remPts = Math.max(0, summary.maxBonus - summary.ratePtsUsed);
+  const shortName = (h) => esc((H.heroName(h, lang) || "").split(" ")[0] || H.heroName(h, lang));
+  const sumA = a ? trainingStats(a).total : 0;
+  const sumB = b ? trainingStats(b).total : 0;
+  const parentSums = a && b
+    ? `<div class="fam-parents-sum"><span>${t("Сумма навыков родителей:", "Parents' skill sum:")}</span><b>${a.sex === 1 ? "♂" : "♀"} ${shortName(a)} <em>${sumA}</em></b><b>${b.sex === 1 ? "♂" : "♀"} ${shortName(b)} <em>${sumB}</em></b></div>`
+    : "";
   const rows = H.SKILLS.map(key => {
     const cells = plan.rates.filter(r => r.key === key).map(r => {
       const k = r.key + ":" + r.rate;
@@ -243,6 +249,7 @@ function training(g, plan, summary, showControls) {
         ? t("Вручную +", "Manual +") + summary.ratePtsUsed + " · " + pointsLabel(remPts, true)
         : pointsLabel(summary.maxBonus, true)} ${t("(макс. 10)", "(cap 10)")}</span>
     </header>
+    ${parentSums}
     ${showControls && summary.maxBonus > 0
       ? `<small class="fam-sub">${t("Каждое вручную вложенное очко: " + dc.childRate.souls + " Душ, +" + dc.childRate.blood + "% крови демонов.", "Each manually placed point: " + dc.childRate.souls + " Souls, +" + dc.childRate.blood + "% demon blood.")}</small>`
       : ""}
@@ -369,7 +376,7 @@ function heir(g, a, b, ui) {
     </div>
     ${soulBar}
     ${reason ? '<p class="low">' + H.label(reason, lang) + "</p>" : ""}
-    <div class="heir-columns">${training(g, plan, summary, showControls)}${talentRows(g, plan, summary, showControls)}</div>
+    <div class="heir-columns">${training(g, plan, summary, showControls, a, b)}${talentRows(g, plan, summary, showControls)}</div>
   </article>`;
 }
 

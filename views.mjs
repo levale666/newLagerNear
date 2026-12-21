@@ -779,22 +779,22 @@ function field(g, ui) {
             (g.rich[W.idx(foreignCity.x, foreignCity.y, g)] / 5).toLocaleString(lang) +
             t(" · жители ", " · pop ") +
             foreignCity.humans +
-            t(" · дороги ", " · roads ") +
+            t(" · логистика ", " · logistics ") +
             (foreignCity.resourseLevel?.stones || 0) +
             t(" · оборона ", " · def ") +
             (foreignCity.resourseLevel?.gems || 0) +
             "</small></div></div>" +
-            action(
-              g,
-              "trade",
-              t("Торговать грузом", "Trade supplies") + (val ? " · +" + val + " " + t("з.", "g") : ""),
-              "coins",
-              bag
-                ? t("Продать груз городу за золото (дефицит ×2)", "Sell cargo to the town for gold (shortage ×2)")
-                : t("У отряда нет груза для продажи", "No supplies to sell"),
-              hr(3),
-              bag ? "priority" : "",
-            )
+            (bag
+              ? action(
+                  g,
+                  "trade",
+                  t("Торговать грузом", "Trade supplies") + (val ? " · +" + val + " " + t("з.", "g") : ""),
+                  "coins",
+                  t("Продать груз городу за золото (дефицит ×2)", "Sell cargo to the town for gold (shortage ×2)"),
+                  hr(3),
+                  "priority",
+                )
+              : "")
           );
         })()
       : "";
@@ -803,7 +803,7 @@ function field(g, ui) {
     : bag
       ? 1
       : 0;
-  const delivery = c
+  const delivery = c && loadedCount > 0
     ? action(
         g,
         "deliver",
@@ -812,7 +812,7 @@ function field(g, ui) {
         "bag",
         J.delivery(g, c),
         hr(3),
-        bag ? "priority" : "",
+        "priority",
       )
     : "";
   const urban = c
@@ -1141,7 +1141,7 @@ export function mapView(g, ui, overlay = "", plan) {
       t("Богатство клеток · 1,8–2,0 золотом", "Tile yield · 1.8–2.0 in gold"),
       "eye",
     ) +
-    ib("map:roads", t("Дороги и снабжение", "Roads and supplies"), "map") +
+    ib("map:roads", t("Логистика и снабжение", "Logistics and supplies"), "map") +
     ib("map:plus", t("Приблизить", "Zoom in"), "plus") +
     ib("map:minus", t("Отдалить", "Zoom out"), "minus") +
     ib("map:fit", t("Весь мир", "World overview"), "compass") +
@@ -1242,7 +1242,7 @@ export function mapView(g, ui, overlay = "", plan) {
               resName(W.RES[tr]) +
               " ×" +
               g.rich[W.idx(sel.x, sel.y, g)] / 5 +
-              t(" · дороги ", " · roads ") +
+              t(" · логистика ", " · logistics ") +
               s.resourseLevel.stones +
               t(" · обзор ", " · vision ") +
               W.cityVision(s)
@@ -1275,7 +1275,7 @@ export function mapView(g, ui, overlay = "", plan) {
       .join("") +
     "</span><span>" +
     (playerArmy
-      ? esc(W.armyName(playerArmy, lang)) +
+      ? esc(W.armyName(playerArmy, lang, g)) +
         " · " +
         armyList.length +
         " " +
@@ -1434,7 +1434,7 @@ export function mapView(g, ui, overlay = "", plan) {
         s.humans +
         "</b></div>" +
         "<div><small>" +
-        t("Дороги", "Roads") +
+        t("Логистика", "Logistics") +
         "</small><b>" +
         (s.resourseLevel?.stones || 0) +
         "</b></div>" +
@@ -1479,8 +1479,11 @@ function townOrders(g, ui, here, list, cost, rec) {
       order
     );
   }
-  const bag = W.sum(p.res);
-  const transfer = bag
+  const activeArmy = W.activeArmy(g);
+  const hasCargo = activeArmy
+    ? W.armyParties(g, activeArmy).some((q) => W.sum(q.res) > 0)
+    : W.sum(p.res) > 0;
+  const transfer = hasCargo
     ? action(
         g,
         "deliver",
@@ -1512,9 +1515,9 @@ function townOrders(g, ui, here, list, cost, rec) {
     action(
       g,
       "family",
-      t("Семья", "Family"),
+      t("Семья и наследники", "Family & heirs"),
       "family",
-      t("Герои всех отрядов в городе · ", "All heroes in town · ") + W.garrison(g,here).length,
+      t("Завести нового героя с талантами родителей · в городе ", "Raise a new hero with parents' talents · in town ") + W.garrison(g, here).length,
     );
   const net = list.length > 1 || here.capital || here.hub;
   const advanced = net
@@ -1679,7 +1682,7 @@ function supplyRows(k, rows) {
     harvest: t("Добыча", "Harvest"),
     delivery: t("Отряд", "Delivery"),
     load: t("Погрузка", "Loading"),
-    roads: t("Обмен по дорогам", "Road exchange"),
+    roads: t("Обмен (логистика)", "Logistics exchange"),
     capital: t("Перенаправление ресурсов", "Redirected supplies"),
     meals: t("Питание", "Meals"),
   };
@@ -1750,8 +1753,8 @@ export function smithyHistory(g, c) {
     t("Откуда взялась кузница?", "How was the smithy built?") +
     "</summary><p>" +
     t(
-      "Для кузницы нужна руда из гор. Камень тратится на дороги.",
-      "A smithy requires mountain ore. Stone is used for roads.",
+      "Для кузницы нужна руда из гор. Камень тратится на логистику.",
+      "A smithy requires mountain ore. Stone is used for logistics.",
     ) +
     "</p><b>" +
     t("Руда · ", "Ore · ") +
@@ -1818,7 +1821,14 @@ export function cityDetail(g, c) {
   const policy = c.policy || W.cityPolicy(c);
   const cheap = W.RES.find(k => policy[k] === 0.5), costly = W.RES.find(k => policy[k] === 2);
   const post = g.militia.filter(m=>m.cityId === c.id).reduce((n,m)=>n+m.level,0);
-  const future = W.RES;
+  const tr = W.tile(g, c);
+  const rich = g.rich[W.idx(c.x, c.y, g)] / 5;
+  const richStr = rich.toLocaleString(lang);
+  const maxYield = Math.floor(c.humans * rich);
+  const avgYield = (c.humans * rich) / 2;
+  const avgStr = avgYield >= 10
+    ? String(Math.round(avgYield))
+    : Number(avgYield.toFixed(1)).toLocaleString(lang);
   return (
     '<div class="city-title"><h3>' +
     esc(W.siteName(c, lang)) +
@@ -1827,15 +1837,30 @@ export function cityDetail(g, c) {
     labelLine(t("Жители", "Inhabitants"), c.humans) +
     labelLine(t("Гарнизон + укрепления","Garrison + fortifications"), (W.defence(g,c)-level.gems) + " + " + level.gems + " = " + W.defence(g,c)) +
     labelLine(t("Ополчение на постах","Militia on duty"), post * 10 + t(" чел. · сила "," people · strength ") + post) +
+    labelLine(
+      t("Добыча в день", "Daily production"),
+      resName(key) + " · 0–" + maxYield + t(" (в ср. ~", " (avg ~") + avgStr + ")",
+    ) +
+    '<small class="city-yield-note">' +
+    t("Биом: ", "Biome: ") +
+    terrainName(tr) +
+    " (×" +
+    richStr +
+    ") · " +
+    t("случайно от 0 до жит. × коэф. (", "random 0 to pop × factor (") +
+    c.humans +
+    " × " +
+    richStr +
+    ")</small>" +
+    labelLine(t("Дальность обзора", "Vision range"), W.cityVision(c)) +
     '<div class="city-policy">' + (cheap && costly
       ? '<span>' + t("Улучшения · скидка 50% · ","Upgrades · half price · ") + resName(cheap) + '</span><span>' + t("Двойная цена · ","Double cost · ") + resName(costly) + '</span>'
       : t("Улучшения по обычным ценам", "Standard upgrade costs")) + "</div>" +
     J.network(g, c) +
     labelLine(
-      t("Прирост при наличии еды", "Growth with food"),
+      t("Прирост населения (при еде)", "Population growth (when fed)"),
       "+" + (c.growth + level.wood),
     ) +
-    labelLine(t("Производство", "Production"), resName(W.RES[W.tile(g, c)])) +
     (c.capital
       ? labelLine(t("Режим", "Mode"), t("Центр снабжения", "Supply focus"))
       : "") +
@@ -1854,31 +1879,6 @@ export function cityDetail(g, c) {
     "</div>" +
     smithyHistory(g, c) +
     supplies(c) +
-    (future.length
-      ? '<details class="prospects"><summary>' +
-        t(
-          "Все шесть ресурсов и их польза",
-          "All six resources and their uses",
-        ) +
-        "</summary>" +
-        future
-          .map(
-            (k) =>
-              '<div class="future"><img alt="" src="assets/terrain-' +
-              W.RES.indexOf(k) +
-              '.webp"><span><b>' +
-              terrainName(W.RES.indexOf(k)) +
-              " · " +
-              resName(k) +
-              " × " +
-              c.resourseNeed[k] +
-              "</b><small>" +
-              J.benefit(k) +
-              "</small></span></div>",
-          )
-          .join("") +
-        "</details>"
-      : "") +
     btn(
       "showCity:" + c.id,
       t("Показать на карте", "Show on map"),
@@ -3276,7 +3276,7 @@ export function kingdomDossierDialog(g, kingdomId) {
     "<th>" + t("Биом", "Biome") + "</th>" +
     '<th class="num">' + t("Ур.", "Lv.") + "</th>" +
     '<th class="num">' + t("Жители", "Pop") + "</th>" +
-    '<th class="num">' + t("Дороги", "Roads") + "</th>" +
+    '<th class="num">' + t("Логистика", "Logistics") + "</th>" +
     '<th class="num">' + t("Оборона", "Def") + "</th>" +
     '<th class="num">' + t("Кузня", "Smithy") + "</th>" +
     '<th class="num">' + t("Леч.", "Heal") + "</th>" +
@@ -3417,13 +3417,45 @@ export function guide(page = "basics") {
   if (page === "settle")
     body =
       txt(
-        "Равнины производят еду. Без неё рост останавливается. Древесина увеличивает прирост населения, камень развивает дороги, травы ускоряют лечение, руда открывает кузницу, а самоцветы укрепляют оборону.",
-        "Plains produce food. Without it, population growth stops. Wood increases growth, stone builds roads, herbs help heal, ore unlocks the smithy and gems strengthen defences.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+      ) +
+      '<details class="prospects" open><summary>' +
+      t("Все шесть ресурсов и их польза", "All six resources and their uses") +
+      "</summary>" +
+      W.RES.map(
+        (k, i) =>
+          '<div class="future"><img alt="" src="assets/terrain-' +
+          i +
+          '.webp"><span><b>' +
+          terrainName(i) +
+          " · " +
+          resName(k) +
+          "</b><small>" +
+          J.benefit(k) +
+          "</small></span></div>",
+      ).join("") +
+      "</details>" +
+      '<details class="prospects"><summary>' +
+      t("Как соединить города (логистика)", "Connecting towns (logistics)") +
+      "</summary>" +
+      txt(
+        "Если до соседа три клетки вправо и две вверх, достаточно логистики уровня 5 в любом из двух городов. Для соседних клеток нужен минимум уровень 2. Одинаковые уровни тоже подходят.",
+        "Three tiles right and two up require level 5 logistics in either town. Even adjacent towns need at least level 2. Equal levels work too.",
       ) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Со вторым городом появится «Сеть поселений». Склад копит припасы без улучшений, а «Перенаправить ресурсы» (Центр снабжения) стягивает запасы по дорогам в один город, временно останавливая улучшения и обратную подачу еды в другие города. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. The second town unlocks the settlement network. Hubs stockpile goods without upgrading, while «Redirect supplies» (Supply focus) pulls road supplies into one town, pausing upgrades and reverse food supply to others. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
-      );
+        "Золотые линии в режиме карты «Логистика и снабжение» показывают маршруты обмена. В обычном режиме города делят запасы каждое утро.",
+        "Gold lines in the «Logistics and supplies» map mode show exchange routes. Normally towns share their stocks each morning.",
+      ) +
+      "</details>" +
+      '<details class="prospects"><summary>' +
+      t("Когда перенаправлять ресурсы", "When to redirect supplies") +
+      "</summary>" +
+      txt(
+        "Со вторым городом открывается «Сеть поселений». Склад копит припасы без улучшений. Режим «Перенаправить ресурсы» (Центр снабжения) ставит развитие остальных городов на паузу: выбранный город забирает все материалы и три четверти еды с равнин по прямым связям логистики. Удобно включать точечно для быстрого рывка одного города и потом отключать.",
+        "The second town unlocks the settlement network. Hubs stockpile goods without upgrading. «Redirect supplies» (Supply focus) pauses upgrades in other towns while pulling all materials and three quarters of food from plains along direct logistics links. Best used selectively to boost one town, then turned off.",
+      ) +
+      "</details>";
   if (page === "realms") body =
     txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
         "Select a foreign town and choose Kingdom border. Building inside the outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
