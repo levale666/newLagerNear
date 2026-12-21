@@ -33,7 +33,7 @@ import {
   terrainName,
   hr,
 } from "./views.mjs";
-import { trainingRanking, familyDialog, familySelection, startFamily, familyOverridesSummary, resetChildOpt } from "./family.mjs";
+import { trainingRanking, familyDialog, familySelection, startFamily, familyOverridesSummary, resetChildOpt, cycleFamilySort } from "./family.mjs";
 import {
   heroesView,
   chosenHero,
@@ -1746,10 +1746,19 @@ function drawDialog() {
       : 0;
   dialog.dataset.view = m;
   dialog.className = wide ? "wide" : "";
+  const headExtra =
+    m === "family" && (g.magicUnlocked || (g.souls || 0) > 0)
+      ? '<span class="dialog-head-souls">' +
+        t("Души", "Souls") +
+        ": <b>" +
+        (g.souls || 0).toLocaleString(lang) +
+        "</b></span>"
+      : "";
   const headAndBody =
     '<div class="dialog-head"><h2 id="dialog-title">' +
     title +
     "</h2>" +
+    headExtra +
     ib("close", t("Закрыть", "Close"), "cross") +
     '</div><div class="dialog-body">' +
     body +
@@ -2844,6 +2853,26 @@ function action(value) {
       drawDialog();
       return;
     }
+    case "familySort": {
+      if (ui.modal !== "family") return;
+      cycleFamilySort(ui);
+      drawDialog();
+      dialog.querySelectorAll(".parent-list").forEach((el) => (el.scrollTop = 0));
+      return;
+    }
+    case "familyDarkPair": {
+      if (ui.modal !== "family") return;
+      const tops = [...dialog.querySelectorAll(".parent-list")].map(el => el.scrollTop);
+      ui.darkPair = !ui.darkPair;
+      const sel = familySelection(g, ui);
+      if (!sel.b) {
+        ui.parentB = null;
+        resetChildOpt(ui);
+      }
+      drawDialog();
+      dialog.querySelectorAll(".parent-list").forEach((el,i) => el.scrollTop = tops[i]);
+      return;
+    }
     case "childReset":
       if (ui.modal !== "family") return;
       resetChildOpt(ui);
@@ -2854,7 +2883,7 @@ function action(value) {
       const { a, b } = familySelection(g, ui);
       if (!a || !b) return;
       const plan = H.inheritance(a, b);
-      const summary = familyOverridesSummary(g, ui, plan);
+      const summary = familyOverridesSummary(g, ui, plan, a, b);
       if ((g.souls || 0) < summary.souls) {
         msg(W.refusal("soulsLow")[lang]);
         return;
@@ -2869,14 +2898,21 @@ function action(value) {
           parties: g.parties,
           campaign: g,
           overrides: summary.overrides,
+          allowDarkPair: summary.darkPair,
           demonBlood: 0,
         },
         () => W.random(g),
       );
       if (showResult(r)) {
         if (summary.souls > 0) g.souls = Math.max(0, (g.souls || 0) - summary.souls);
-        if (summary.blood > 0) W.addDemonBlood(g, r.hero, summary.blood);
+        const totalBlood = (r.inheritedBlood || 0) + summary.blood;
+        if (totalBlood > 0) {
+          r.hero.demonBlood = 0;
+          r.hero.monsterHuman = false;
+          W.addDemonBlood(g, r.hero, totalBlood);
+        }
         resetChildOpt(ui);
+        ui.darkPair = false;
         g.nextHero++;
         g.heroes.push(r.hero);
         g.selected = r.hero.partyId;
@@ -2886,9 +2922,9 @@ function action(value) {
         W.note(
           g,
           "В семье появился наследник" +
-            (summary.blood > 0 ? " (кровь демонов " + r.hero.demonBlood + "%)." : "."),
+            (r.hero.demonBlood > 0 ? " (кровь демонов " + r.hero.demonBlood + "%)." : "."),
           "An heir joined the family" +
-            (summary.blood > 0 ? " (demon blood " + r.hero.demonBlood + "%)." : "."),
+            (r.hero.demonBlood > 0 ? " (demon blood " + r.hero.demonBlood + "%)." : "."),
         );
         persist();
         navigation("heroes");

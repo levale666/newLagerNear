@@ -194,7 +194,8 @@ export function inheritance(first, second) {
       [first.talentList[slot], second.talentList[slot]].filter(t => t?.bonusLevel);
     return {slot, level: i ? i * 5 : 1, choices};
   });
-  return {attributes, rates, points, talents};
+  const demonBlood = bounds(first.demonBlood || 0, second.demonBlood || 0);
+  return {attributes, rates, points, talents, demonBlood};
 }
 
 export function dice(count, sides, rng = Math.random) {
@@ -580,16 +581,18 @@ function atSettlement(party, settlement) {
   );
 }
 
-export function familyStatus(first, second, party, settlement, parties = [party]) {
+export function familyStatus(first, second, party, settlement, parties = [party], allowDarkPair = false) {
   if (!atSettlement(party, settlement)) return "settlement";
   if (party.move < 12) return "familyHours";
   if (!first || !second) return "selectTwo";
   if (first.id === second.id) return "sameHero";
   const present = hero => parties.some(p => p.id === hero.partyId && atSettlement(p, settlement));
   if (!present(first) || !present(second)) return "familyTown";
-  if (first.sex === second.sex) return "matchingSex";
-  if (closelyRelated(first, second)) return "kin";
-  if (first.generation !== second.generation) return "generations";
+  if (!allowDarkPair) {
+    if (first.sex === second.sex) return "matchingSex";
+    if (closelyRelated(first, second)) return "kin";
+    if (first.generation !== second.generation) return "generations";
+  }
   if (first.fertility < 1 || second.fertility < 1) return "fertility";
   return null;
 }
@@ -606,11 +609,13 @@ function distribute(points, candidates, cap, rng) {
 }
 
 export function makeChild(first, second, options = {}, rng = Math.random) {
-  const { id, party, settlement, portrait, overrides = null } = options;
-  const reason = familyStatus(first, second, party, settlement, options.parties);
+  const { id, party, settlement, portrait, overrides = null, allowDarkPair = false } = options;
+  const reason = familyStatus(first, second, party, settlement, options.parties, allowDarkPair);
   if (reason) return { ok: false, reason };
   const chosenSex =
     overrides?.sex === 1 || overrides?.sex === 2 ? overrides.sex : undefined;
+  const plan = inheritance(first, second);
+  const inheritedBlood = plan.demonBlood[1] > 0 ? integer(...plan.demonBlood, rng) : 0;
   const hero = createHero(
     {
       id,
@@ -619,7 +624,7 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
       level: 0,
       sex: chosenSex,
       portrait,
-      demonBlood: options.demonBlood || 0,
+      demonBlood: Math.min(100, inheritedBlood + (options.demonBlood || 0)),
       campaign: options.campaign ?? { heroes: [first, second] },
       surname: first.surname,
     },
@@ -634,7 +639,6 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
     name: parent.name,
     surname: parent.surname,
   }));
-  const plan = inheritance(first, second);
   for (const { key, range } of plan.attributes) hero[key] = integer(...range, rng);
   const rates = plan.rates.map(({ key, rate, range }) => {
     hero[key][rate] = integer(...range, rng);
@@ -671,7 +675,7 @@ export function makeChild(first, second, options = {}, rng = Math.random) {
   party.acted = true;
   first.fertility--;
   second.fertility--;
-  return { ok: true, hero };
+  return { ok: true, hero, inheritedBlood };
 }
 
 export function relatives(hero, heroes) {

@@ -20,11 +20,22 @@
   display:flex;
   align-items:center;
   justify-content:space-between;
+  gap:10px;
   font-size:1.38em;
   color:#fff3da;
   margin:0;
 }
 .family-room h3 span { font:600 .74em system-ui; color:var(--warm) }
+.family-room h3 .fam-head-title { font:inherit; color:inherit }
+.family-room h3 .fam-head-title b { font:600 .8em system-ui; color:var(--warm) }
+.fam-head-btn { font-size:.62em !important; white-space:nowrap }
+.fam-dark-btn[aria-pressed="true"] { background:#6b21a8; border-color:#f0abfc; color:#fff }
+.fam-row-blood { color:#f0abfc }
+.fam-ritual-tag { display:inline-block; padding:1px 5px; border-radius:4px; background:#4c1d95; color:#f5d0fe; font-style:normal; font-size:.86em; margin-right:3px }
+.dialog-head-souls { margin-left:auto; padding:4px 11px; border-radius:8px; background:linear-gradient(135deg,#33184ecc,#141f35d8); border:1px solid #c084fc66; color:#e9d5ff; font:600 .95rem system-ui; white-space:nowrap }
+.dialog-head-souls b { color:#ffcf70; font-weight:800 }
+.fam-range-mod { color:#f0abfc; font-weight:700 }
+.fam-blood-base { color:#d8b4fe; font-size:.92em }
 .family-room p { margin:.25em 0 .65em; color:#c2d3e6; font-size:.94em }
 .family-room p:last-child { margin-bottom:0 }
 .family-room .low { color:#ffb496 }

@@ -16,13 +16,44 @@ function roster(g) {
 
 const matches = (a,b) => a.sex !== b.sex && a.generation === b.generation;
 const ready = (a,b) => a.fertility > 0 && b.fertility > 0 && !H.closelyRelated(a,b);
+const needsDarkPair = (a,b) => !!(a && b && (!matches(a,b) || H.closelyRelated(a,b)));
+
+const FAMILY_SORTS = ["level", "skills", "fertility", "blood"];
+export function cycleFamilySort(ui) {
+  const cur = FAMILY_SORTS.indexOf(ui.familySort || "level");
+  ui.familySort = FAMILY_SORTS[(cur + 1) % FAMILY_SORTS.length];
+}
+function sortFamilyList(list, sortKey) {
+  return [...list].sort((a, b) => {
+    if (sortKey === "skills") {
+      return trainingStats(b).total - trainingStats(a).total || b.level - a.level || a.id - b.id;
+    }
+    if (sortKey === "fertility") {
+      return b.fertility - a.fertility || b.level - a.level || a.id - b.id;
+    }
+    if (sortKey === "blood") {
+      return (b.demonBlood || 0) - (a.demonBlood || 0) || b.level - a.level || a.id - b.id;
+    }
+    return b.level - a.level || trainingStats(b).total - trainingStats(a).total || a.id - b.id;
+  });
+}
+function sortFamilyLabel(sortKey) {
+  return {
+    level: t("По уровню", "By level"),
+    skills: t("По сумме навыков", "By skill sum"),
+    fertility: t("По плодовитости", "By fertility"),
+    blood: t("По крови демона", "By demon blood"),
+  }[sortKey] || t("По уровню", "By level");
+}
 
 export function resetChildOpt(ui) {
   ui.childOpt = { sex: 0, ratePoints: {}, talents: {} };
 }
 
 export function startFamily(g, ui) {
-  const team = roster(g);
+  ui.familySort = FAMILY_SORTS.includes(ui.familySort) ? ui.familySort : "level";
+  ui.darkPair = false;
+  const team = sortFamilyList(roster(g), ui.familySort);
   const first = team.find(a => a.fertility && team.some(b => matches(a, b) && ready(a, b))) ||
     team.find(a => team.some(b => matches(a, b))) || team[0];
   ui.parentA = first?.id;
@@ -30,12 +61,17 @@ export function startFamily(g, ui) {
   resetChildOpt(ui);
 }
 
-export function familyOverridesSummary(g, ui, plan) {
+export function familyOverridesSummary(g, ui, plan, a = null, b = null) {
   const opt = ui.childOpt || { sex: 0, ratePoints: {}, talents: {} };
   const dc = W.DARK_COSTS;
   let souls = 0;
   let blood = 0;
   let ratePtsUsed = 0;
+  const darkPair = !!(ui.darkPair && needsDarkPair(a, b));
+  if (darkPair) {
+    souls += dc.childDarkPair.souls;
+    blood += dc.childDarkPair.blood;
+  }
   const overrides = { sex: 0, ratePoints: {}, talents: {} };
   if (opt.sex === 1 || opt.sex === 2) {
     overrides.sex = opt.sex;
@@ -71,18 +107,22 @@ export function familyOverridesSummary(g, ui, plan) {
   return {
     souls,
     blood: Math.min(100, blood),
+    darkPair,
     ratePtsUsed,
     maxBonus,
     overrides,
-    anyCustom: souls > 0,
+    anyCustom: !!(overrides.sex || ratePtsUsed || Object.keys(overrides.talents).length),
   };
 }
 
 export function familySelection(g,ui) {
-  const team = roster(g);
+  const sortKey = FAMILY_SORTS.includes(ui.familySort) ? ui.familySort : "level";
+  const team = sortFamilyList(roster(g), sortKey);
   const a = team.find(h => h.id === ui.parentA);
-  const partners = a ? team.filter(h => matches(a,h))
-    .sort((x,y) => Number(ready(a,y)) - Number(ready(a,x))) : [];
+  const rawPartners = !a ? [] : ui.darkPair
+    ? team.filter(h => h.id !== a.id)
+    : team.filter(h => matches(a,h));
+  const partners = sortFamilyList(rawPartners, sortKey);
   return {team, partners, a, b: partners.find(h => h.id === ui.parentB)};
 }
 
@@ -111,24 +151,40 @@ export function trainingRanking(g, ui) {
       headers.map(([key]) => '<td class="num">' + r[key] + '</td>').join("") + '</tr>').join("")}</tbody></table></div>`;
 }
 
-function column(g, list, selected, first) {
+function column(g, list, selected, first, ui) {
   const side = first ? "parentB" : "parentA";
+  const sortKey = FAMILY_SORTS.includes(ui.familySort) ? ui.familySort : "level";
+  const showSouls = !!(g.magicUnlocked || (g.souls || 0) > 0);
+  const dc = W.DARK_COSTS;
   const heading = first ? t("Второй родитель","Second parent") : t("Все герои города","All heroes in town");
+  const headAct = first
+    ? (showSouls
+      ? `<button type="button" class="tiny-btn fam-head-btn fam-dark-btn" data-act="familyDarkPair" aria-pressed="${!!ui.darkPair}" title="${esc(t("Снять ограничения пола, родства и поколения (+" + dc.childDarkPair.souls + " Душ, +" + dc.childDarkPair.blood + "% крови)", "Lift sex, kinship, and generation limits (+" + dc.childDarkPair.souls + " Souls, +" + dc.childDarkPair.blood + "% blood)"))}">${t("Использовать души", "Use Souls")}</button>`
+      : "")
+    : `<button type="button" class="tiny-btn fam-head-btn" data-act="familySort" title="${esc(t("Переключить сортировку списков", "Switch list sorting"))}">⇅ ${sortFamilyLabel(sortKey)}</button>`;
   const caption = first
-    ? (first.sex === 1 ? t("Женщины","Women") : t("Мужчины")) + t(" · поколение "," · generation ") + first.generation
+    ? (ui.darkPair
+      ? t("Все герои · без ограничений (+" + dc.childDarkPair.souls + " Душ, +" + dc.childDarkPair.blood + "% крови для запрещённых пар)", "All heroes · unrestricted (+" + dc.childDarkPair.souls + " Souls, +" + dc.childDarkPair.blood + "% blood for forbidden pairs)")
+      : (first.sex === 1 ? t("Женщины","Women") : t("Мужчины","Men")) + t(" · поколение "," · generation ") + first.generation)
     : t("Выберите первого родителя","Choose the first parent");
   const rows = list.map(h => {
-    const kin = first && H.closelyRelated(first,h);
+    const kin = first && !ui.darkPair && H.closelyRelated(first,h);
+    const ritual = first && ui.darkPair && needsDarkPair(first,h);
     const chosen = selected === h;
     const sex = h.sex === 1 ? t("Мужчина","Male") : t("Женщина","Female");
+    const metric = sortKey === "skills"
+      ? `<b title="${esc(t("Сумма обучения навыков", "Training sum"))}">${t("нав. ","sk. ")}${trainingStats(h).total}</b>`
+      : sortKey === "blood"
+        ? `<b class="${(h.demonBlood || 0) > 0 ? "fam-row-blood" : ""}">${t("кровь ","blood ")}${h.demonBlood || 0}%</b>`
+        : `<b>${t("ур. ","Lv. ")}${h.level}</b>`;
     return `<button type="button" data-act="${side}:${h.id}" class="parent-row" aria-pressed="${chosen}" ${kin ? "disabled" : ""}>
       ${portrait(h)}
       <strong title="${name(h)} · ${company(g,h)} · ${t("пок. ","gen. ")}${h.generation}"><i aria-label="${sex}">${h.sex === 1 ? "♂" : "♀"}</i> ${name(h)} <small>· ${company(g,h)} · ${t("пок. ","gen. ")}${h.generation}</small></strong>
-      <b>${t("ур. ","Lv. ")}${h.level}</b>
-      <span class="parent-points ${kin || !h.fertility ? "low" : ""}">${kin ? t("Родство","Related") : t("Плодовитость","Fertility") + "<b>"+h.fertility+"</b>"}</span>
+      ${metric}
+      <span class="parent-points ${kin || !h.fertility ? "low" : ""}">${kin ? t("Родство","Related") : (ritual ? `<em class="fam-ritual-tag">${t("Души","Souls")}</em> ` : "") + t("Плодовитость","Fertility") + "<b>"+h.fertility+"</b>"}</span>
     </button>`;
   }).join("");
-  return `<section><h3>${heading}<span>${list.length}</span></h3><p>${caption}</p>
+  return `<section><h3><span class="fam-head-title">${heading}: <b>${list.length}</b></span>${headAct}</h3><p>${caption}</p>
     <div class="parent-list">${rows || '<p>'+t("В городе нет подходящего героя. Выберите другого родителя или приведите ещё один отряд.","No match here. Choose another parent or bring another company to town.")+'</p>'}</div></section>`;
 }
 
@@ -168,7 +224,12 @@ function training(g, plan, summary, showControls) {
       const placed = summary.overrides.ratePoints[k] || 0;
       const room = Math.max(0, 10 - r.range[0]);
       const canAdd = showControls && remPts > 0 && placed < room && soulsAvail >= summary.souls + dc.childRate.souls;
-      return "<td><span class=\"fam-rate-cell\">" + range(...r.range) +
+      const lo = Math.min(10, r.range[0] + placed);
+      const hi = Math.min(10, r.range[1] + placed);
+      const rngText = placed > 0
+        ? `<span class="fam-range-mod">${range(lo, hi)}</span>`
+        : range(...r.range);
+      return "<td><span class=\"fam-rate-cell\">" + rngText +
         (showControls && summary.maxBonus > 0
           ? `<span class="fam-mini-step"><button type="button" class="tiny-btn" data-act="childRate:${k}:-1" ${placed <= 0 ? "disabled" : ""}>−</button><b class="${placed > 0 ? "on" : ""}">+${placed}</b><button type="button" class="tiny-btn" data-act="childRate:${k}:1" ${!canAdd ? "disabled" : ""}>+</button></span>`
           : "") +
@@ -261,18 +322,25 @@ function talentRows(g, plan, summary, showControls) {
 
 function heir(g, a, b, ui) {
   const plan = H.inheritance(a, b);
-  const reason = H.familyStatus(a, b, W.party(g), W.siteAt(g), g.parties);
+  const summary = familyOverridesSummary(g, ui, plan, a, b);
+  const reason = H.familyStatus(a, b, W.party(g), W.siteAt(g), g.parties, summary.darkPair);
   const surname = esc(H.heroName({ name: "", surname: a.surname }, lang));
   const attrs = plan.attributes.map(({ key, range: bounds }) =>
     "<span>" + H.label(key, lang) + "<strong>" + range(...bounds) + "</strong></span>").join("");
-  const summary = familyOverridesSummary(g, ui, plan);
-  const showControls = !!(g.magicUnlocked || (g.souls || 0) > 0);
+  const [baseMin, baseMax] = plan.demonBlood || [0, 0];
+  const hasParentBlood = baseMax > 0;
+  const finalMin = Math.min(100, baseMin + summary.blood);
+  const finalMax = Math.min(100, baseMax + summary.blood);
+  const showControls = !!(g.magicUnlocked || (g.souls || 0) > 0 || hasParentBlood);
   const soulsAvail = g.souls || 0;
   const enoughSouls = soulsAvail >= summary.souls;
   const dc = W.DARK_COSTS;
   const sexMark = summary.overrides.sex === 1 ? "♂" : summary.overrides.sex === 2 ? "♀" : "?";
   const unknown = summary.overrides.sex === 1 ? t("Мужчина", "Male") : summary.overrides.sex === 2 ? t("Женщина", "Female") : t("Пол неизвестен", "Sex unknown");
   const canPaySex = summary.overrides.sex > 0 || soulsAvail >= summary.souls + dc.childSex.souls;
+  const bloodText = !hasParentBlood
+    ? `<b class="${summary.blood >= 100 ? "mh-full" : ""}">${summary.blood}%</b>`
+    : `<b class="${finalMax >= 100 ? "mh-full" : ""}">${summary.blood}%</b> <small class="fam-blood-base">(+ ${t("база", "base")} ${range(baseMin, baseMax)}%${summary.blood > 0 ? " → " + range(finalMin, finalMax) + "%" : ""})</small>`;
   const soulBar = showControls
     ? `<div class="fam-soul-bar">
         <div class="fam-sex-group">
@@ -283,7 +351,7 @@ function heir(g, a, b, ui) {
         </div>
         <div class="fam-soul-totals">
           <span>${t("Души:", "Souls:")} <b class="${enoughSouls ? "" : "low"}">${summary.souls} / ${soulsAvail}</b></span>
-          <span>${t("Кровь демонов ребёнка:", "Child demon blood:")} <b class="${summary.blood >= 100 ? "mh-full" : ""}">${summary.blood}%</b></span>
+          <span>${t("Кровь демонов ребёнка:", "Child demon blood:")} ${bloodText}</span>
           ${summary.anyCustom ? btn("childReset", t("Сбросить выбор", "Reset"), "undo", "tiny-btn") : ""}
         </div>
       </div>`
@@ -292,7 +360,7 @@ function heir(g, a, b, ui) {
     <div class="heir-summary">
       <span class="heir-unknown" role="img" title="${unknown}" aria-label="${unknown}">${sexMark}</span>
       <div class="heir-id"><h3>${t("Наследник", "Heir")} · ${surname}</h3>
-        <p>${company(g, a)} · ${t("пок. ", "gen. ")}${a.generation + 1} · ${t("ур. 0", "Lv. 0")}</p></div>
+        <p>${company(g, a)} · ${t("пок. ", "gen. ")}${Math.max(a.generation, b.generation) + 1} · ${t("ур. 0", "Lv. 0")}</p></div>
       <div class="heir-stats">
         <div class="heir-attrs">${attrs}</div>
         <div class="heir-cost"><b>${t("К обучению", "Training bonus")} ${pointsLabel(summary.maxBonus)}</b> · ${t("12 ч без усталости, −1 к плодовитости у каждого", "12 h, no fatigue, −1 fertility each")}</div>
@@ -309,14 +377,17 @@ export function familyDialog(g, ui) {
   const { team, partners, a, b } = familySelection(g, ui);
   const ranking = btn("passiveRank", t("Рейтинг обучения", "Training ranking"), "star", "soft full family-rank");
   if (!a) return "<p>" + H.label("familyTown", lang) + "</p>" + ranking;
-  const available = b || team.some(x => x.fertility && team.some(y => matches(x, y) && ready(x, y)));
+  const available = b || (ui.darkPair
+    ? a.fertility > 0 && partners.some(h => h.fertility > 0)
+    : team.some(x => x.fertility && team.some(y => matches(x, y) && ready(x, y))));
   const hint = !available ? t("В городе пока нет подходящей пары. Нужны мужчина и женщина одного поколения без близкого родства, у обоих хотя бы по 1 очку плодовитости.",
     "No eligible pair in town yet. Choose an unrelated man and woman of the same generation with at least 1 fertility each.")
     : !a.fertility ? H.label("fertility", lang)
-    : !partners.some(h => ready(a, h)) ? t("Для этого героя нет доступной пары. Выберите другого первого родителя.", "No eligible match for this hero. Choose another first parent.")
+    : !(ui.darkPair ? partners.some(h => h.fertility > 0) : partners.some(h => ready(a, h)))
+      ? t("Для этого героя нет доступной пары. Выберите другого первого родителя.", "No eligible match for this hero. Choose another first parent.")
     : t("Выберите второго родителя, чтобы увидеть прогноз наследника.", "Choose the second parent to preview the heir.");
   return `<div class="family-room">
-    <div class="parent-columns">${column(g, team, a, null)}${column(g, partners, b, a)}</div>
+    <div class="parent-columns">${column(g, team, a, null, ui)}${column(g, partners, b, a, ui)}</div>
     <div class="family-result">${b ? heir(g, a, b, ui) : parentDetails(a, hint)}</div>
     ${ranking}
   </div>`;

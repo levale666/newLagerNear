@@ -65,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13df";
+export const VERSION = "0.13dg";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -4750,6 +4750,7 @@ export const DARK_COSTS = Object.freeze({
   childSex: { souls: 10, blood: 5 },
   childRate: { souls: 5, blood: 2 },
   childTalent: { souls: 10, blood: 5 },
+  childDarkPair: { souls: 20, blood: 10 },
 });
 
 export function ensureDarkState(g) {
