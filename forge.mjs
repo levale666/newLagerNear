@@ -97,7 +97,7 @@ function itemTip(i) {
   if (eff) mods.push((eff.curse ? "☠ " : "✦ ") + (lang === "ru" ? eff.ru + ": " + eff.descRu : eff.en + ": " + eff.descEn));
   return esc([head, ...mods].join("\n"));
 }
-function card(i, h = null, slot = i.slot, detail = false) {
+function card(i, h = null, slot = i.slot, detail = false, isBest = false) {
   const k = i.equipmentClass + (slot === "armour" ? 3 : 0);
   const label = i.equipmentClass ? title(k) : t("Без доспеха", "Unarmoured");
   const tb = i.tier ? I.tierBonus[i.tier] : 0;
@@ -113,11 +113,14 @@ function card(i, h = null, slot = i.slot, detail = false) {
   const v = h ? I.stats(i, slot, h) : null;
   const eff = i.demonEffect ? I.demonEffectInfo(i.demonEffect) : null;
   const variantCls = i.demonic ? " is-demonic" : i.sacred ? " is-sacred" : "";
+  const titleMarks = isBest || i.locked
+    ? `<span class="ig-title-marks">${isBest ? '<span class="ig-best-star" aria-hidden="true">★</span>' : ""}${i.locked ? icon("lock", 17) : ""}</span>`
+    : "";
   return `<span class="ig-card tier-${i.tier || 0}${variantCls}">
     <span class="ig-title">${i.equipmentClass ? art(k, i) : icon("shield", 28)}
       <span class="ig-title-text"><strong>${label}</strong>
       <small>${i.tier ? t("Тир ", "Tier ") + i.tier + " · " + tier(i.tier, i) : t("Без предмета", "Empty slot")}</small></span>
-      ${i.locked ? icon("lock", 17) : ""}</span>
+      ${titleMarks}</span>
     ${i.tier ? `<span class="ig-tier-pill" aria-hidden="true">T${i.tier}</span>` : ""}
     ${traits ? `<span class="ig-base">${traits}</span>` : ""}
     ${v && (i.tier || i.level)
@@ -540,10 +543,7 @@ function demonicForgePanel(g, u) {
 function itemButton(g, i, on, source, action = "item", isBest = false) {
   const isWorn = source && !g.forge.store.includes(i) && !g.forge.pile.includes(i);
   const origin = source ? (g.forge.store.includes(i) ? t("Хранилище", "Storage") : g.forge.pile.includes(i) ? t("Кузня", "Smithy") : t("Надето", "Equipped")) : "";
-  const head = origin || isBest
-    ? `<span class="ig-item-head">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${isBest ? '<span class="ig-best-badge">★ ' + t("Лучший", "Best") + "</span>" : ""}</span>`
-    : "";
-  return `<button class="ig-item${isWorn ? " ig-is-worn" : ""}${isBest ? " ig-is-best" : ""}" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}${isBest ? "\n★ " + t("Лучший в своей группе по приоритету статов", "Best in group by stat priority") : ""}${isWorn ? "\n" + t("Надето на герое (останется надетым)", "Equipped on hero (stays equipped)") : ""}">${head}${card(i, source ? I.owner(g, i) : null)}</button>`;
+  return `<button class="ig-item${isWorn ? " ig-is-worn" : ""}${isBest ? " ig-is-best" : ""}" aria-pressed="${on}" data-act="ig:${action}:${i.id}" title="${itemTip(i)}${isBest ? "\n★ " + t("Лучший в своей группе по приоритету статов", "Best in group by stat priority") : ""}${isWorn ? "\n" + t("Надето на герое (останется надетым)", "Equipped on hero (stays equipped)") : ""}">${origin ? '<small class="ig-origin">' + origin + "</small>" : ""}${card(i, source ? I.owner(g, i) : null, i.slot, false, isBest)}</button>`;
 }
 
 function storageBatch(list, rule) {

@@ -1547,6 +1547,9 @@ summary {
   margin: 0 0 13px;
   color: #c9d0c6;
 }
+.dialog-actions > button {
+  margin: 0;
+}
 .dialog-actions.confirm-actions {
   align-items: stretch;
   gap: 10px;

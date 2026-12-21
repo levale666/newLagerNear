@@ -202,7 +202,9 @@
 .ig-demon-btn {background:linear-gradient(135deg,#a855f7,#e11d48) !important;color:#fff !important;border-color:#f5b7ff !important}
 .ig-demon-result {border-color:#e879f999}
 .ig-card .ig-title {display:flex;gap:9px;color:var(--rarity);margin-bottom:3px}
-.ig-title .ic {margin-left:auto;flex:none}
+.ig-title-marks {margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:none}
+.ig-title .ic {flex:none}
+.ig-best-star {color:#ffd873;font-size:1.05em;line-height:1;text-shadow:0 0 8px #ffb94e66}
 .ig-title strong {font-size:1.02em}
 .ig-art {width:46px;height:46px;flex:none;color:inherit;filter:drop-shadow(0 2px 3px #000a)}
 .ig-art-img {border-radius:7px;object-fit:cover;background:#0a1524;border:1px solid color-mix(in srgb,var(--rarity,#93b2d2) 55%,#16263a)}
@@ -221,11 +223,11 @@
 .ig-compare>div>small {display:block;margin-bottom:5px}
 .ig-controls {display:flex;flex-direction:column;justify-content:center;gap:9px;grid-column:auto/-1}
 .ig-compare>div:first-child:nth-last-child(2) {grid-column:1/3}
-.ig .ig-line button {min-width:0}
+.ig .ig-line button {min-width:0;margin:0}
 .ig .ig-line button span {display:inline-flex;gap:5px;align-items:center}
 .ig-work {grid-template-columns:minmax(0,1fr) minmax(0,2fr);margin-top:14px}
 .ig-work>div {padding:14px;border:var(--br);border-radius:9px;background:#0a1729ad;min-width:0}
-.ig-work .ig-line,.ig-work .primary,.ig-work h4 {margin-top:12px}
+.ig-work .ig-line,.ig-work h4 {margin-top:12px}
 .ig-work>div>small {display:block}
 .ig-choices .ig-chip {width:100%;justify-content:flex-start;margin-top:6px;text-align:left}
 .ig-donors {padding:6px 3px 10px;gap:10px}
@@ -390,6 +392,9 @@
 .ig-grid.ig-view-icons .ig-card .ig-t5-note {
   display: none;
 }
+.ig-grid.ig-view-icons .ig-card .ig-title-marks .ig-best-star {
+  display: none;
+}
 .ig-grid.ig-view-icons .ig-card .ig-title .ic {
   position: absolute;
   top: 4px;
@@ -414,37 +419,13 @@
 }
 
 /* Equipped item highlight in Workshop (Full, Compact & Icons) */
-.ig-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  min-height: 18px;
-  padding: 0 2px;
-}
-.ig-item-head .ig-origin {
+.ig-item > .ig-origin {
   font-size: .84em;
   color: #b9cde1;
 }
-.ig-item.ig-is-worn .ig-origin {
+.ig-item.ig-is-worn > .ig-origin {
   color: #6df0b1;
   font-weight: 700;
-}
-.ig-best-badge {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: .78em;
-  font-weight: 700;
-  color: #ffe7a8;
-  background: linear-gradient(135deg, #5c4318, #3b2a10);
-  border: 1px solid #f2c575cc;
-  box-shadow: 0 1px 6px #0006;
-  white-space: nowrap;
 }
 .ig-item.ig-is-best:not(.ig-is-worn) .ig-card {
   border-color: #f2c575bb;
@@ -565,8 +546,8 @@
 .ig-merge-head h3 {
   margin: 0;
 }
-.ig-merge-head .primary {
-  margin-top: 0;
+.ig-best-preview .ig-line {
+  margin-top: 2px;
 }
 .ig-best-btn {
   white-space: nowrap;
