@@ -1562,13 +1562,16 @@ export function townView(g, ui) {
     list = W.cities(g),
     s = list.find((c) => c.id === ui.cityId) || here,
     cost = W.buildCost(g),
-    rec = recruitmentCost(g.heroes, p.id);
+    rec = recruitmentCost(g.heroes, p.id),
+    tab = ui.townTab === "resources" || ui.townTab === "develop" ? ui.townTab : "manage";
   return (
     '<main class="content-wrap town-window"><header class="town-head"><h2>' + t("Поселения", "Settlements") + "</h2>" +
-    btn("townTab:manage", t("Управление", "Management"), "castle", ui.townTab === "resources" ? "soft" : "primary") +
-    btn("townTab:resources", t("Ресурсы", "Resources"), "bag", ui.townTab === "resources" ? "primary" : "soft") +
+    btn("townTab:manage", t("Управление", "Management"), "castle", tab === "manage" ? "primary" : "soft") +
+    btn("townTab:resources", t("Ресурсы", "Resources"), "bag", tab === "resources" ? "primary" : "soft") +
+    btn("townTab:develop", t("Развитие", "Development"), "hammer", tab === "develop" ? "primary" : "soft") +
     ib("nav:map", t("К карте", "Back to map"), "cross") + "</header>" +
-    (ui.townTab === "resources" ? cargoPanel(g, here) :
+    (tab === "resources" ? cargoPanel(g, here) :
+     tab === "develop" ? developPanel(g, s || list[0], list) :
     '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
     icon("castle") +
     "<h2>" +
@@ -1605,6 +1608,57 @@ export function townView(g, ui) {
         "</p></div>") +
     "</section></div>") + "</main>"
   );
+}
+
+function developPanel(g, city, list) {
+  if (!city) {
+    return '<section class="panel develop-panel"><p>' +
+      t("Сначала оснуйте поселение, чтобы вкладывать золото в его развитие.", "Found a settlement first to invest gold in its development.") +
+      "</p></section>";
+  }
+  const select = list.length > 1
+    ? '<select aria-label="' + t("Поселение", "Settlement") + '" data-change="city">' +
+        options(list.map((c) => [c.id, W.siteName(c, lang) + " · ◆" + W.townLevel(c)]), city.id) +
+      "</select>"
+    : "";
+  const cards = W.RES.map((k, i) => {
+    const lv = city.resourseLevel[k] || 0;
+    const nextLv = lv + 1;
+    const price = W.goldUpgradeCost(city, k);
+    const stock = city.resourseCurrent[k] || 0;
+    const need = city.resourseNeed[k] || 100;
+    const affordable = !g.battle && g.gold >= price && !(k === "ore" && lv >= 100000);
+    return `<div class="dev-card">
+      <div class="dev-card-head">
+        <div>
+          <strong>${W.NAMES.facilities[i][lang === "ru" ? 0 : 1]}</strong>
+          <small class="dev-res">${resName(k)} · ${stock} / ${need}</small>
+        </div>
+        <span class="dev-lv">${t("ур. ", "Lv. ")}${lv}</span>
+      </div>
+      <small class="facility-purpose">${J.benefit(k)}</small>
+      ${btn(
+        "goldUpgrade:" + city.id + ":" + k,
+        "+1 " + t("ур.", "Lv.") + " (" + nextLv + ") · " + price.toLocaleString(lang),
+        "coins",
+        affordable ? "primary full" : "soft full",
+        affordable ? "" : "disabled",
+      )}
+    </div>`;
+  }).join("");
+  return `<section class="panel develop-panel">
+    <div class="dev-top">
+      <div>
+        <h3>${esc(W.siteName(city, lang))} · ◆${W.townLevel(city)}</h3>
+        <small>${t("Мгновенное повышение уровня построек за золото. Цена: (уровень + 1) × 1 000 золота.", "Instant facility upgrades for gold. Cost: (level + 1) × 1,000 gold.")}</small>
+      </div>
+      <div class="dev-top-right">
+        ${select}
+        <span class="dev-gold">${icon("coins", 16)} <b>${g.gold.toLocaleString(lang)}</b></span>
+      </div>
+    </div>
+    <div class="dev-grid">${cards}</div>
+  </section>`;
 }
 
 function cargoPanel(g, city) {
@@ -3188,12 +3242,13 @@ export function warTable(g, owner = 0) {
 }
 
 export function bribeButton(g,k) {
-  const { cost, gain, relief, allowed } = W.bribeTerms(g,k);
+  const { cost, gain, relief, armyBoost, allowed } = W.bribeTerms(g,k);
   const label = !allowed
     ? t("Взятка не требуется", "No bribe needed")
     : t("Взятка", "Bribe") + " · " + cost +
       (gain ? " (+" + gain + "%)" : "") +
-      (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "");
+      (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "") +
+      (armyBoost ? t(" · армия +", " · army +") + armyBoost : "");
   return btn("bribeRep:" + k.id, label,
     "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
 }

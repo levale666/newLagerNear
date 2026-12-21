@@ -4270,6 +4270,23 @@
 .cargo-panel { max-width:740px; margin:0 auto; font-variant-numeric:tabular-nums }
 .cargo-panel label { display:grid; grid-template-columns:minmax(110px,1fr) 2fr 4em; gap:10px; align-items:center; padding:14px 0; border-bottom:1px solid #334966 }
 .cargo-panel output { text-align:right }
+.develop-panel { max-width:980px; margin:0 auto; font-variant-numeric:tabular-nums }
+.dev-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid #334966 }
+.dev-top h3 { margin:0 0 3px; color:#ffe2ad }
+.dev-top small { color:#b9cde1 }
+.dev-top-right { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+.dev-top-right select { min-width:190px; margin:0 }
+.dev-gold { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:8px; background:#0b192b; border:1px solid #b1986c88; color:#ffdc93; font-size:1.02em; white-space:nowrap }
+.dev-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.dev-card { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-radius:10px; background:#0b192bc7; border:1px solid #415a7888 }
+.dev-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px }
+.dev-card-head strong { display:block; color:#ffe6b6; font-size:1.02em }
+.dev-res { display:block; color:#9db8d4; font-size:.86em; margin-top:2px }
+.dev-lv { flex:none; padding:2px 9px; border-radius:999px; background:#19314d; border:1px solid #d8ad6377; color:#ffe3a7; font-weight:700; font-size:.9em }
+.dev-card .facility-purpose { flex:1; color:#c5d8eb }
+@media(max-width:720px) {
+  .dev-grid { grid-template-columns:minmax(0,1fr) }
+}
 .result-metrics .hp-lost { color:#ff8585 }
 .result-metrics .meter.hp-change { display:flex; overflow:hidden }
 .result-metrics .hp-change i:first-child { background:#66d299 }

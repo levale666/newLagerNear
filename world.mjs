@@ -65,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14a";
+export const VERSION = "0.14b";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -3425,6 +3425,33 @@ export const townStage = (c) => {
   const lv = townLevel(c);
   return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
 };
+export function goldUpgradeCost(city, key) {
+  const lv = city?.resourseLevel?.[key] || 0;
+  return (lv + 1) * 1000;
+}
+export function upgradeCityWithGold(g, cityId, key) {
+  if (!g || g.battle) return refusal("active");
+  if (!RES.includes(key)) return refusal("stage");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  if (key === "ore" && (s.resourseLevel?.ore || 0) >= 100000)
+    return refusal("stage");
+  const cost = goldUpgradeCost(s, key);
+  if (g.gold < cost) return refusal("gold");
+  g.gold -= cost;
+  s.policy ??= cityPolicy(s);
+  s.resourseLevel[key] = (s.resourseLevel[key] || 0) + 1;
+  s.resourseNeed[key] = (s.resourseLevel[key] + 1) * 100 * s.policy[key];
+  revealHumanSeen(g);
+  const idxRes = RES.indexOf(key);
+  const n = NAMES.facilities[idxRes];
+  return done(
+    g,
+    s.name.ru + " · " + n[0] + " " + s.resourseLevel[key] + " · −" + cost + " золота.",
+    s.name.en + " · " + n[1] + " " + s.resourseLevel[key] + " · −" + cost + " gold.",
+    { kind: "build", city: s, key, level: s.resourseLevel[key], cost },
+  );
+}
 const raidValue = c => Math.max(50, townLevel(c) * 20);
 export function favorGoldPerPoint(g, k) {
   const pop = k ? factionPop(g, k.id) : 0;
@@ -5058,7 +5085,8 @@ export function bribeTerms(g, k) {
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
   const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), step) : 0;
-  return { cost, gain, relief, rate, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
+  const armyBoost = Math.floor(cost / 10);
+  return { cost, gain, relief, rate, armyBoost, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
 }
 
 export function bribeReputation(g, id) {
@@ -5066,14 +5094,47 @@ export function bribeReputation(g, id) {
   if (g.battle) return refusal("active");
   const k = id == null ? g.kingdoms.find(q => !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
   if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
-  const { cost, gain, relief, allowed } = bribeTerms(g, k);
+  const { cost, gain, relief, armyBoost, allowed } = bribeTerms(g, k);
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
   g.gold -= cost;
   changeFavor(k, gain);
   g.reputation -= relief;
-  return done(g, k.name.ru + " · Репутация " + k.favor + "% · −" + cost + " золота.",
-    k.name.en + " · Standing " + k.favor + "% · −" + cost + " gold.");
+  let armyRu = "", armyEn = "";
+  if (armyBoost > 0) {
+    ensureKingdomState(g);
+    const field = factionArmies(g, k.id)
+      .filter((a) => !a.defense && a.level > 0)
+      .sort((a, b) => b.level - a.level || a.id - b.id);
+    if (field.length) {
+      field[0].level += armyBoost;
+      armyRu = " · Армия +" + armyBoost + " (сила " + field[0].level + ")";
+      armyEn = " · Army +" + armyBoost + " (strength " + field[0].level + ")";
+    } else {
+      const towns = factionCities(g, k.id).filter((c) => c.humans > 0);
+      if (towns.length) {
+        const capital = towns.reduce((best, c) =>
+          c.humans > best.humans || (c.humans === best.humans && c.id < best.id) ? c : best,
+        );
+        g.armies.push({
+          id: g.nextArmy++,
+          victories: 0,
+          factionId: k.id,
+          x: capital.x,
+          y: capital.y,
+          level: armyBoost,
+          ai: roll(g, 1, 3),
+        });
+        armyRu = " · В столице " + capital.name.ru + " собрана армия (" + armyBoost + ")";
+        armyEn = " · Army raised in " + capital.name.en + " (" + armyBoost + ")";
+      }
+    }
+  }
+  return done(
+    g,
+    k.name.ru + " · Репутация " + k.favor + "% · −" + cost + " золота" + armyRu + ".",
+    k.name.en + " · Standing " + k.favor + "% · −" + cost + " gold" + armyEn + ".",
+  );
 }
 
 function cityMagicCheck(g, essenceCost) {

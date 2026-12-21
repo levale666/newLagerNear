@@ -1064,7 +1064,10 @@ function drawDialog() {
       break;
     case "bribeList":
       title = t("Взятка королевству", "Bribe a kingdom");
-      body = '<p>' + t("100 золота за 1%. Погашение долга не снижает недоверие мира.", "100 gold per 1%. Repaying debt does not reduce world distrust.") + '</p>' +
+      body = '<p>' + t(
+        "Цена зависит от населения державы. Погашение долга не снижает недоверие мира. Каждые 10 золота взятки усиливают армию королевства на +1 (или собирают новую в столице).",
+        "Cost scales with kingdom population. Repaying debt does not reduce world distrust. Every 10 gold bribed strengthens the kingdom's army by +1 (or raises one in its capital).",
+      ) + '</p>' +
         g.kingdoms.map(k => '<div class="favor-row"><b>' + esc(W.kingdomTitle(g,k,lang)) + ' · ' + (k.favor || 0) + '%</b>' + bribeButton(g,k) + '</div>').join("");
       break;
     case "confirmImport": {
@@ -2107,6 +2110,15 @@ function action(value) {
       ui.townTab = arg;
       render();
       return;
+    case "goldUpgrade": {
+      const cid = Number(arg);
+      if (showResult(W.upgradeCityWithGold(g, cid, extra))) {
+        ui.cityId = cid;
+        persist();
+        render();
+      }
+      return;
+    }
     case "loadCargo": {
       const amounts = Object.fromEntries([...screen.querySelectorAll("[data-load]")].map(el => [el.dataset.load, Number(el.value)]));
       if (showResult(W.loadCargo(g, Number(arg), amounts))) {
