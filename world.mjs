@@ -9,7 +9,7 @@ import {
   syncHealth,
   healWounds,
   missingHp,
-  rebirthMinDonorLevel,
+  rebirthGain,
   reincarnate,
 } from "./hero.mjs";
 
@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14cb";
+export const VERSION = "0.14cc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -4519,32 +4519,29 @@ export function transfer(g, ids, targetId) {
   pruneArmies(g);
   return done(g, "Состав отрядов изменён.", "Company rosters updated.");
 }
-export function rebirthCandidates(g, hero) {
+export function canRebirth(g, hero) {
   const p = party(g);
   const city = p && !isShadow(p) ? siteAt(g, p) : null;
-  if (
-    !hero ||
-    hero.partyId !== g.selected ||
-    !city ||
-    city.type !== "city" ||
-    city.factionId > 0 ||
-    blockingEnemy(g, p)
-  )
-    return [];
-  const minLevel = rebirthMinDonorLevel(hero);
-  const local = new Set(
-    g.parties.filter((q) => !isShadow(q) && !distance(q, p)).map((q) => q.id),
-  );
-  return g.heroes.filter(
-    (h) => h.id !== hero.id && local.has(h.partyId) && h.level >= minLevel,
+  return !!(
+    !g.battle &&
+    hero &&
+    hero.partyId === g.selected &&
+    rebirthGain(hero) > 0 &&
+    city &&
+    city.type === "city" &&
+    !(city.factionId > 0) &&
+    !blockingEnemy(g, p)
   );
 }
-export function rebirth(g, heroId, donorId, manualAlloc = null) {
+export function rebirth(g, heroId, manualAlloc = null) {
   if (g.battle) return refusal("active");
   const hero = crew(g).find((h) => h.id === heroId);
-  if (!hero) return refusal("donor");
-  const donor = rebirthCandidates(g, hero).find((h) => h.id === donorId);
-  if (!donor) return refusal("donor");
+  if (!hero) return refusal("stage");
+  const p = party(g);
+  const city = p && !isShadow(p) ? siteAt(g, p) : null;
+  if (!city || city.type !== "city" || city.factionId > 0 || blockingEnemy(g, p))
+    return refusal("city");
+  if (!rebirthGain(hero)) return { ok: false, reason: "noGain" };
   ensureDarkState(g);
   let manualPts = 0;
   if (manualAlloc && typeof manualAlloc === "object") {
@@ -4554,27 +4551,15 @@ export function rebirth(g, heroId, donorId, manualAlloc = null) {
   }
   const soulsCost = manualPts * DARK_COSTS.rebirthStat.souls;
   if (soulsCost > 0 && (g.souls || 0) < soulsCost) return refusal("soulsLow");
-  const source = g.parties.find((p) => p.id === donor.partyId);
-  const result = reincarnate(hero, donor, g.heroes, () => random(g), manualAlloc);
+  const result = reincarnate(hero, () => random(g), manualAlloc);
   if (!result.ok) return result;
   const usedPts = result.manualPoints || 0;
   if (usedPts > 0) {
     g.souls = Math.max(0, (g.souls || 0) - usedPts * DARK_COSTS.rebirthStat.souls);
     addDemonBlood(g, hero, usedPts * DARK_COSTS.rebirthStat.blood);
   }
-  for (const slot of Gear.slots) if (donor[slot].id) g.forge.store.push(donor[slot]);
-  if (source && !crew(g, source.id).length) {
-    const target = party(g);
-    for (const k of RES) target.res[k] += source.res[k];
-    target.blood += source.blood;
-    target.move = Math.min(target.move, source.move);
-    target.fatigue = Math.max(target.fatigue, source.fatigue);
-    g.parties = g.parties.filter((p) => p !== source);
-  }
-  for (const id of new Set([hero.partyId, donor.partyId])) {
-    fillRanks(g, id);
-    syncHealth(crew(g, id));
-  }
+  fillRanks(g, hero.partyId);
+  syncHealth(crew(g, hero.partyId));
   return done(g, "Перерождение завершено.", "Rebirth complete.", result);
 }
 export function surrender(g) {

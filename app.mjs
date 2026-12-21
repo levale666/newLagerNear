@@ -261,7 +261,6 @@ function close() {
     g.groupBattle.activePartyId = null;
     g.groupBattle.activeSlice = 0;
   }
-  ui.rebirthConfirm = false;
   ui.modal = null;
   if (dialog.open) dialog.close();
   if (prev === "result" && ui.reopenGroup) {
@@ -2831,8 +2830,6 @@ function action(value) {
       return;
     }
     case "rebirth":
-      ui.donor = 0;
-      ui.rebirthConfirm = false;
       ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
       modal("rebirth");
       return;
@@ -2857,28 +2854,7 @@ function action(value) {
       ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
       drawDialog();
       return;
-    case "pickDonor": {
-      const id = Number(arg);
-      ui.donor = ui.donor === id ? 0 : id;
-      ui.rebirthConfirm = false;
-      drawDialog();
-      return;
-    }
-    case "askRebirth": {
-      const h = chosenHero(g, ui),
-        candidates = W.rebirthCandidates(g, h),
-        donor = candidates.find((q) => q.id === ui.donor);
-      if (!donor || !H.rebirthGain(h)) return;
-      ui.rebirthConfirm = true;
-      drawDialog();
-      return;
-    }
-    case "cancelRebirth":
-      ui.rebirthConfirm = false;
-      drawDialog();
-      return;
     case "rebirthWorkshop":
-      ui.rebirthConfirm = false;
       modal("rebirthWorkshop");
       return;
     case "workshopPick": {
@@ -2903,13 +2879,10 @@ function action(value) {
       return;
     }
     case "confirmRebirth": {
-      const h = chosenHero(g, ui),
-        candidates = W.rebirthCandidates(g, h),
-        donor = ui.rebirthConfirm && ui.donor ? candidates.find((q) => q.id === ui.donor) : null;
-      if (!donor) return;
-      if (showResult(W.rebirth(g, h.id, donor.id, ui.rbAlloc))) {
-        ui.donor = 0;
-        ui.rebirthConfirm = false;
+      const h = chosenHero(g, ui);
+      if (!W.canRebirth(g, h)) return;
+      const res = W.rebirth(g, h.id, ui.rbAlloc);
+      if (showResult(res)) {
         ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
         close();
         W.fillRanks(g, g.selected);
@@ -2917,7 +2890,14 @@ function action(value) {
         persist();
         if (ui.view === "map" && ui.heroesOpen) updateMap();
         else render();
-        msg(t("Перерождение завершено.", "Rebirth complete."));
+        const gained = Object.entries(res.bonuses || {})
+          .filter(([, v]) => v > 0)
+          .map(([k, v]) => H.label(k, lang) + " +" + v)
+          .join(", ");
+        msg(
+          t("Перерождение завершено", "Rebirth complete") +
+            (gained ? " · " + gained + "." : "."),
+        );
       }
       return;
     }

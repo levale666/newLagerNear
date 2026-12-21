@@ -76,10 +76,6 @@ const text = {
     "Both parents must be from the same generation.",
   ],
   noGain: ["Перерождение не даст прироста характеристик.", "Rebirth would not improve any attributes."],
-  donorLevel: [
-    "Донор должен быть не ниже половины уровня героя.",
-    "The donor must be at least half the hero’s level.",
-  ],
   talentRank: [
     "Изменить можно талант ранга 2 или выше.",
     "A talent must be rank 2 or higher to reroll.",
@@ -699,30 +695,18 @@ export function relatives(hero, heroes) {
   return { parents, children, siblings };
 }
 
-export function rebirthMinDonorLevel(h) {
-  return Math.max(5, Math.floor((h?.level || 0) / 2));
-}
-
 export function rebirthGain(h) {
   return Math.floor((h?.level || 0) / 10);
 }
 
 export function reincarnate(
   survivor,
-  donor,
-  heroes,
   rng = Math.random,
   manualAlloc = null,
 ) {
-  if (!survivor || !donor) return { ok: false, reason: "selectTwo" };
-  if (survivor.id === donor.id) return { ok: false, reason: "sameHero" };
-  const index = heroes.findIndex((hero) => hero.id === donor.id);
-  if (index < 0 || !heroes.some((hero) => hero.id === survivor.id))
-    return { ok: false, reason: "losingParty" };
+  if (!survivor) return { ok: false, reason: "noGain" };
   const gain = rebirthGain(survivor);
   if (!gain) return { ok: false, reason: "noGain" };
-  if (donor.level < rebirthMinDonorLevel(survivor))
-    return { ok: false, reason: "donorLevel" };
   const initial = ATTRIBUTES.map((key) => survivor[key]);
   let manualPoints = 0;
   if (manualAlloc && typeof manualAlloc === "object") {
@@ -746,7 +730,6 @@ export function reincarnate(
   }
   survivor.currentExp = 0;
   survivor.level = 0;
-  heroes.splice(index, 1);
   const bonuses = Object.fromEntries(
     ATTRIBUTES.map((key, i) => [key, survivor[key] - initial[i]]),
   );

@@ -454,18 +454,15 @@ const attrSum = (h) => H.ATTRIBUTES.reduce((s, k) => s + h[k], 0);
 export function rebirthDialog(g, ui) {
   const h = chosenHero(g, ui),
     parties = new Map(g.parties.map((p) => [p.id, p])),
-    others = W.rebirthCandidates(g, h).sort(
-      (a, b) => a.level - b.level || attrSum(a) - attrSum(b) || a.id - b.id,
-    ),
-    donor = others.find((v) => v.id === ui.donor) || null,
     points = H.rebirthGain(h),
-    minLevel = H.rebirthMinDonorLevel(h),
-    inTown = W.siteAt(g)?.type === "city" && !W.enemyAt(g),
+    p = W.party(g),
+    city = p && !W.isShadow(p) ? W.siteAt(g, p) : null,
+    inTown = !!(city && city.type === "city" && !(city.factionId > 0) && !W.blockingEnemy(g, p)),
+    canDo = W.canRebirth(g, h),
     roster = g.heroes.filter((q) => q.groupId !== 666),
     readyCount = roster.filter((q) => q.level >= 10).length,
     hSum = attrSum(h),
     hParty = parties.get(h.partyId),
-    confirming = !!(ui.rebirthConfirm && donor && points > 0),
     alloc = ui.rbAlloc || { str: 0, dex: 0, mag: 0, chr: 0 },
     manualPts = H.ATTRIBUTES.reduce((s, k) => s + Math.max(0, Math.trunc(alloc[k] || 0)), 0),
     soulsCost = manualPts * W.DARK_COSTS.rebirthStat.souls,
@@ -475,20 +472,10 @@ export function rebirthDialog(g, ui) {
     willBecomeMH = curBlood < 100 && nextBlood >= 100,
     souls = g.souls || 0,
     canAffordSouls = souls >= soulsCost;
-  const donorPartyName = (d) =>
-    d.partyId === h.partyId
-      ? t("ваш отряд", "your company")
-      : W.partyName(parties.get(d.partyId), lang);
-  const cost =
-    donor && W.crew(g, donor.partyId).length === 1
-      ? t(
-          "Груз, кровь, долг времени и усталость отряда донора перейдут к вам.",
-          "You inherit the donor company’s cargo, blood, time debt and fatigue.",
-        )
-      : "";
+
   const survivorCard =
-    '<div class="rb-card rb-survivor"><span class="rb-tag">' +
-    t("Перерождается · останется", "Reborn · stays") +
+    '<div class="rb-card rb-survivor" style="margin-bottom:12px"><span class="rb-tag">' +
+    t("Перерождение героя", "Hero rebirth") +
     '</span><div class="rb-card-head">' +
     portrait(h) +
     "<div><b>" +
@@ -503,10 +490,6 @@ export function rebirthDialog(g, ui) {
       t("Сумма статов", "Attribute total"),
       points > 0 ? hSum + " → " + (hSum + points) + " (+" + points + ")" : hSum + " (+0)",
     ) +
-    labelLine(
-      t("Нужен донор", "Donor required"),
-      t("от ур. " + minLevel + " (½ ур.)", "Lv. " + minLevel + "+ (½ Lv.)"),
-    ) +
     (curBlood > 0 || bloodAdd > 0
       ? labelLine(
           t("Кровь демонов", "Demon blood"),
@@ -516,177 +499,34 @@ export function rebirthDialog(g, ui) {
         )
       : "") +
     "</div>";
-  const donorCard = (d) =>
-    '<div class="rb-card rb-sacrifice"><span class="rb-tag">' +
-    t("Будет уничтожен навсегда", "Destroyed permanently") +
-    '</span><div class="rb-card-head">' +
-    portrait(d) +
-    "<div><b>" +
-    nm(d) +
-    "</b><small>" +
-    role(d) +
-    " · " +
-    esc(donorPartyName(d)) +
-    "</small></div></div>" +
-    labelLine(t("Уровень", "Level"), t("ур. ", "Lv. ") + d.level) +
-    labelLine(t("Сумма статов", "Attribute total"), attrSum(d)) +
-    labelLine(
-      t("Судьба", "Fate"),
-      t("Покинет экспедицию навсегда", "Leaves permanently"),
-    ) +
-    "</div>";
 
-  if (confirming) {
-    const notes = [
-      donor.weapon.id || donor.armour.id
-        ? t("Снаряжение донора перейдёт в хранилище.", "The donor’s gear will be moved to storage.")
-        : "",
-      manualPts > 0
-        ? t(
-            "Вручную распределено +" +
-              manualPts +
-              " за " +
-              soulsCost +
-              " Душ (кровь демонов +" +
-              bloodAdd +
-              "% → " +
-              nextBlood +
-              "%" +
-              (willBecomeMH ? ", станет Монстро-человеком, недоверие +10%" : "") +
-              ").",
-            "Manually allocated +" +
-              manualPts +
-              " for " +
-              soulsCost +
-              " Souls (demon blood +" +
-              bloodAdd +
-              "% → " +
-              nextBlood +
-              "%" +
-              (willBecomeMH ? ", becomes Monster-Human, distrust +10%" : "") +
-              ").",
-          )
-        : "",
-      cost,
-    ]
-      .filter(Boolean)
-      .join(" ");
-    return (
-      '<div class="rb-confirm-banner">' +
-      icon("skull", 24) +
-      "<div><b>" +
-      t("Подтвердите уничтожение героя", "Confirm permanent hero destruction") +
-      "</b><p>" +
-      t(
-        nm(donor) + " будет безвозвратно удалён, чтобы переродить " + nm(h) + ".",
-        nm(donor) + " will be permanently deleted to rebirth " + nm(h) + ".",
-      ) +
-      "</p></div></div>" +
-      '<div class="rb-pair">' +
-      survivorCard +
-      donorCard(donor) +
-      "</div>" +
-      (notes ? '<p class="rb-note">' + notes + "</p>" : "") +
-      '<div class="rb-confirm-actions">' +
-      btn("cancelRebirth", t("Отмена", "Cancel"), "undo", "soft") +
-      btn(
-        "confirmRebirth",
-        t("Уничтожить " + H.heroName(donor, lang) + " и переродить", "Destroy " + H.heroName(donor, lang) + " & rebirth"),
-        "skull",
-        "rb-destroy-btn",
-      ) +
-      "</div>"
-    );
-  }
-
-  let rightCard = "";
-  if (!points) {
-    rightCard =
-      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
-      t("Перерождение недоступно", "Rebirth unavailable") +
-      "</span><p>" +
+  const statusNote = !points
+    ? '<p class="rb-note">' +
       t("Нет прироста. Первый бонус открывается на 10-м уровне.", "No gain yet. First bonus unlocks at level 10.") +
-      "</p></div>";
-  } else if (!others.length) {
-    rightCard =
-      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
-      t("Нет донора", "No donor available") +
-      "</span><p>" +
-      (!inTown
-        ? t("Перерождение доступно только в свободном поселении.", "Rebirth requires an uncontested town.")
-        : t(
-            "В этом поселении нет донора от ур. " + minLevel + " (½ уровня героя).",
-            "No donor of Lv. " + minLevel + "+ (half the hero’s level) in this town.",
-          )) +
-      "</p></div>";
-  } else if (!donor) {
-    rightCard =
-      '<div class="rb-card rb-empty-donor"><span class="rb-tag">' +
-      t("Жертва · не выбрана", "Sacrifice · none selected") +
-      "</span><p>" +
-      t(
-        "Выберите героя-донора из списка ниже. Никто не будет удалён без вашего выбора и подтверждения.",
-        "Pick a donor hero from the list below. Nobody is deleted until you pick one and confirm.",
-      ) +
-      "</p></div>";
-  } else {
-    rightCard = donorCard(donor);
-  }
-
-  const donorPicker =
-    points > 0 && others.length
-      ? '<div class="rb-picker"><div class="rb-picker-head"><b>' +
-        t("Кого принести в жертву (донор от ур. " + minLevel + ")", "Choose hero to sacrifice (donor Lv. " + minLevel + "+)") +
-        "</b><small>" +
-        t("Сначала менее прокачанные · кликните для выбора", "Lowest level first · click to select") +
-        '</small></div><div class="rb-donor-list">' +
-        others
-          .map((d) => {
-            const active = donor && donor.id === d.id;
-            return (
-              '<button type="button" class="rb-donor-row" data-act="pickDonor:' +
-              d.id +
-              '" aria-pressed="' +
-              active +
-              '">' +
-              portrait(d) +
-              '<span class="rb-donor-who"><strong>' +
-              nm(d) +
-              "</strong><small>" +
-              role(d) +
-              " · " +
-              esc(donorPartyName(d)) +
-              " · " +
-              t("Пок. ", "Gen. ") +
-              d.generation +
-              '</small></span><span class="rb-donor-meta"><b>' +
-              t("ур. ", "Lv. ") +
-              d.level +
-              "</b><small>" +
-              t("Статы ", "Stats ") +
-              attrSum(d) +
-              "</small></span>" +
-              (active ? '<span class="rb-picked-pill">' + t("Жертва", "Sacrifice") + "</span>" : "") +
-              "</button>"
-            );
-          })
-          .join("") +
-        "</div></div>" +
-        '<div class="rb-actions">' +
-        (donor
-          ? btn(
-              "askRebirth",
-              t("Переродить (в жертву: " + H.heroName(donor, lang) + ")…", "Rebirth (sacrifice: " + H.heroName(donor, lang) + ")…"),
-              "spark",
-              "rb-step-btn",
-              canAffordSouls ? "" : "disabled",
-            )
-          : '<button type="button" class="soft full" disabled>' +
-            icon("spark") +
-            t("Сначала выберите героя-донора выше", "Select a donor hero above first") +
-            "</button>") +
-        "</div>"
+      "</p>"
+    : !inTown
+      ? '<p class="rb-note">' +
+        t("Перерождение доступно только в своём свободном поселении на поверхности.", "Rebirth is only available in your own uncontested town on the surface.") +
+        "</p>"
       : "";
+
+  const actionRow =
+    '<div class="rb-actions">' +
+    (canDo
+      ? btn(
+          "confirmRebirth",
+          t("Переродить · ур. " + h.level + " → 0 (+" + points + ")", "Rebirth · Lv. " + h.level + " → 0 (+" + points + ")"),
+          "spark",
+          "primary full",
+          canAffordSouls ? "" : "disabled",
+        )
+      : '<button type="button" class="soft full" disabled>' +
+        icon("spark") +
+        (!points
+          ? t("Нужен 10-й уровень или выше", "Requires level 10 or higher")
+          : t("Войдите в своё свободное поселение", "Enter one of your uncontested towns")) +
+        "</button>") +
+    "</div>";
 
   const soulAllocPanel =
     points > 0 && (g.magicUnlocked || souls > 0 || manualPts > 0)
@@ -777,10 +617,10 @@ export function rebirthDialog(g, ui) {
     roster.length +
     "</small></div>" +
     btn("rebirthWorkshop", t("Мастерская перерождения", "Rebirth workshop"), "star", "soft") +
-    '</div><div class="rb-pair">' +
+    "</div>" +
     survivorCard +
-    rightCard +
-    '</div><p class="rb-rule">' +
+    statusNote +
+    '<p class="rb-rule">' +
     t(
       "За каждые 10 уровней +1 характеристика (без потолка 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
       "Every 10 levels grant +1 attribute (no 18 cap). Skills and talents stay, and talent tiers grow when levelling again.",
@@ -788,7 +628,7 @@ export function rebirthDialog(g, ui) {
     "</p>" +
     soulAllocPanel +
     talentPreview(h) +
-    donorPicker
+    actionRow
   );
 }
 export function rebirthWorkshopDialog(g, ui) {

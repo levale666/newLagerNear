@@ -1280,7 +1280,7 @@ export function roadmap(g, plan) {
   const finished = order.filter(i=>done[i]).map(i=>chapterRows[i]);
   const talent = team.find((h) => h.talentList.some(Boolean));
   const family = team.find((h) => h.fertility > 0);
-  const donor = team.find((h) => H.rebirthGain(h) && W.rebirthCandidates(g, h).length);
+  const reborn = team.find((h) => W.canRebirth(g, h));
   const side = (name, tip, action, done) => {
     const row = "<details><summary>" +
     icon(done ? "check" : "spark", 17) +
@@ -1325,7 +1325,7 @@ export function roadmap(g, plan) {
       "track:8",
       g.jumps,
     ) +
-    (townsReady(g) && !(j.capital&&j.hub) || family && cities(g).length && !j.makeChild || talent && !j.reroll || donor && j.victory && !j.rebirth || !j.replace
+    (townsReady(g) && !(j.capital&&j.hub) || family && cities(g).length && !j.makeChild || talent && !j.reroll || reborn && j.victory && !j.rebirth || !j.replace
       ? "<h3>" + t("По желанию", "Optional paths") + "</h3>" : "") +
     (townsReady(g)
       ? side(
@@ -1360,14 +1360,14 @@ export function roadmap(g, plan) {
           j.reroll,
         )
       : "") +
-    (donor && j.victory
+    (reborn && j.victory
       ? side(
           t("Перерождение", "Rebirth"),
           t(
-            "В карточке героя откройте прогноз перерождения. С 10-го уровня можно усилить характеристики за счёт другого героя в этом поселении (не ниже половины уровня).",
-            "Open Rebirth preview in the hero card. From level 10 you can give up another hero in the same town (at least half your level) to improve attributes.",
+            "В карточке героя откройте прогноз перерождения. С 10-го уровня можно переродить героя в своём поселении, чтобы усилить характеристики и развить таланты.",
+            "Open Rebirth preview in the hero card. From level 10 you can rebirth a hero in your own town to boost attributes and grow talents.",
           ),
-          "study:" + donor.id + ":rebirth",
+          "study:" + reborn.id + ":rebirth",
           j.rebirth,
         )
       : "") +
