@@ -130,11 +130,56 @@ export function kingdomTier(pop) {
   return 0; // Free Settlement
 }
 
-export function kingdomCityStage(c, factionTotalPop = 0) {
-  const local =
-    c.humans >= 2500 ? 3 : c.humans >= 600 ? 2 : c.humans >= 120 ? 1 : 0;
-  const tier = kingdomTier(factionTotalPop);
-  return Math.max(local, Math.max(0, tier - 1));
+export function kingdomCityStage(c, _factionTotalPop = 0) {
+  const lv = Object.values(c?.resourseLevel || {}).reduce((a, b) => a + b, 0);
+  const pop = c?.humans || 0;
+  if (lv >= 250 || pop >= 4000) return 5;
+  if (lv >= 150 || pop >= 2000) return 4;
+  if (lv >= 80 || pop >= 900) return 3;
+  if (lv >= 45 || pop >= 350) return 2;
+  if (lv >= 15 || pop >= 120) return 1;
+  return 0;
+}
+
+export function kingdomCitySprite(c, terrain = 0) {
+  const lv = Object.values(c?.resourseLevel || {}).reduce((a, b) => a + b, 0);
+  const pop = c?.humans || 0;
+  const stage = kingdomCityStage(c);
+  const biome =
+    terrain === 1 || terrain === 2
+      ? "wood"
+      : terrain === 4
+        ? "stone"
+        : terrain === 3 || terrain === 5
+          ? "water"
+          : "classic";
+  if (biome === "classic") {
+    if (stage === 0) return { sheet: "mid", cell: 0, scale: 0.68 };
+    if (stage === 1) {
+      return lv < 30 && pop < 230
+        ? { sheet: "classic", cell: 0, scale: 0.78 }
+        : { sheet: "mid", cell: 1, scale: 0.85 };
+    }
+    if (stage === 2) {
+      const alt = ((c?.id || 0) + (c?.x || 0) * 3 + (c?.y || 0) * 7) & 1;
+      return alt
+        ? { sheet: "mid", cell: 2, scale: 0.91 }
+        : { sheet: "classic", cell: 1, scale: 0.91 };
+    }
+    if (stage === 3) return { sheet: "classic", cell: 2, scale: 0.99 };
+    if (stage === 4) return { sheet: "mid", cell: 3, scale: 1.07 };
+    return { sheet: "classic", cell: 3, scale: 1.16 };
+  }
+  if (stage === 0) {
+    return biome === "wood"
+      ? { sheet: "mid", cell: 0, scale: 0.68 }
+      : { sheet: biome, cell: 0, scale: 0.72 };
+  }
+  if (stage === 1) return { sheet: biome, cell: 0, scale: 0.8 };
+  if (stage === 2) return { sheet: biome, cell: 1, scale: 0.91 };
+  if (stage === 3) return { sheet: biome, cell: 2, scale: 1.0 };
+  if (stage === 4) return { sheet: biome, cell: 2, scale: 1.07 };
+  return { sheet: biome, cell: 3, scale: 1.16 };
 }
 
 export function kingdomTitle(g, k, lang = "ru") {

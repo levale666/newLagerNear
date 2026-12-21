@@ -27,6 +27,7 @@ import {
   releaseCityDefense,
   kingdomTier,
   kingdomCityStage,
+  kingdomCitySprite,
   kingdomTitle,
   isAtWar,
   BORDER_RANGE,
@@ -53,6 +54,7 @@ export {
   releaseCityDefense,
   kingdomTier,
   kingdomCityStage,
+  kingdomCitySprite,
   kingdomTitle,
   isAtWar,
   unfinishedBattle,
@@ -65,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14b";
+export const VERSION = "0.14c";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -5086,7 +5088,17 @@ export function bribeTerms(g, k) {
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
   const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), step) : 0;
   const armyBoost = Math.floor(cost / 10);
-  return { cost, gain, relief, rate, armyBoost, allowed: !!debt || (diplomatic && (gain > 0 || relief > 0)) };
+  const canFund = !isAtWar(g, 0, k.id) && armyBoost > 0;
+  const fundingOnly = canFund && !debt && gain === 0 && relief === 0;
+  return {
+    cost,
+    gain,
+    relief,
+    rate,
+    armyBoost,
+    fundingOnly,
+    allowed: !!debt || canFund || (diplomatic && (gain > 0 || relief > 0)),
+  };
 }
 
 export function bribeReputation(g, id) {
@@ -5094,7 +5106,7 @@ export function bribeReputation(g, id) {
   if (g.battle) return refusal("active");
   const k = id == null ? g.kingdoms.find(q => !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
   if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
-  const { cost, gain, relief, armyBoost, allowed } = bribeTerms(g, k);
+  const { cost, gain, relief, armyBoost, fundingOnly, allowed } = bribeTerms(g, k);
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
   g.gold -= cost;
@@ -5129,6 +5141,13 @@ export function bribeReputation(g, id) {
         armyEn = " · Army raised in " + capital.name.en + " (" + armyBoost + ")";
       }
     }
+  }
+  if (fundingOnly) {
+    return done(
+      g,
+      k.name.ru + " · Финансирование армии · −" + cost + " золота" + armyRu + ".",
+      k.name.en + " · Army funding · −" + cost + " gold" + armyEn + ".",
+    );
   }
   return done(
     g,

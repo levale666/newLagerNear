@@ -3242,13 +3242,15 @@ export function warTable(g, owner = 0) {
 }
 
 export function bribeButton(g,k) {
-  const { cost, gain, relief, armyBoost, allowed } = W.bribeTerms(g,k);
+  const { cost, gain, relief, armyBoost, fundingOnly, allowed } = W.bribeTerms(g,k);
   const label = !allowed
     ? t("Взятка не требуется", "No bribe needed")
-    : t("Взятка", "Bribe") + " · " + cost +
-      (gain ? " (+" + gain + "%)" : "") +
-      (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "") +
-      (armyBoost ? t(" · армия +", " · army +") + armyBoost : "");
+    : fundingOnly
+      ? t("Финансировать армию", "Fund army") + " · " + cost + t(" · армия +", " · army +") + armyBoost
+      : t("Взятка", "Bribe") + " · " + cost +
+        (gain ? " (+" + gain + "%)" : "") +
+        (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "") +
+        (armyBoost ? t(" · армия +", " · army +") + armyBoost : "");
   return btn("bribeRep:" + k.id, label,
     "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
 }

@@ -33,6 +33,7 @@ import {
   blockingEnemy,
   kingdomById,
   kingdomCityStage,
+  kingdomCitySprite,
   kingdomTitle,
   factionPop,
   isAtWar,
@@ -86,17 +87,21 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownsImg, kingdomArmiesImg;
+let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownSheets, kingdomArmiesImg;
 function drawTown(ctx, g, c, x, y, z, glint) {
   if (c.factionId > 0) {
-    if (!kingdomTownsImg?.naturalWidth) return false;
+    if (!kingdomTownSheets?.classic?.naturalWidth) return false;
     const k = kingdomById(g, c.factionId);
-    const st = kingdomCityStage(c, factionPop(g, c.factionId));
-    const size = z * [0.76, 0.88, 1.0, 1.14][st];
-    const col = st % 2,
-      row = Math.floor(st / 2);
+    const sp = kingdomCitySprite(c, tile(g, c));
+    const sheetImg = kingdomTownSheets[sp.sheet];
+    const ready = !!sheetImg?.naturalWidth;
+    const img = ready ? sheetImg : kingdomTownSheets.classic;
+    const cell = ready ? sp.cell : Math.min(3, kingdomCityStage(c));
+    const size = z * sp.scale;
+    const col = cell % 2,
+      row = Math.floor(cell / 2);
     ctx.drawImage(
-      kingdomTownsImg,
+      img,
       col * 512,
       row * 512,
       512,
@@ -615,10 +620,21 @@ export function mountMap(canvas, g, events) {
     shadowMobsImg.onload = repaint;
     shadowMobsImg.src = "assets/shadow-mobs.webp";
   }
-  if (!kingdomTownsImg) {
-    kingdomTownsImg = new Image();
-    kingdomTownsImg.onload = repaint;
-    kingdomTownsImg.src = "assets/kingdom-towns.webp";
+  if (!kingdomTownSheets) {
+    const srcMap = {
+      classic: "assets/kingdom-towns.webp",
+      wood: "assets/kingdom-towns-wood.webp",
+      stone: "assets/kingdom-towns-stone.webp",
+      water: "assets/kingdom-towns-water.webp",
+      mid: "assets/kingdom-towns-mid.webp",
+    };
+    kingdomTownSheets = {};
+    for (const [key, src] of Object.entries(srcMap)) {
+      const img = new Image();
+      img.onload = repaint;
+      img.src = src;
+      kingdomTownSheets[key] = img;
+    }
   }
   if (!kingdomArmiesImg) {
     kingdomArmiesImg = new Image();
