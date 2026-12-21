@@ -801,8 +801,11 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
 // DAILY KINGDOMS SIMULATION (runs at dawn when g.finished === true)
 // ============================================================================
 export function kingdomsTurn(g, api) {
-  if (!g.finished) return;
+  if (!g.finished && g.epoch !== 3) return;
   ensureKingdomState(g);
+  const curDay =
+    g.epoch === 3 && Number.isInteger(g.chaosTotalDay) ? g.chaosTotalDay : g.day;
+  const hegemonId = g.epoch === 2 ? g.hegemonId : null;
   const {
     valid,
     idx,
@@ -943,14 +946,14 @@ export function kingdomsTurn(g, api) {
       const k = {
         id: kid,
         name: { ru: picked[0], en: picked[1] },
-        bornDay: g.day,
+        bornDay: curDay,
         color: pal[0],
         colorDark: pal[1],
         emblem: [e0, e1],
         wars: [],
         favor: 0,
         bonusRoads: 0,
-        lastExpandDay: g.day,
+        lastExpandDay: curDay,
       };
       g.kingdoms.push(k);
       foundAICity(chosen, k.id);
@@ -992,7 +995,7 @@ export function kingdomsTurn(g, api) {
   for (const k of g.kingdoms) {
     const myCities = citiesByFac.get(k.id) || [];
     if (!myCities.length) continue;
-    const age = g.day - (k.bornDay || 0);
+    const age = curDay - (k.bornDay || 0);
     while (
       (k.bonusRoads || 0) < ROAD_MILESTONES.length &&
       age >= ROAD_MILESTONES[k.bonusRoads || 0]
@@ -1005,7 +1008,7 @@ export function kingdomsTurn(g, api) {
 
     // Halt ALL settlement construction while the kingdom is under siege or active threat (focus on defense!)
     const recentlySieged =
-      k.lastSiegeDay != null && g.day - k.lastSiegeDay <= 5;
+      k.lastSiegeDay != null && curDay - k.lastSiegeDay <= 5;
     const underThreat = myCities.some((c) => isThreatNear(c, k.id, 4, 6));
     if (recentlySieged || underThreat) continue;
 
@@ -1114,7 +1117,7 @@ export function kingdomsTurn(g, api) {
         siteMap.set(idx(nc.x, nc.y, g), nc);
         myCities.push(nc);
       }
-      k.lastExpandDay = g.day;
+      k.lastExpandDay = curDay;
     }
   }
 
@@ -1167,6 +1170,7 @@ export function kingdomsTurn(g, api) {
   // +200%: kingdoms cease fighting each other and unite in a crusade against the player.
   if (fullSanctity) {
     for (const k of g.kingdoms) {
+      if (k.id === hegemonId) continue;
       if (!k.manualWar && !(k.favor < 0)) setWar(g, k.id, 0, false);
     }
   } else if (allHostile) {
@@ -1177,6 +1181,7 @@ export function kingdomsTurn(g, api) {
   } else {
     // Allied kingdoms (+100% standing) automatically end non-manual border wars (e.g. inherited via protectorate)
     for (const k of g.kingdoms) {
+      if (k.id === hegemonId) continue;
       if (isAtWar(g, k.id, 0) && !k.manualWar && (k.favor || 0) >= 100) {
         if (setWar(g, k.id, 0, false)) {
           note(
@@ -1193,12 +1198,16 @@ export function kingdomsTurn(g, api) {
       }
     }
   }
+  if (hegemonId && kingdomById(g, hegemonId)) {
+    setWar(g, hegemonId, 0, true);
+  }
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
     if (annexed.has(aId)) continue;
     for (let j = i + 1; j < factionIds.length; j++) {
       const bId = factionIds[j];
       if (annexed.has(bId)) continue;
+      if ((aId === 0 && bId === hegemonId) || (bId === 0 && aId === hegemonId)) continue;
       if (fullSanctity && (aId === 0 || bId === 0)) continue;
       if (!allHostile && (aId === 0 || bId === 0)) {
         const fk = kingdomById(g, aId || bId);
@@ -1286,7 +1295,7 @@ export function kingdomsTurn(g, api) {
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
         // End border war automatically if not manually declared by player, rep < 100%, and border is clear
-        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
+        if (foe && foe.id !== hegemonId && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
           setWar(g, aId, bId, false);
           note(
             g,
@@ -1625,7 +1634,7 @@ export function kingdomsTurn(g, api) {
           // Besiege enemy city!
           if ((targetCity.factionId || 0) > 0) {
             const targetK = kingdomById(g, targetCity.factionId);
-            if (targetK) targetK.lastSiegeDay = g.day;
+            if (targetK) targetK.lastSiegeDay = curDay;
           }
           const rawDef =
             (targetCity.factionId || 0) === 0

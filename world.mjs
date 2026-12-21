@@ -65,7 +65,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.13dg";
+export const VERSION = "0.14";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -143,8 +143,47 @@ export function debtDawns(p, hours, fatigueDelta = hours) {
   }
   return dawns;
 }
-export const activeTear = (g) =>
-  (g?.sites || []).find((s) => s.type === "tear") || null;
+export const EPOCHS = Object.freeze(["veil", "kingdoms", "empire", "chaos"]);
+export function ensureEpochState(g) {
+  if (!g) return 0;
+  if (!Number.isInteger(g.epoch) || g.epoch < 0 || g.epoch > 3) {
+    g.epoch = g.finished ? 1 : 0;
+  }
+  if (!Array.isArray(g.epochDays) || g.epochDays.length < 4) {
+    g.epochDays = [0, g.finished ? (g.victoryDay ?? g.day ?? 0) : null, null, null];
+  }
+  if (!Array.isArray(g.destroyedWorlds)) g.destroyedWorlds = [];
+  if (g.hegemonId === undefined) g.hegemonId = null;
+  if (g.hegemonName === undefined) g.hegemonName = null;
+  if (g.chaosTotalDay === undefined) g.chaosTotalDay = null;
+  if (g.epoch === 3 && !Number.isInteger(g.chaosTotalDay)) {
+    g.chaosTotalDay = Math.max(1, g.day || 1);
+  }
+  return g.epoch;
+}
+export const worldDayTotal = (g) =>
+  g?.epoch === 3 && Number.isInteger(g.chaosTotalDay)
+    ? g.chaosTotalDay
+    : (g?.day ?? 0);
+export const crisisDay = (g) =>
+  Math.max(1, g?.epoch === 3 ? worldDayTotal(g) : (g?.day ?? 1));
+export const isWorldDestroyed = (g, index) =>
+  !!(
+    g?.destroyedWorlds?.includes(index) ||
+    g?.worlds?.[index]?.destroyed ||
+    g?.worldSnapshots?.[index]?.destroyed
+  );
+export const isHegemon = (g, kingdomId) =>
+  !!(g && ensureEpochState(g) === 2 && g.hegemonId && g.hegemonId === kingdomId);
+export const emptyVeilTiles = (g) => {
+  const arr = g?.veil || [];
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) if ((arr[i] || 0) <= 0) n++;
+  return n;
+};
+export const activeTears = (g) =>
+  (g?.sites || []).filter((s) => s.type === "tear");
+export const activeTear = (g) => activeTears(g)[0] || null;
 export const tearUnstable = (s) =>
   !!(s && s.type === "tear" && (s.ttl ?? 99) <= 3);
 export const shadowMonsters = (g) =>
@@ -520,15 +559,17 @@ export const towerVision = (g, s) =>
     : (s.level >= 2 ? TOWER_VISION_2 : TOWER_VISION)[tile(g, s)] || 4;
 export function visionSources(g, plane = 0) {
   const out = [];
-  const tear = activeTear(g);
+  const tears = activeTears(g);
   if (plane === 1) {
     for (const p of g.parties) {
       if (p.plane === 1) {
         out.push({ x: p.x, y: p.y, r: vision });
-      } else if (tear) {
-        const d = Math.hypot(p.x - tear.x, p.y - tear.y);
-        const cr = Math.floor(vision - d - 1);
-        if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+      } else {
+        for (const tear of tears) {
+          const d = Math.hypot(p.x - tear.x, p.y - tear.y);
+          const cr = Math.floor(vision - d - 1);
+          if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+        }
       }
     }
     return out;
@@ -536,10 +577,12 @@ export function visionSources(g, plane = 0) {
   for (const p of g.parties) {
     if (!p.plane) {
       out.push({ x: p.x, y: p.y, r: vision });
-    } else if (tear) {
-      const d = Math.hypot(p.x - tear.x, p.y - tear.y);
-      const cr = Math.floor(vision - d - 1);
-      if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+    } else {
+      for (const tear of tears) {
+        const d = Math.hypot(p.x - tear.x, p.y - tear.y);
+        const cr = Math.floor(vision - d - 1);
+        if (cr >= 0) out.push({ x: tear.x, y: tear.y, r: cr });
+      }
     }
   }
   for (const s of g.sites) {
@@ -875,18 +918,29 @@ export function savedWorldIndices(g) {
       if (snap) set.add(i);
     });
   }
+  if (Array.isArray(g?.destroyedWorlds)) {
+    for (const i of g.destroyedWorlds) {
+      if (Number.isInteger(i) && i >= 0) set.add(i);
+    }
+  }
   return [...set].sort((a, b) => a - b);
 }
 export function worldChoices(g) {
+  ensureEpochState(g);
   const cur = g?.worldIndex ?? 0;
   const indices = savedWorldIndices(g);
   const worlds = indices.map((i) => {
+    const destroyed = isWorldDestroyed(g, i);
     if (i === cur) {
       return {
         index: i,
         number: i + 1,
         current: true,
+        destroyed,
+        epoch: g.epoch,
         day: g.day,
+        chaosTotalDay: g.chaosTotalDay ?? null,
+        hegemonName: g.hegemonName ?? null,
         size: g.size,
         cities: cities(g).length,
         closed: g.closed || 0,
@@ -900,11 +954,16 @@ export function worldChoices(g) {
     const snapMonsters = (snap?.enemies || [])
       .filter((e) => !e.plane)
       .reduce((a, e) => a + Math.max(0, e.level || 0), 0);
+    const snapEpoch = Number.isInteger(snap?.epoch) ? snap.epoch : snap?.finished ? 1 : 0;
     return {
       index: i,
       number: i + 1,
       current: false,
+      destroyed,
+      epoch: snapEpoch,
       day: snap?.day ?? 0,
+      chaosTotalDay: snap?.chaosTotalDay ?? null,
+      hegemonName: snap?.hegemonName ?? null,
       size: snap?.size ?? SIZE,
       cities: (snap?.sites || []).filter((s) => s.type === "city" && !(s.factionId > 0)).length,
       closed: snap?.closed ?? 0,
@@ -923,7 +982,7 @@ export function worldChoices(g) {
 }
 export function waygateDestination(g) {
   const info = worldChoices(g);
-  const others = info.worlds.filter((w) => !w.current);
+  const others = info.worlds.filter((w) => !w.current && !w.destroyed);
   if (info.canOpenNew) {
     return {
       mode: others.length ? "choice" : "new",
@@ -1005,7 +1064,14 @@ export function newGame(
     schemaVersion: SCHEMA,
     worlds: [],
     worldSnapshots: [],
+    destroyedWorlds: [],
     worldIndex: 0,
+    epoch: 0,
+    epochDays: [0, null, null, null],
+    hegemonId: null,
+    hegemonName: null,
+    chaosTotalDay: null,
+    allWorldsDestroyed: false,
     veilSealed: false,
     crisis: null,
     shadow: null,
@@ -1251,6 +1317,18 @@ const FAIL = {
   noSpot: pair(
     "Нет подходящей свободной клетки.",
     "No suitable free tile found.",
+  ),
+  ritualShort: pair(
+    "Недостаточно жертв для восстановления мира Пелены.",
+    "Not enough offerings to restore the Veil world.",
+  ),
+  lastHero: pair(
+    "Нельзя принести в жертву последнего героя экспедиции.",
+    "Cannot sacrifice the last hero of the expedition.",
+  ),
+  worldDestroyed: pair(
+    "Этот мир разрушен — туда больше нельзя перейти.",
+    "This world has been destroyed and can no longer be reached.",
   ),
   armyAssault: pair(
     "Штурм города доступен только отдельным отрядом — выберите отряд внутри армии.",
@@ -1683,8 +1761,7 @@ export function move(g, x, y) {
     }
     if (isShadow(lead)) {
       for (const q of members) cleanseStep(g, q);
-      const tear = activeTear(g);
-      if (tear) {
+      for (const tear of activeTears(g)) {
         const cr = Math.floor(
           vision - Math.hypot(lead.x - tear.x, lead.y - tear.y) - 1,
         );
@@ -1724,8 +1801,7 @@ export function move(g, x, y) {
   leaveArmy(g, p.id, true);
   if (isShadow(p)) {
     cleanseStep(g, p);
-    const tear = activeTear(g);
-    if (tear) {
+    for (const tear of activeTears(g)) {
       const cr = Math.floor(vision - Math.hypot(p.x - tear.x, p.y - tear.y) - 1);
       if (cr >= 0) reveal(g, tear, cr);
     }
@@ -1858,7 +1934,7 @@ export function spawnEnemy(g, origin, range = 0, guardian = false) {
   const power = spawnPower(g, c);
   if (!guardian && power <= 0) return null;
   g.veil[idx(c.x, c.y, g)] -= power;
-  const strength = guardian ? Math.max(1, g.day) * (g.closed ? 2 : 1) : power;
+  const strength = guardian ? crisisDay(g) * (g.closed ? 2 : 1) : power;
   const old = enemyAt(g, pos);
   if (old) {
     old.level += strength;
@@ -2104,14 +2180,14 @@ function consecrateArea(g, p) {
   const bosses = checkShadowSuperboss(g);
   return { power, tiles: chosen.length, dirtyCleared, cleared, essence, spawned, bosses };
 }
-function spawnTear(g) {
-  const towns = allCities(g);
+function spawnTear(g, chaosMode = false) {
+  const towns = chaosMode ? null : allCities(g);
   const okTile = (pt) =>
     valid(pt.x, pt.y, g) &&
-    tile(g, pt) !== 5 &&
+    (chaosMode || tile(g, pt) !== 5) &&
     !siteAt(g, pt) &&
     !g.parties.some((q) => !q.plane && distance(q, pt) === 0) &&
-    towns.every((c) => distance(c, pt) >= 3);
+    (chaosMode || towns.every((c) => distance(c, pt) >= 3));
   let pos = null;
   for (let i = 0; i < 6000; i++) {
     const pt = { x: roll(g, 1, g.size), y: roll(g, 1, g.size) };
@@ -2135,12 +2211,14 @@ function spawnTear(g) {
     ...pos,
   };
   g.sites.push(tear);
-  note(
-    g,
-    "В мире открылся нестабильный Разрыв Пелены! Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены.",
-    "An unstable Veil Tear has opened in the world! It releases monsters, yet a company can step through it into the Shadow World.",
-    "veil",
-  );
+  if (!chaosMode) {
+    note(
+      g,
+      "В мире открылся нестабильный Разрыв Пелены! Он выпускает монстров, но через него отряд может шагнуть внутрь Пелены.",
+      "An unstable Veil Tear has opened in the world! It releases monsters, yet a company can step through it into the Shadow World.",
+      "veil",
+    );
+  }
   return tear;
 }
 function reclaimShadowMonster(g) {
@@ -2185,116 +2263,122 @@ function reclaimShadowMonster(g) {
   return target;
 }
 function tearTurn(g) {
-  if (!g.finished) return;
+  const inChaos = ensureEpochState(g) === 3;
+  if (!g.finished && !inChaos) return;
   reclaimShadowMonster(g);
-  let tear = activeTear(g);
-  if (tear) {
+  const currentTears = activeTears(g);
+  let collapsedCount = 0;
+  for (const tear of currentTears) {
     tear.ttl = (tear.ttl ?? 1) - 1;
     if (tear.ttl <= 0) {
       g.sites = g.sites.filter((s) => s !== tear);
-      const trapped = g.parties.filter((q) => q.plane === 1).length;
-      note(
-        g,
-        "Разрыв Пелены схлопнулся!" +
-          (trapped
-            ? " Внутри Пелены остались отряды (" +
-              trapped +
-              ") — дождитесь следующего Разрыва."
-            : ""),
-        "The Veil Tear collapsed!" +
-          (trapped
-            ? " Companies remain trapped inside the Veil (" +
-              trapped +
-              ") — wait for the next Tear."
-            : ""),
-        "veil",
-      );
-      tear = null;
-    } else {
-      // Active Tear pulls the nearest non-zero Veil cluster (3x3 first, then expanding rings until found)
-      let bestIdx = -1,
-        bestVal = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const x = tear.x + dx,
-            y = tear.y + dy;
-          if (!valid(x, y, g)) continue;
-          const k = idx(x, y, g);
-          if (g.veil[k] > bestVal) {
-            bestVal = g.veil[k];
-            bestIdx = k;
-          }
+      collapsedCount++;
+      continue;
+    }
+    // Active Tear pulls the nearest non-zero Veil cluster (3x3 first, then expanding rings until found)
+    let bestIdx = -1,
+      bestVal = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = tear.x + dx,
+          y = tear.y + dy;
+        if (!valid(x, y, g)) continue;
+        const k = idx(x, y, g);
+        if (g.veil[k] > bestVal) {
+          bestVal = g.veil[k];
+          bestIdx = k;
         }
       }
-      for (let r = 2; bestIdx < 0 && r < g.size; r++) {
-        const y0 = tear.y - r,
-          y1 = tear.y + r,
-          x0 = tear.x - r,
-          x1 = tear.x + r;
-        const check = (x, y) => {
-          if (!valid(x, y, g)) return;
-          const k = idx(x, y, g);
-          if (g.veil[k] > bestVal) {
-            bestVal = g.veil[k];
-            bestIdx = k;
-          }
-        };
-        for (let x = x0; x <= x1; x++) {
-          check(x, y0);
-          check(x, y1);
+    }
+    for (let r = 2; bestIdx < 0 && r < g.size; r++) {
+      const y0 = tear.y - r,
+        y1 = tear.y + r,
+        x0 = tear.x - r,
+        x1 = tear.x + r;
+      const check = (x, y) => {
+        if (!valid(x, y, g)) return;
+        const k = idx(x, y, g);
+        if (g.veil[k] > bestVal) {
+          bestVal = g.veil[k];
+          bestIdx = k;
         }
-        for (let y = y0 + 1; y <= y1 - 1; y++) {
-          check(x0, y);
-          check(x1, y);
-        }
+      };
+      for (let x = x0; x <= x1; x++) {
+        check(x, y0);
+        check(x, y1);
       }
-      if (bestIdx >= 0 && bestVal > 0) {
-        const power = Math.min(bestVal, Math.max(1, g.day));
-        if (power > 0) {
-          g.veil[bestIdx] -= power;
-          const canSpawnAt = (q) =>
-            valid(q.x, q.y, g) &&
-            siteAt(g, q)?.type !== "city" &&
-            !g.parties.some((p) => !p.plane && distance(p, q) === 0);
-          const validDirs = STEPS.map(([ax, ay]) => ({
-            x: tear.x + ax,
-            y: tear.y + ay,
-          })).filter(canSpawnAt);
-          if (validDirs.length) {
-            const pos = validDirs[roll(g, 0, validDirs.length - 1)];
-            const newAi = roll(g, 1, 6);
-            const newTarget = roll(g, 1, 2);
-            const old = enemyAt(g, pos);
-            if (old) {
-              old.level += power;
-              if (!old.boss && !old.preferKingdomCity) {
-                old.ai = newAi;
-                old.target = newTarget;
-                delete old.huntPartyId;
-                delete old.targetCityId;
-              }
-            } else {
-              g.enemies.push({
-                id: g.nextEnemy++,
-                ...pos,
-                level: power,
-                ai: newAi,
-                target: newTarget,
-                blood: 0,
-                hold: false,
-              });
+      for (let y = y0 + 1; y <= y1 - 1; y++) {
+        check(x0, y);
+        check(x1, y);
+      }
+    }
+    if (bestIdx >= 0 && bestVal > 0) {
+      const power = Math.min(bestVal, Math.max(1, g.day));
+      if (power > 0) {
+        g.veil[bestIdx] -= power;
+        const canSpawnAt = (q) =>
+          valid(q.x, q.y, g) &&
+          siteAt(g, q)?.type !== "city" &&
+          !g.parties.some((p) => !p.plane && distance(p, q) === 0);
+        const validDirs = STEPS.map(([ax, ay]) => ({
+          x: tear.x + ax,
+          y: tear.y + ay,
+        })).filter(canSpawnAt);
+        if (validDirs.length) {
+          const pos = validDirs[roll(g, 0, validDirs.length - 1)];
+          const newAi = roll(g, 1, 6);
+          const newTarget = roll(g, 1, 2);
+          const old = enemyAt(g, pos);
+          if (old) {
+            old.level += power;
+            if (!old.boss && !old.preferKingdomCity) {
+              old.ai = newAi;
+              old.target = newTarget;
+              delete old.huntPartyId;
+              delete old.targetCityId;
             }
+          } else {
+            g.enemies.push({
+              id: g.nextEnemy++,
+              ...pos,
+              level: power,
+              ai: newAi,
+              target: newTarget,
+              blood: 0,
+              hold: false,
+            });
           }
         }
       }
     }
   }
-  if (
+  if (collapsedCount > 0 && !inChaos) {
+    const trapped = g.parties.filter((q) => q.plane === 1).length;
+    note(
+      g,
+      "Разрыв Пелены схлопнулся!" +
+        (trapped
+          ? " Внутри Пелены остались отряды (" +
+            trapped +
+            ") — дождитесь следующего Разрыва."
+          : ""),
+      "The Veil Tear collapsed!" +
+        (trapped
+          ? " Companies remain trapped inside the Veil (" +
+            trapped +
+            ") — wait for the next Tear."
+          : ""),
+      "veil",
+    );
+  }
+  if (inChaos) {
+    spawnTear(g, true);
+  } else if (
     !activeTear(g) &&
     g.day % 10 === 0 &&
     (veilTotal(g) > 0 || g.parties.some((q) => q.plane === 1))
   ) {
-    spawnTear(g);
+    spawnTear(g, false);
   }
   if (g.shadow) checkShadowSuperboss(g);
 }
@@ -2351,7 +2435,7 @@ function spawnCrisisWave(g, wave) {
   if (!c) return;
   const spawnerCount = wave; // 1, 2, 3
   const bossMult = wave >= 3 ? 2 : 1;
-  const bossStrength = Math.max(1, g.day) * bossMult;
+  const bossStrength = crisisDay(g) * bossMult;
   const placed = [];
   for (let i = 0; i < spawnerCount; i++) {
     const pos = ringLand(g, c, 18, 35, placed);
@@ -2392,10 +2476,17 @@ function spawnCrisisWave(g, wave) {
   g.crisis.bossAlive = true;
 }
 function snapshotCurrentWorld(g) {
+  ensureEpochState(g);
   const curIdx = g.worldIndex ?? 0;
   return {
     index: curIdx,
     day: g.day,
+    epoch: g.epoch,
+    epochDays: [...(g.epochDays || [0, null, null, null])],
+    hegemonId: g.hegemonId ?? null,
+    hegemonName: g.hegemonName ? { ...g.hegemonName } : null,
+    chaosTotalDay: g.chaosTotalDay ?? null,
+    destroyed: isWorldDestroyed(g, curIdx),
     size: g.size,
     biome: g.biome ?? null,
     biomeRegion: g.biomeRegion ?? null,
@@ -2428,6 +2519,13 @@ function restoreWorldSnapshot(g, snap) {
   const n = snap.size * snap.size;
   g.worldIndex = snap.index;
   g.day = snap.day;
+  g.epoch = Number.isInteger(snap.epoch) ? snap.epoch : snap.finished ? 1 : 0;
+  g.epochDays = Array.isArray(snap.epochDays)
+    ? [...snap.epochDays]
+    : [0, snap.finished ? (snap.victoryDay ?? snap.day ?? 0) : null, null, null];
+  g.hegemonId = snap.hegemonId ?? null;
+  g.hegemonName = snap.hegemonName ? { ...snap.hegemonName } : null;
+  g.chaosTotalDay = snap.chaosTotalDay ?? null;
   g.size = snap.size;
   g.biome = snap.biome ?? null;
   g.biomeRegion = snap.biomeRegion ?? null;
@@ -2519,15 +2617,16 @@ function magic(g, p, action) {
     g.stage = 2;
     g.crisis = { cityId: c.id, wave: 1, bossAlive: true };
     spawnCrisisWave(g, 1);
+    const wave1Pow = crisisDay(g);
     return done(
       g,
       c.name.ru +
         " окроплён кровью монстра! Волна 1/3: появился 1 портал-спаунер и Страж врат (сила " +
-        Math.max(1, g.day) +
+        wave1Pow +
         "). Страж идёт разрушить этот город!",
       c.name.en +
         " was anointed with monster blood! Wave 1/3: 1 portal spawner and the Rift Guardian (strength " +
-        Math.max(1, g.day) +
+        wave1Pow +
         ") appeared. The Guardian marches to destroy this city!",
       { kind: "veil" },
     );
@@ -2548,7 +2647,7 @@ function magic(g, p, action) {
     if (g.closed < MAX_WAVES) {
       const nextWave = g.closed + 1;
       spawnCrisisWave(g, nextWave);
-      const bossPow = Math.max(1, g.day) * (nextWave >= 3 ? 2 : 1);
+      const bossPow = crisisDay(g) * (nextWave >= 3 ? 2 : 1);
       return done(
         g,
         "Волна " +
@@ -2572,18 +2671,39 @@ function magic(g, p, action) {
         { kind: "veil" },
       );
     }
+    const wasChaos = ensureEpochState(g) === 3;
+    const totalDay = worldDayTotal(g);
     g.stage = 0;
     g.finished = true;
-    g.victoryDay = g.day;
     g.crisis = null;
     for (const e of g.enemies) {
       if (!e.preferKingdomCity) delete e.targetCityId;
       delete e.huntPartyId;
     }
+    if (wasChaos) {
+      g.sites = g.sites.filter((o) => o.type !== "tear");
+      g.day = totalDay;
+      g.chaosTotalDay = null;
+      g.epoch = 1;
+      g.epochDays[1] = totalDay;
+      g.hegemonId = null;
+      g.hegemonName = null;
+      g.victoryDay = totalDay;
+      g.pendingEpochEvent = { type: "chaosSaved", day: totalDay };
+      return done(
+        g,
+        "Все 3 волны Хаоса запечатаны! Разрывы закрылись, обратный отсчёт остановлен — мир вернулся в Эпоху Королевств.",
+        "All 3 Chaos waves sealed! The Tears closed and the countdown halted — the world returns to the Age of Kingdoms.",
+        { kind: "veil", epochEvent: g.pendingEpochEvent },
+      );
+    }
+    g.epoch = 1;
+    g.epochDays[1] = g.day;
+    g.victoryDay = g.day;
     return done(
       g,
-      "Все 3 волны закрыты! Рост Пелены в этом мире остановлен — началась стадия зачистки оставшихся монстров.",
-      "All 3 waves sealed! Veil growth in this world has stopped — the cleansing stage begins.",
+      "Все 3 волны закрыты! Рост Пелены в этом мире остановлен — наступила Эпоха Королевств.",
+      "All 3 waves sealed! Veil growth in this world has stopped — the Age of Kingdoms begins.",
       { kind: "veil" },
     );
   }
@@ -2613,16 +2733,17 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
     if (!info.canOpenNew) return refusal("stage");
     mode = "new";
   } else if (Number.isInteger(target)) {
+    if (isWorldDestroyed(g, target)) return refusal("worldDestroyed");
     if (target === curIdx || !g.worldSnapshots?.[target]) return refusal("stage");
     mode = "loop";
     targetIdx = target;
   } else {
     if (info.canOpenNew) mode = "new";
     else {
-      const others = info.worlds.filter((w) => !w.current);
+      const others = info.worlds.filter((w) => !w.current && !w.destroyed);
       if (!others.length) return refusal("noOtherWorlds");
-      const pos = info.worlds.findIndex((w) => w.current);
-      targetIdx = info.worlds[(pos + 1) % info.worlds.length].index;
+      const pos = others.findIndex((w) => w.index > curIdx);
+      targetIdx = others[pos >= 0 ? pos : 0].index;
       mode = "loop";
     }
   }
@@ -2692,6 +2813,12 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.reputation = 0;
   g.kingdoms = [];
   g.armies = [];
+  g.epoch = 0;
+  g.epochDays = [0, null, null, null];
+  g.hegemonId = null;
+  g.hegemonName = null;
+  g.chaosTotalDay = null;
+  g.allWorldsDestroyed = false;
   delete g.victoryDay;
   delete g.scry;
   g.day = 0;
@@ -3428,6 +3555,20 @@ export function proposePeace(g, kingdomId) {
   const k = kingdomById(g, Number(kingdomId));
   if (!k || !isAtWar(g, k.id, 0)) return refusal("stage");
   if (unfinishedBattle(g)) return refusal("active");
+  if (isHegemon(g, k.id)) {
+    return {
+      ok: false,
+      rejected: true,
+      ru:
+        "Мир отвергнут! Гегемон «" +
+        kingdomTitle(g, k, "ru") +
+        "» не приемлет мира — Империя стремится к полному господству над миром.",
+      en:
+        'Peace rejected! The Hegemon "' +
+        kingdomTitle(g, k, "en") +
+        '" refuses all peace — the Empire demands absolute dominion over the world.',
+    };
+  }
   if ((g.reputation || 0) >= 100) {
     return {
       ok: false,
@@ -3987,7 +4128,7 @@ function spawnerTurn(g) {
       }
     }
     if (bestIdx < 0 || bestVal <= 0) continue;
-    const power = Math.min(bestVal, Math.max(1, g.day));
+    const power = Math.min(bestVal, crisisDay(g));
     if (power <= 0) continue;
     g.veil[bestIdx] -= power;
 
@@ -4104,6 +4245,14 @@ function forgeMorning(g, report) {
   if (alert) report.rare.push(entry);
 }
 function endDay(g) {
+  ensureEpochState(g);
+  if (g.allWorldsDestroyed) {
+    return done(
+      g,
+      "Все миры уже поглощены Хаосом.",
+      "All worlds have already been consumed by Chaos.",
+    );
+  }
   // Record actual outcomes, including the random harvest before consumption.
   const old = cities(g).map((c) => ({
     id: c.id,
@@ -4126,7 +4275,15 @@ function endDay(g) {
     healed: [],
     recovery: [],
   };
-  g.day++;
+  if (g.epoch === 3) {
+    g.chaosTotalDay = (g.chaosTotalDay ?? g.day) + 1;
+    g.day = Math.max(0, g.day - 1);
+    if (g.day <= 0) {
+      return collapseCurrentWorld(g);
+    }
+  } else {
+    g.day++;
+  }
   delete g.scry;
   delete g.exitPing;
   for (const p of g.parties) {
@@ -4166,8 +4323,9 @@ function endDay(g) {
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));
   musterMilitia(g);
   veilTurn(g);
+  if (g.epoch === 2) checkEpochTransitions(g);
   if (!g.finished) spawnerTurn(g);
-  else {
+  if (g.finished || g.epoch === 3) {
     tearTurn(g);
     kingdomsTurn(g, {
       valid,
@@ -4188,6 +4346,7 @@ function endDay(g) {
       garrison,
     });
   }
+  checkEpochTransitions(g);
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
@@ -4801,6 +4960,7 @@ export function adjustReputation(g, delta) {
   }
   if (prev > -100 && next <= -100) {
     for (const k of g.kingdoms || []) {
+      if (isHegemon(g, k.id)) continue;
       if (k.favor < 0 || unfinishedBattle(g)) continue;
       k.manualWar = false;
       setWar(g, k.id, 0, false);
@@ -5212,5 +5372,342 @@ export function pilgrimageConsecrate(g, kind = null) {
       DARK_COSTS.pilgrimage.rep +
       "%.",
     { kind: "build", item: created },
+  );
+}
+
+// ============================================================================
+// EPOCHS OF THE WORLD (Veil -> Kingdoms -> Empire -> Chaos -> Collapse / Salvation)
+// ============================================================================
+export function enterChaos(g, cause = "empire") {
+  ensureEpochState(g);
+  const totalDay = Math.max(1, worldDayTotal(g));
+  g.epoch = 3;
+  g.epochDays[3] = totalDay;
+  g.chaosTotalDay = totalDay;
+  g.day = totalDay;
+  g.finished = false;
+  g.stage = 0;
+  g.closed = 0;
+  g.crisis = null;
+  if (g.shadow) g.shadow.nextBossAt = 0;
+  for (let i = 0; i < (g.veil?.length || 0); i++) {
+    if ((g.veil[i] || 0) <= 0) g.veil[i] = 1;
+  }
+  spawnTear(g, true);
+  const heg = g.hegemonName ? { ...g.hegemonName } : null;
+  g.pendingEpochEvent = {
+    type: cause === "empire" ? "chaosEmpire" : "chaosRitual",
+    hegemon: heg,
+    day: g.day,
+    totalDay,
+  };
+  if (cause === "empire") {
+    note(
+      g,
+      "Империя" +
+        (heg ? " «" + heg.ru + "»" : "") +
+        " пала, но её колдуны провели последний обряд, вновь призвав Пелену в мир! Наступила Эпоха Хаоса — время пошло вспять (" +
+        g.day +
+        " дн. до гибели мира).",
+      "The Empire" +
+        (heg ? ' "' + heg.en + '"' : "") +
+        " has fallen, yet its sorcerers completed a final rite, summoning the Veil back into the world! The Age of Chaos begins — time flows backward (" +
+        g.day +
+        " days until world collapse).",
+      "veil",
+    );
+  } else {
+    note(
+      g,
+      "Вы восстановили мир Пелены из Изнанки! Наступила Эпоха Хаоса — Разрывы рвут небо каждый день, а время мира пошло вспять (" +
+        g.day +
+        " дн. до гибели).",
+      "You restored the Veil world from the Shadow! The Age of Chaos begins — Tears open every day and world time runs backward (" +
+        g.day +
+        " days until collapse).",
+      "veil",
+    );
+  }
+  return g.pendingEpochEvent;
+}
+
+export function checkEpochTransitions(g) {
+  ensureEpochState(g);
+  // Epoch 1 (Kingdoms) -> Epoch 2 (Empire)
+  if (g.epoch === 1 && g.finished) {
+    if (veilTotal(g) === 0 && shadowMonsterTotal(g) === 0 && (g.kingdoms || []).length > 0) {
+      let topK = null,
+        topPop = 0,
+        topCities = 0,
+        totalPop = 0;
+      for (const k of g.kingdoms) {
+        const cs = factionCities(g, k.id).filter((c) => c.humans > 0);
+        const pop = cs.reduce((a, c) => a + c.humans, 0);
+        totalPop += pop;
+        if (pop > topPop || (pop === topPop && topK && k.id < topK.id)) {
+          topPop = pop;
+          topCities = cs.length;
+          topK = k;
+        }
+      }
+      const otherPop = totalPop - topPop;
+      if (
+        topK &&
+        topPop >= 10000 &&
+        topCities >= 5 &&
+        topPop >= 100 * (otherPop + 1)
+      ) {
+        g.epoch = 2;
+        g.epochDays[2] = g.day;
+        g.hegemonId = topK.id;
+        g.hegemonName = { ...topK.name };
+        setWar(g, topK.id, 0, true);
+        g.pendingEpochEvent = {
+          type: "empire",
+          hegemon: { ...topK.name },
+          pop: topPop,
+          cities: topCities,
+          day: g.day,
+        };
+        note(
+          g,
+          "Наступила Эпоха Империи! " +
+            kingdomTitle(g, topK, "ru") +
+            " подчинило мир и объявило вам вечную войну.",
+          "The Age of Empire has begun! " +
+            kingdomTitle(g, topK, "en") +
+            " claimed dominion over the world and declared eternal war on you.",
+          "siege",
+        );
+        return "empire";
+      }
+    }
+    return null;
+  }
+  // Epoch 2 (Empire) -> Epoch 3 (Chaos) when Hegemon falls to <= 1 city
+  if (g.epoch === 2) {
+    const leftCities = g.hegemonId
+      ? factionCities(g, g.hegemonId).filter((c) => c.humans > 0).length
+      : 0;
+    if (leftCities <= 1) {
+      enterChaos(g, "empire");
+      return "chaosEmpire";
+    }
+  }
+  return null;
+}
+
+function collapseCurrentWorld(g) {
+  ensureEpochState(g);
+  const curIdx = g.worldIndex ?? 0;
+  const totalDay = worldDayTotal(g);
+  if (!g.destroyedWorlds.includes(curIdx)) g.destroyedWorlds.push(curIdx);
+  g.worldSnapshots ??= [];
+  g.worldSnapshots[curIdx] = { ...snapshotCurrentWorld(g), destroyed: true };
+  g.worlds[curIdx] = {
+    day: 0,
+    chaosTotalDay: totalDay,
+    size: g.size,
+    victoryDay: g.victoryDay ?? null,
+    saved: false,
+    destroyed: true,
+    biome: g.biome ?? null,
+    biomeRegion: g.biomeRegion ?? null,
+  };
+  g.forge.pile = [];
+  g.forge.work = 0;
+  delete g.dawn;
+  delete g.exitPing;
+  clearGroupBattle(g);
+  g.battle = null;
+
+  const used = new Set(savedWorldIndices(g));
+  let freeIdx = -1;
+  for (let i = 0; i < MAX_WORLDS; i++) {
+    if (!used.has(i)) {
+      freeIdx = i;
+      break;
+    }
+  }
+  if (freeIdx >= 0) {
+    g.militia = [];
+    g.sites = [];
+    g.roads = [];
+    g.enemies = [];
+    g.closed = 0;
+    g.stage = 0;
+    g.finished = false;
+    g.crisis = null;
+    g.shadow = null;
+    g.reputation = 0;
+    g.kingdoms = [];
+    g.armies = [];
+    g.epoch = 0;
+    g.epochDays = [0, null, null, null];
+    g.hegemonId = null;
+    g.hegemonName = null;
+    g.chaosTotalDay = null;
+    g.allWorldsDestroyed = false;
+    delete g.victoryDay;
+    delete g.scry;
+    g.day = 0;
+    g.size = roll(g, 50, 150);
+    const unlocked = Math.min(5, Math.max(0, freeIdx - 1));
+    landscape(g, freeIdx ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
+    g.jumps = Math.max(g.jumps + 1, freeIdx);
+    g.worldIndex = freeIdx;
+    for (const q of g.parties) {
+      q.plane = 0;
+      q.move = Math.min(32, Math.max(q.move, 24));
+      Object.assign(q, freeLand(g));
+      q.blood = 0;
+      reveal(g, q);
+    }
+    pruneArmies(g);
+    ensureExit(g);
+    g.pendingEpochEvent = {
+      type: "worldCollapsed",
+      collapsedWorld: curIdx + 1,
+      newWorld: freeIdx + 1,
+      isNew: true,
+      totalDay,
+    };
+    return done(
+      g,
+      "Мир #" + (curIdx + 1) + " погиб в Хаосе! Отряды выбросило в новый Мир #" + (freeIdx + 1) + ".",
+      "World #" + (curIdx + 1) + " collapsed in Chaos! Companies were cast into new World #" + (freeIdx + 1) + ".",
+      { kind: "veil", collapsed: true, epochEvent: g.pendingEpochEvent },
+    );
+  }
+  const survivors = savedWorldIndices(g).filter(
+    (i) => i !== curIdx && !isWorldDestroyed(g, i) && g.worldSnapshots?.[i],
+  );
+  if (survivors.length > 0) {
+    const destIdx = survivors[roll(g, 0, survivors.length - 1)];
+    restoreWorldSnapshot(g, g.worldSnapshots[destIdx]);
+    for (const q of g.parties) {
+      q.plane = 0;
+      q.move = Math.min(32, Math.max(q.move, 24));
+      Object.assign(q, freeLand(g));
+      q.blood = 0;
+      reveal(g, q);
+    }
+    pruneArmies(g);
+    g.pendingEpochEvent = {
+      type: "worldCollapsed",
+      collapsedWorld: curIdx + 1,
+      newWorld: destIdx + 1,
+      isNew: false,
+      totalDay,
+    };
+    return done(
+      g,
+      "Мир #" + (curIdx + 1) + " погиб в Хаосе! Отряды выбросило в Мир #" + (destIdx + 1) + ".",
+      "World #" + (curIdx + 1) + " collapsed in Chaos! Companies were cast into World #" + (destIdx + 1) + ".",
+      { kind: "veil", collapsed: true, epochEvent: g.pendingEpochEvent },
+    );
+  }
+  // All 8 worlds destroyed -> End of Time finale
+  g.allWorldsDestroyed = true;
+  g.pendingEpochEvent = {
+    type: "allWorldsDestroyed",
+    collapsedWorld: curIdx + 1,
+    totalDay,
+  };
+  return done(
+    g,
+    "Мир #" + (curIdx + 1) + " пал последним — все 8 миров поглощены Хаосом!",
+    "World #" + (curIdx + 1) + " was the last to fall — all 8 worlds have been consumed by Chaos!",
+    { kind: "veil", collapsed: true, allDestroyed: true, epochEvent: g.pendingEpochEvent },
+  );
+}
+
+export function canRestoreVeil(g) {
+  ensureEpochState(g);
+  if (g.epoch !== 2) return false;
+  if (unfinishedBattle(g)) return false;
+  const p = party(g);
+  return !!(p && isShadow(p) && !isSouls(g, p));
+}
+
+export function restoreVeilQuote(g, offer = {}) {
+  const required = Math.max(1, emptyVeilTiles(g));
+  const soulsMax = Math.max(0, g.souls || 0);
+  const souls = Math.max(0, Math.min(soulsMax, Math.trunc(offer.souls || 0)));
+  const ownCities = cities(g);
+  const cityPledges = {};
+  let popPts = 0;
+  for (const c of ownCities) {
+    const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
+    const reqK = Math.max(0, Math.min(maxK, Math.trunc(offer.cityPop?.[c.id] || 0)));
+    if (reqK > 0) {
+      cityPledges[c.id] = reqK;
+      popPts += reqK;
+    }
+  }
+  const heroSet = new Set(
+    (offer.heroIds || []).map(Number).filter((id) => g.heroes.some((h) => h.id === id)),
+  );
+  // Keep at least 1 hero alive in the expedition
+  const maxSacrifice = Math.max(0, g.heroes.length - 1);
+  const heroIds = [...heroSet].slice(0, maxSacrifice);
+  let heroPts = 0;
+  for (const id of heroIds) {
+    const h = g.heroes.find((x) => x.id === id);
+    if (h) heroPts += Math.max(0, h.level || 0) * 10;
+  }
+  const total = souls + popPts + heroPts;
+  return { required, souls, popPts, heroPts, total, cityPledges, heroIds, ok: total >= required };
+}
+
+export function castRestoreVeil(g, offer = {}) {
+  ensureDarkState(g);
+  if (!canRestoreVeil(g)) return refusal("stage");
+  const q = restoreVeilQuote(g, offer);
+  if (q.heroIds.length >= g.heroes.length) return refusal("lastHero");
+  if (!q.ok) return refusal("ritualShort");
+
+  if (q.souls > 0) g.souls = Math.max(0, (g.souls || 0) - q.souls);
+  for (const [cid, k] of Object.entries(q.cityPledges)) {
+    const c = cities(g).find((x) => x.id === Number(cid));
+    if (c) c.humans = Math.max(1, c.humans - k * 1000);
+  }
+  if (q.heroIds.length > 0) {
+    const dropSet = new Set(q.heroIds);
+    const affectedParties = new Set();
+    for (const h of g.heroes) {
+      if (!dropSet.has(h.id)) continue;
+      affectedParties.add(h.partyId);
+      for (const slot of Gear.slots) {
+        if (h[slot]?.id) g.forge.store.push(h[slot]);
+      }
+    }
+    g.heroes = g.heroes.filter((h) => !dropSet.has(h.id));
+    // Clean up any company emptied by hero sacrifice
+    const survivorParty = g.parties.find((p) => crew(g, p.id).length > 0);
+    for (const pid of affectedParties) {
+      if (crew(g, pid).length > 0) {
+        fillRanks(g, pid);
+        syncHealth(crew(g, pid));
+      } else {
+        const emptyP = g.parties.find((p) => p.id === pid);
+        if (emptyP && survivorParty) {
+          for (const rk of RES) survivorParty.res[rk] += emptyP.res[rk] || 0;
+          survivorParty.blood = Math.max(survivorParty.blood || 0, emptyP.blood || 0);
+        }
+        g.parties = g.parties.filter((p) => p.id !== pid);
+      }
+    }
+    if (!g.parties.some((p) => p.id === g.selected) && g.parties[0]) {
+      g.selected = g.parties[0].id;
+    }
+    pruneArmies(g);
+  }
+  const ev = enterChaos(g, "ritual");
+  return done(
+    g,
+    "Мир Пелены восстановлен! Наступила Эпоха Хаоса.",
+    "The Veil world has been restored! The Age of Chaos begins.",
+    { kind: "veil", epochEvent: ev },
   );
 }

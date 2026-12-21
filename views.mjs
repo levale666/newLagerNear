@@ -158,11 +158,24 @@ export function shell(g, ui, body) {
       ? ib("log", t("Журнал экспедиции", "Expedition log"), "journal")
       : "") +
     ib("pause", t("Меню игры", "Game menu"), "menu") +
-    '</div></header><div class="statusbar"><div class="status-set"><b>' +
-    icon("sun", 18) +
-    t("День ", "Day ") +
-    g.day +
-    "</b><span" +
+    '</div></header><div class="statusbar"><div class="status-set">' +
+    (W.ensureEpochState(g) === 3
+      ? '<b class="status-chaos-day" title="' +
+        esc(
+          t(
+            "Эпоха Хаоса: обратный отсчёт до гибели мира (в скобках — всего дней мира)",
+            "Age of Chaos: countdown to world collapse (total world days in parentheses)",
+          ),
+        ) +
+        '">' +
+        icon("portal", 18) +
+        t("День ", "Day ") +
+        g.day +
+        " <small>(" +
+        W.worldDayTotal(g) +
+        ")</small></b>"
+      : "<b>" + icon("sun", 18) + t("День ", "Day ") + g.day + "</b>") +
+    "<span" +
     (army ? ' title="' + esc(t("Минимум часов в армии", "Minimum hours in army")) + '"' : "") +
     ">" +
     icon("clock", 17) +
@@ -578,7 +591,24 @@ function field(g, ui) {
         ? t("Отряд повержен — собранная в походе эссенция утрачена.", "Company defeated — carried essence was lost.")
         : t("Зачислится при выходе из Разрыва живым · при поражении пропадёт.", "Banked upon exiting a Tear alive · lost on defeat.")) +
       "</small></div>";
-    return banner + exitTearBtn + alert + consecrateBtn + essenceCard + recBtn;
+    const restoreVeilBtn = W.canRestoreVeil(g)
+      ? '<div class="restore-veil-card">' +
+        btn(
+          "openRestoreVeil",
+          t("Восстановить мир Пелены", "Restore the Veil World"),
+          "portal",
+          "danger full",
+        ) +
+        "<small>" +
+        t(
+          "Эпоха Империи · пустых клеток без Пелены: " +
+            W.emptyVeilTiles(g).toLocaleString(lang),
+          "Age of Empire · empty tiles without Veil: " +
+            W.emptyVeilTiles(g).toLocaleString(lang),
+        ) +
+        "</small></div>"
+      : "";
+    return banner + exitTearBtn + alert + consecrateBtn + restoreVeilBtn + essenceCard + recBtn;
   }
   const magic =
     s?.type === "tear"
@@ -2120,9 +2150,11 @@ export function magicView(g, ui = {}) {
 
   const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
   const vTab =
-    magicUnlocked && (ui.veilTab === "magic" || ui.veilTab === "pilgrimage")
-      ? ui.veilTab
-      : "invasion";
+    ui.veilTab === "epochs"
+      ? "epochs"
+      : magicUnlocked && (ui.veilTab === "magic" || ui.veilTab === "pilgrimage")
+        ? ui.veilTab
+        : "invasion";
   const rep = g.reputation || 0;
   const ess = g.darkEssence || 0;
   const souls = g.souls || 0;
@@ -2200,7 +2232,37 @@ export function magicView(g, ui = {}) {
     );
   };
 
+  const curEpoch = W.ensureEpochState(g);
+  const chaosTears = curEpoch === 3 ? W.activeTears(g) : [];
+  const chaosBanner =
+    curEpoch === 3
+      ? '<div class="veil-chaos-strip"><div><b>' +
+        t("Эпоха Хаоса · до гибели мира: ", "Age of Chaos · days until collapse: ") +
+        g.day +
+        " (" +
+        W.worldDayTotal(g) +
+        ")</b><small>" +
+        t(
+          "Разрывов открыто: " +
+            chaosTears.length +
+            " · Сила монстров из порталов и Стражей зависит от суммарного дня мира (" +
+            W.worldDayTotal(g) +
+            "). Закрытие 3-й волны остановит Хаос и вернёт мир в Эпоху Королевств.",
+          "Open Tears: " +
+            chaosTears.length +
+            " · Portal spawners & Guardians scale with total world days (" +
+            W.worldDayTotal(g) +
+            "). Sealing Wave 3/3 halts Chaos and restores the Age of Kingdoms.",
+        ) +
+        "</small></div>" +
+        (chaosTears[0]
+          ? btn("showSite:" + chaosTears[0].id, t("К разрыву", "To Tear"), "pin", "soft")
+          : "") +
+        "</div>"
+      : "";
+
   const invasionBody =
+    chaosBanner +
     '<div class="two-cols"><section class="panel rift-panel"><div class="rift-emblem">' +
     compassRose() +
     '</div><span class="eyebrow">' +
@@ -2623,6 +2685,193 @@ export function magicView(g, ui = {}) {
       "</section>";
   }
 
+  let epochsBody = "";
+  if (vTab === "epochs") {
+    const epochNow = W.ensureEpochState(g);
+    const eDays = g.epochDays || [0, null, null, null];
+    const totalDay = W.worldDayTotal(g);
+    const kList = g.kingdoms || [];
+    const kTowns = (g.sites || []).filter((s) => s.type === "city" && s.factionId > 0);
+    const openTears = W.activeTears(g);
+    const heg = g.hegemonId ? W.kingdomById(g, g.hegemonId) : null;
+    const hegName = heg
+      ? W.kingdomTitle(g, heg, lang)
+      : g.hegemonName?.[lang] || t("Неизвестная Империя", "Unknown Empire");
+    const hegCities = g.hegemonId
+      ? W.factionCities(g, g.hegemonId).filter((c) => c.humans > 0).length
+      : 0;
+    const specs = [
+      {
+        idx: 0,
+        roman: "I",
+        key: "veil",
+        art: "assets/epoch-veil.webp",
+        title: t("Эпоха Пелены", "Age of the Veil"),
+        sub: t("Вторжение и запечатывание порталов", "Invasion & sealing the portals"),
+        desc: t(
+          "Пелена расползается по земле с каждым рассветом, порождая стаи чудовищ. Только одолев три волны Стражей и закрыв порталы, можно остановить рост тьмы.",
+          "The Veil spreads across the land with every dawn, spawning packs of monsters. Only by sealing three waves of Guardians and portals can the darkness be halted.",
+        ),
+        chips: () => [
+          t("Волны: ", "Waves: ") + g.closed + "/3",
+          t("Пелена: ", "Veil: ") + W.veilTotal(g).toLocaleString(lang),
+          t("Монстры: ", "Monsters: ") + W.monsterTotal(g).toLocaleString(lang),
+        ],
+      },
+      {
+        idx: 1,
+        roman: "II",
+        key: "kingdoms",
+        art: "assets/epoch-kingdoms.webp",
+        title: t("Эпоха Королевств", "Age of Kingdoms"),
+        sub: t("Возрождение держав, войны и Разрывы", "Rising realms, wars & Veil Tears"),
+        desc: t(
+          "Рост Пелены остановлен. На очищенных землях возникают вольные города и королевства, кипят границы и союзы, а в редких Разрывах открывается дорога в Изнанку.",
+          "Veil growth has ceased. Free towns and kingdoms rise across the land, waging border wars and forging pacts, while occasional Tears open paths into the Shadow World.",
+        ),
+        chips: () => [
+          t("Королевств: ", "Kingdoms: ") + kList.length,
+          t("Городов ИИ: ", "AI towns: ") + kTowns.length,
+          t("Разрывов: ", "Tears: ") + openTears.length,
+          t("Пелена: ", "Veil: ") + W.veilTotal(g).toLocaleString(lang),
+        ],
+      },
+      {
+        idx: 2,
+        roman: "III",
+        key: "empire",
+        art: "assets/epoch-empire.webp",
+        title: t("Эпоха Империи", "Age of Empire"),
+        sub: t("Единый гегемон и вечная война", "One hegemon & eternal war"),
+        desc: t(
+          "Пелена исчезла, и одна держава возвысилась над всеми остальными. Гегемон не приемлет мира и бросает всю свою мощь против вашей экспедиции.",
+          "The Veil is gone and a single realm towers over all others. The Hegemon refuses all peace and turns its full might against your expedition.",
+        ),
+        chips: () => [
+          t("Гегемон: ", "Hegemon: ") + hegName,
+          t("Городов: ", "Towns: ") + hegCities,
+          t("Дипломатия: ", "Diplomacy: ") + t("Вечная война", "Eternal war"),
+        ],
+      },
+      {
+        idx: 3,
+        roman: "IV",
+        key: "chaos",
+        art: "assets/epoch-chaos.webp",
+        title: t("Эпоха Хаоса", "Age of Chaos"),
+        sub: t("Возвращение Пелены и обратный отсчёт", "Return of the Veil & countdown to ruin"),
+        desc: t(
+          "Пелена вновь растёт, Разрывы рвут небо каждый день, а время мира пошло вспять к нулевому дню гибели. Лишь запечатав три волны порталов, можно спасти этот мир.",
+          "The Veil grows once more, Tears rip the sky open every day, and world time runs backward toward collapse at day 0. Only sealing three portal waves can save this world.",
+        ),
+        chips: () => [
+          t("До гибели: ", "Until collapse: ") + g.day + " (" + totalDay + ")",
+          t("Разрывов: ", "Tears: ") + openTears.length,
+          t("Волны спасения: ", "Salvation waves: ") + g.closed + "/3",
+        ],
+      },
+    ];
+
+    const stepPills = specs
+      .map((sp) => {
+        const unlocked = sp.idx <= epochNow || eDays[sp.idx] != null;
+        const active = sp.idx === epochNow;
+        const done = unlocked && !active;
+        return (
+          '<div class="ep-step' +
+          (active ? " is-active" : done ? " is-done" : " is-sealed") +
+          '"><span class="ep-num">' +
+          sp.roman +
+          "</span><b>" +
+          (unlocked ? sp.title : t("Скрытая эпоха", "Hidden epoch")) +
+          "</b></div>"
+        );
+      })
+      .join('<i class="ep-arrow" aria-hidden="true">→</i>');
+
+    const cards = specs
+      .map((sp) => {
+        const unlocked = sp.idx <= epochNow || eDays[sp.idx] != null;
+        const active = sp.idx === epochNow;
+        if (!unlocked) {
+          return (
+            '<article class="epoch-card is-sealed">' +
+            '<div class="epoch-sealed-veil"><span class="ep-roman">' +
+            sp.roman +
+            '</span><div class="ep-sealed-text"><h3>' +
+            t("Эпоха " + sp.roman + " · ???", "Epoch " + sp.roman + " · ???") +
+            "</h3><p>" +
+            t(
+              "Скрыто за завесой времени. Судьба этого мира ещё не написана.",
+              "Hidden behind the veil of time. The fate of this world is not yet written.",
+            ) +
+            "</p></div></div></article>"
+          );
+        }
+        const started = eDays[sp.idx];
+        const badge = active
+          ? '<span class="ep-badge active">' + t("Текущая эпоха", "Current epoch") + "</span>"
+          : '<span class="ep-badge done">' +
+            t("Пройдена", "Reached") +
+            (started != null ? " · " + t("день ", "day ") + started : "") +
+            "</span>";
+        const chips = active
+          ? '<div class="ep-chips">' +
+            sp
+              .chips()
+              .map((c) => "<span>" + esc(c) + "</span>")
+              .join("") +
+            "</div>"
+          : "";
+        return (
+          '<article class="epoch-card ep-' +
+          sp.key +
+          (active ? " is-active" : " is-done") +
+          '" style="--ep-art:url(\'' +
+          sp.art +
+          '\')">' +
+          '<div class="epoch-card-bg" aria-hidden="true"></div>' +
+          '<div class="epoch-card-body">' +
+          '<div class="epoch-card-top"><span class="ep-roman">' +
+          sp.roman +
+          "</span><div><h3>" +
+          sp.title +
+          "</h3><small>" +
+          sp.sub +
+          "</small></div>" +
+          badge +
+          "</div><p>" +
+          sp.desc +
+          "</p>" +
+          chips +
+          "</div></article>"
+        );
+      })
+      .join("");
+
+    epochsBody =
+      '<section class="epochs-view">' +
+      '<div class="ep-head"><div><h2>' +
+      t("Эпохи мира #", "Epochs of World #") +
+      W.worldNumber(g) +
+      "</h2><p>" +
+      t(
+        "Каждый мир проходит свой исторический путь. Будущие эпохи остаются скрытыми, пока мир сам не шагнёт в них.",
+        "Every world walks its own historical path. Future epochs remain veiled until the world crosses into them.",
+      ) +
+      '</p></div><span class="ep-world-day">' +
+      (epochNow === 3
+        ? t("День ", "Day ") + g.day + " (" + totalDay + ")"
+        : t("День мира: ", "World day: ") + g.day) +
+      "</span></div>" +
+      '<div class="ep-track">' +
+      stepPills +
+      "</div>" +
+      '<div class="epoch-grid">' +
+      cards +
+      "</div></section>";
+  }
+
   return (
     '<main class="veil-backdrop"><section class="veil-window" role="dialog" aria-label="' +
     t("Пелена", "The Veil") +
@@ -2650,6 +2899,12 @@ export function magicView(g, ui = {}) {
         t("Паломничество", "Pilgrimage") +
         "</button>"
       : "") +
+    '<button type="button" class="veil-tab veil-tab-epochs" data-act="veilTab:epochs" aria-selected="' +
+    (vTab === "epochs") +
+    '">' +
+    icon("compass", 17) +
+    t("Эпохи", "Epochs") +
+    "</button>" +
     '</div><div class="veil-head-right">' +
     (magicUnlocked
       ? '<span class="veil-res-pill" title="' +
@@ -2670,7 +2925,9 @@ export function magicView(g, ui = {}) {
       ? magicBody
       : vTab === "pilgrimage"
         ? pilgrimageBody
-        : invasionBody) +
+        : vTab === "epochs"
+          ? epochsBody
+          : invasionBody) +
     "</div></section></main>"
   );
 }
@@ -2703,7 +2960,7 @@ export function kingdomsView(g, ui) {
   const metric = (k, key) => {
     if (key === "towns") return W.factionCities(g, k.id).length;
     if (key === "army") return W.factionArmyPower(g, k.id);
-    if (key === "age") return Math.max(1, g.day - (k.bornDay || 0));
+    if (key === "age") return Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
     if (key === "name") return W.kingdomTitle(g, k, lang);
     return W.factionPop(g, k.id);
   };
@@ -2754,8 +3011,9 @@ export function kingdomsView(g, ui) {
           const pop = W.factionPop(g, k.id);
           const armyPow = W.factionArmyPower(g, k.id);
           const armyCnt = W.factionArmies(g, k.id).length;
-          const age = Math.max(1, g.day - (k.bornDay || 0));
+          const age = Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
           const warPlayer = W.isAtWar(g, k.id, 0);
+          const hegemon = W.isHegemon(g, k.id);
           const otherWars = (k.wars || [])
             .filter((id) => id > 0)
             .map((id) => W.kingdomById(g, id)?.name?.[lang])
@@ -2773,6 +3031,7 @@ export function kingdomsView(g, ui) {
             "<div><b>" +
             esc(W.kingdomTitle(g, k, lang)) +
             "</b>" +
+            (hegemon ? '<span class="hegemon-badge">👑 ' + t("Гегемон", "Hegemon") + "</span>" : "") +
             (otherWars.length
               ? '<small class="k-other-wars">' +
                 t("Воюет с: ", "At war with: ") +
@@ -2816,9 +3075,11 @@ export function kingdomsView(g, ui) {
                 "</span>") +
             "</td>" +
             '<td class="col-dip">' +
-            (warPlayer
-              ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "soft k-dip-btn")
-              : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger k-dip-btn")) +
+            (hegemon
+              ? '<span class="k-hegemon-lock">' + t("Вечная война", "Eternal war") + "</span>"
+              : warPlayer
+                ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "soft k-dip-btn")
+                : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger k-dip-btn")) +
             "</td></tr>"
           );
         })
@@ -3013,9 +3274,11 @@ export function kingdomDossierDialog(g, kingdomId) {
       : t("Мир с нами", "At peace with us")) +
     "</small></div></div>" +
     '<div class="kd-head-actions">' +
-    (warPlayer
-      ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary")
-      : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger")) +
+    (W.isHegemon(g, k.id)
+      ? '<span class="k-hegemon-lock">' + t("👑 Гегемон · вечная война", "👑 Hegemon · eternal war") + "</span>"
+      : warPlayer
+        ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "primary")
+        : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger")) +
     btn("openKingdoms", t("Все королевства", "All kingdoms"), "flagpost", "soft") +
     "</div></div>" +
     '<div class="kd-summary">' +
@@ -3157,5 +3420,361 @@ export function guide(page = "basics") {
     '</div><div class="guide-body">' +
     body +
     "</div>"
+  );
+}
+
+export function restoreVeilDialog(g, ui) {
+  const rv = ui.restoreVeil || { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" };
+  const quote = W.restoreVeilQuote(g, rv);
+  const pct = Math.max(0, Math.min(100, Math.round((quote.total / Math.max(1, quote.required)) * 100)));
+  const rem = Math.max(0, quote.required - quote.total);
+  const soulsAvail = Math.max(0, g.souls || 0);
+  const ownCities = W.cities(g)
+    .filter((c) => Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000) > 0)
+    .sort((a, b) => b.humans - a.humans);
+  const selectedSet = new Set(quote.heroIds);
+  const canPickMoreHeroes = quote.heroIds.length < Math.max(0, g.heroes.length - 1);
+
+  const partyFilter = Number(rv.partyFilter) || 0;
+  const heroSort = rv.sort === "party" ? "party" : "asc";
+  const heroList = g.heroes
+    .filter((h) => !partyFilter || h.partyId === partyFilter)
+    .sort((a, b) =>
+      heroSort === "party"
+        ? a.partyId - b.partyId || a.level - b.level || a.id - b.id
+        : a.level - b.level || a.partyId - b.partyId || a.id - b.id,
+    );
+
+  const soulsCard =
+    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
+    icon("skull", 16) +
+    t("Души (1 очко = 1 Душа)", "Souls (1 pt = 1 Soul)") +
+    '</h4><span>' +
+    t("Вложено: ", "Pledged: ") +
+    "<b>" +
+    quote.souls.toLocaleString(lang) +
+    "</b> / " +
+    soulsAvail.toLocaleString(lang) +
+    '</span></div><div class="rv-souls-row">' +
+    '<input type="range" min="0" max="' +
+    soulsAvail +
+    '" step="1" value="' +
+    quote.souls +
+    '" data-rv-souls="1">' +
+    '<div class="rv-quick">' +
+    btn("rvSouls:0", "0", "", "tiny-btn") +
+    btn("rvSouls:need", t("Сколько нужно", "Fill need"), "", "tiny-btn", soulsAvail <= 0 ? "disabled" : "") +
+    btn("rvSouls:max", t("Все", "Max"), "", "tiny-btn", soulsAvail <= 0 ? "disabled" : "") +
+    "</div></div></section>";
+
+  const cityRows = ownCities.length
+    ? ownCities
+        .map((c) => {
+          const maxK = Math.floor(Math.max(0, c.humans - 1) / 1000);
+          const curK = quote.cityPledges[c.id] || 0;
+          return (
+            '<div class="rv-row"><div><b>' +
+            esc(W.siteName(c, lang)) +
+            '</b><small>' +
+            t("Жителей: ", "Pop: ") +
+            c.humans.toLocaleString(lang) +
+            " · " +
+            t("до ", "up to ") +
+            maxK +
+            t(" очк.", " pts") +
+            '</small></div><div class="rv-step">' +
+            btn("rvCity:" + c.id + ":0", "0", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":-10", "−10", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":-1", "−1", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
+            '<b class="' + (curK > 0 ? "on" : "") + '">' + curK + "k</b>" +
+            btn("rvCity:" + c.id + ":1", "+1", "", "tiny-btn", curK >= maxK ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":10", "+10", "", "tiny-btn", curK >= maxK ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":max", t("Макс", "Max"), "", "tiny-btn", curK >= maxK ? "disabled" : "") +
+            "</div></div>"
+          );
+        })
+        .join("")
+    : '<p class="rv-empty">' +
+      t("Нет городов с населением более 1 000 жителей.", "No towns with more than 1,000 residents.") +
+      "</p>";
+
+  const citiesCard =
+    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
+    icon("castle", 16) +
+    t("Жители городов (1 очко = 1 000 жителей)", "City residents (1 pt = 1,000 residents)") +
+    '</h4><div class="rv-quick">' +
+    "<span><b>+" + quote.popPts.toLocaleString(lang) + "</b> " + t("очк.", "pts") + "</span>" +
+    btn("rvCityAll:0", t("Сброс", "Clear"), "", "tiny-btn", quote.popPts <= 0 ? "disabled" : "") +
+    btn("rvCityAll:need", t("Добрать", "Fill need"), "", "tiny-btn", !ownCities.length || rem <= 0 ? "disabled" : "") +
+    '</div></div><div class="rv-list">' +
+    cityRows +
+    "</div></section>";
+
+  const partyFilters =
+    '<div class="rv-filters">' +
+    btn("rvParty:0", t("Все отряды", "All companies"), "", "tiny-btn " + (!partyFilter ? "on" : "")) +
+    g.parties
+      .map((q) =>
+        btn(
+          "rvParty:" + q.id,
+          esc(W.partyName(q, lang)),
+          "",
+          "tiny-btn " + (partyFilter === q.id ? "on" : ""),
+        ),
+      )
+      .join("") +
+    btn(
+      "rvSort",
+      heroSort === "asc"
+        ? "⇅ " + t("Сначала младшие", "Lowest level first")
+        : "⇅ " + t("По отрядам", "By company"),
+      "",
+      "tiny-btn rv-sort-btn",
+    ) +
+    "</div>";
+
+  const heroRows = heroList
+    .map((h) => {
+      const picked = selectedSet.has(h.id);
+      const pts = Math.max(0, h.level || 0) * 10;
+      const partyObj = g.parties.find((q) => q.id === h.partyId);
+      const hasT6 = (h.weapon?.tier || 0) >= 6 || (h.armour?.tier || 0) >= 6;
+      const isHigh = (h.level || 0) >= 25;
+      const warn =
+        hasT6 || isHigh
+          ? '<span class="rv-warn" title="' +
+            esc(
+              t(
+                "Осторожно: сильный герой или экипировка T6!",
+                "Caution: high-level hero or T6 gear!",
+              ),
+            ) +
+            '">⚠ ' +
+            (hasT6 ? "T6" : t("Топ", "Top")) +
+            "</span>"
+          : "";
+      const disabled = !picked && !canPickMoreHeroes;
+      return (
+        '<button type="button" class="rv-hero' +
+        (picked ? " is-picked" : "") +
+        (hasT6 || isHigh ? " is-valuable" : "") +
+        '" data-act="rvHero:' +
+        h.id +
+        '" aria-pressed="' +
+        picked +
+        '" ' +
+        (disabled ? "disabled" : "") +
+        ">" +
+        portrait(h) +
+        '<span class="rv-hero-name"><b>' +
+        esc(h.name + (h.surname ? " " + h.surname : "")) +
+        "</b><small>" +
+        esc(W.partyName(partyObj, lang)) +
+        " · " +
+        t("ур. ", "Lv. ") +
+        h.level +
+        "</small></span>" +
+        warn +
+        '<b class="rv-pts">+' +
+        pts.toLocaleString(lang) +
+        "</b></button>"
+      );
+    })
+    .join("");
+
+  const heroesCard =
+    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
+    icon("heroes", 16) +
+    t("Жертва героев (10 очков = 1 уровень)", "Hero sacrifice (10 pts = 1 level)") +
+    '</h4><div class="rv-quick">' +
+    "<span>" +
+    t("Выбрано: ", "Selected: ") +
+    "<b>" +
+    quote.heroIds.length +
+    "</b> (+" +
+    quote.heroPts.toLocaleString(lang) +
+    " " +
+    t("очк.", "pts") +
+    ")</span>" +
+    btn("rvHeroClear", t("Снять всех", "Clear"), "", "tiny-btn", !quote.heroIds.length ? "disabled" : "") +
+    "</div></div>" +
+    '<small class="rv-note">' +
+    t(
+      "По умолчанию показаны от младших к старшим, чтобы не задеть топовых бойцов. Надетое снаряжение жертвуемых героев автоматически попадёт в Хранилище.",
+      "Sorted lowest-level first to protect top fighters. Equipped gear of sacrificed heroes automatically moves to Storage.",
+    ) +
+    "</small>" +
+    partyFilters +
+    '<div class="rv-hero-list">' +
+    heroRows +
+    "</div></section>";
+
+  return (
+    '<div class="rv-modal">' +
+    '<div class="rv-banner" style="--ep-art:url(\'assets/epoch-chaos.webp\')">' +
+    '<div class="rv-banner-body"><p>' +
+    t(
+      "Чтобы восстановить мир Пелены из Изнанки и обрушить на мир Эпоху Хаоса, заполните пустые клетки жертвенной силой. Все три источника можно комбинировать.",
+      "To restore the Veil world from the Shadow and unleash the Age of Chaos, fill the empty tiles with sacrificial power. All three sources can be combined.",
+    ) +
+    '</p><div class="rv-progress-row"><b>' +
+    t("Набрано: ", "Gathered: ") +
+    quote.total.toLocaleString(lang) +
+    " / " +
+    quote.required.toLocaleString(lang) +
+    " " +
+    t("очк.", "pts") +
+    "</b><span>" +
+    (quote.ok
+      ? t("Достаточно для обряда!", "Ready for the ritual!")
+      : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang)) +
+    '</span></div><div class="rv-bar"><i style="width:' +
+    pct +
+    '%"></i></div></div></div>' +
+    soulsCard +
+    citiesCard +
+    heroesCard +
+    '<div class="dialog-actions confirm-actions">' +
+    btn(
+      "confirmRestoreVeil",
+      t("Восстановить мир Пелены", "Restore the Veil World"),
+      "portal",
+      "danger",
+      quote.ok ? "" : "disabled",
+    ) +
+    btn("close", t("Отмена", "Cancel"), "", "soft") +
+    "</div></div>"
+  );
+}
+
+export function epochEventDialog(g, ev) {
+  if (!ev) return "";
+  const heg = ev.hegemon?.[lang] || ev.hegemon?.ru || "";
+  let art = "assets/epoch-chaos.webp";
+  let eyebrow = t("Новая эпоха", "New epoch");
+  let heading = "";
+  let text = "";
+  let extra = "";
+  let actions = btn("close", t("Продолжить", "Continue"), "check", "primary");
+
+  if (ev.type === "empire") {
+    art = "assets/epoch-empire.webp";
+    eyebrow = t("Эпоха III", "Epoch III");
+    heading = t("Наступила Эпоха Империи!", "The Age of Empire has begun!");
+    text = t(
+      "Пелена исчезла с лица земли, и единый гегемон — «" +
+        heg +
+        "» (" +
+        (ev.cities || 0) +
+        " городов, " +
+        (ev.pop || 0).toLocaleString(lang) +
+        " жит.) — провозгласил безраздельную власть над миром. Империя объявила вам вечную войну и отвергает любые предложения мира.",
+      'The Veil has vanished and a single hegemon — "' +
+        heg +
+        '" (' +
+        (ev.cities || 0) +
+        " towns, " +
+        (ev.pop || 0).toLocaleString(lang) +
+        " pop) — has claimed absolute dominion. The Empire declared eternal war on you and refuses all peace.",
+    );
+  } else if (ev.type === "chaosEmpire") {
+    art = "assets/epoch-chaos.webp";
+    eyebrow = t("Эпоха IV · Падение Гегемона", "Epoch IV · Fall of the Hegemon");
+    heading = t("Наступила Эпоха Хаоса!", "The Age of Chaos has begun!");
+    text = t(
+      "Империя" +
+        (heg ? " «" + heg + "»" : "") +
+        " пала, но её последние колдуны провели запретный обряд, вновь призвав Пелену в мир! Небо рвут ежедневные Разрывы, а время этого мира пошло вспять: осталось " +
+        ev.day +
+        " дн. до полного разрушения.",
+      "The Empire" +
+        (heg ? ' "' + heg + '"' : "") +
+        " has fallen, yet its last sorcerers completed a forbidden rite, summoning the Veil back into the world! Tears rip the sky every day, and time now flows backward: " +
+        ev.day +
+        " days remain until collapse.",
+    );
+    extra = t(
+      "У вас есть шанс остановить гибель мира: вновь начните битву с Пеленой и запечатайте 3 волны порталов (их сила зависит от общего числа дней мира).",
+      "You still have a chance to save this world: begin the Veil battle anew and seal 3 waves of portals (their strength scales with total world days).",
+    );
+  } else if (ev.type === "chaosRitual") {
+    art = "assets/epoch-chaos.webp";
+    eyebrow = t("Эпоха IV · Обряд Изнанки", "Epoch IV · Rite of the Shadow");
+    heading = t("Мир Пелены восстановлен — Эпоха Хаоса!", "The Veil World restored — Age of Chaos!");
+    text = t(
+      "Жертва принята: Пелена вновь накрыла земли и растёт с каждым рассветом. Разрывы открываются каждый ход, а время мира пошло вспять (" +
+        ev.day +
+        " дн. до гибели).",
+      "The offering is accepted: the Veil covers the land once more and grows each dawn. Tears open every turn, and world time now flows backward (" +
+        ev.day +
+        " days until collapse).",
+    );
+    extra = t(
+      "Если вы передумаете дать миру погибнуть, запечатайте 3 волны порталов — это остановит Хаос и вернёт Эпоху Королевств.",
+      "If you choose to save this world, seal 3 waves of portals to halt Chaos and restore the Age of Kingdoms.",
+    );
+  } else if (ev.type === "chaosSaved") {
+    art = "assets/epoch-kingdoms.webp";
+    eyebrow = t("Спасение мира", "World saved");
+    heading = t("Хаос остановлен — Эпоха Королевств!", "Chaos halted — Age of Kingdoms!");
+    text = t(
+      "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван на дне " +
+        ev.day +
+        ". Мир вновь возвращается в Эпоху Королевств.",
+      "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped on day " +
+        ev.day +
+        ". The world returns to the Age of Kingdoms.",
+    );
+  } else if (ev.type === "worldCollapsed") {
+    art = "assets/epoch-chaos.webp";
+    eyebrow = t("Гибель мира", "World collapse");
+    heading = t("Мир #" + ev.collapsedWorld + " разрушен!", "World #" + ev.collapsedWorld + " has collapsed!");
+    text = t(
+      "Обратный отсчёт дошёл до нуля — Мир #" +
+        ev.collapsedWorld +
+        " раскололся и навсегда исчез из сети Врат. Последний импульс перебросил вашу экспедицию в " +
+        (ev.isNew ? "новый Мир #" : "Мир #") +
+        ev.newWorld +
+        ".",
+      "The countdown reached zero — World #" +
+        ev.collapsedWorld +
+        " shattered and is forever sealed from the Waygate network. A final surge cast your expedition into " +
+        (ev.isNew ? "new World #" : "World #") +
+        ev.newWorld +
+        ".",
+    );
+  } else if (ev.type === "allWorldsDestroyed") {
+    art = "assets/epoch-chaos.webp";
+    eyebrow = t("Конец времён", "End of Time");
+    heading = t("Все 8 миров поглощены Хаосом!", "All 8 worlds consumed by Chaos!");
+    text = t(
+      "Мир #" +
+        ev.collapsedWorld +
+        " пал последним. Все восемь миров рассыпались в пустоту — вы прошли путь до самой последней черты. Отличная работа, Странники!",
+      "World #" +
+        ev.collapsedWorld +
+        " was the last to fall. All eight worlds have crumbled into the void — you walked the path to the very end of time. Well done, Wayfarers!",
+    );
+    actions =
+      btn("newExpedition", t("Начать новую экспедицию", "Start new expedition"), "spark", "primary") +
+      btn("close", t("Остаться здесь", "Stay here"), "", "soft");
+  }
+
+  return (
+    '<div class="epoch-event-modal">' +
+    '<div class="ee-hero" style="--ep-art:url(\'' +
+    art +
+    '\')"><div class="ee-hero-inner"><span class="eyebrow">' +
+    eyebrow +
+    "</span><h3>" +
+    heading +
+    "</h3></div></div>" +
+    "<p>" +
+    esc(text) +
+    "</p>" +
+    (extra ? '<p class="ee-extra">' + esc(extra) + "</p>" : "") +
+    '<div class="dialog-actions confirm-actions">' +
+    actions +
+    "</div></div>"
   );
 }

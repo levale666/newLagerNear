@@ -425,6 +425,10 @@ function validImport(g) {
   if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
   if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
   if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation > 200)) return false;
+  if (g.epoch !== undefined && !number(g.epoch, 3)) return false;
+  if (g.chaosTotalDay !== undefined && g.chaosTotalDay !== null && !number(g.chaosTotalDay)) return false;
+  if (g.hegemonId !== undefined && g.hegemonId !== null && !number(g.hegemonId)) return false;
+  if (g.destroyedWorlds !== undefined && (!Array.isArray(g.destroyedWorlds) || !g.destroyedWorlds.every(i => number(i, 100)))) return false;
   if (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&

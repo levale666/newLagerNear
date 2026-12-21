@@ -4354,3 +4354,236 @@
 #company-choice .army-member > button:first-child[aria-pressed="true"] {
   background:#1e334b; border-color:#b79358; color:#ffdf9c;
 }
+
+/* v0.14 · Epochs of the World, Restore Veil ritual & Chaos countdown */
+.status-chaos-day {
+  color:#ffb4c6 !important;
+  padding:2px 8px;
+  border-radius:7px;
+  background:linear-gradient(135deg,#4f132e,#250d2e);
+  border:1px solid #f43f5e88;
+}
+.status-chaos-day small { color:#f5d0fe; font-weight:600; opacity:.9 }
+.veil-tab-epochs[aria-selected="true"] {
+  background:linear-gradient(135deg,#61421a,#3a2410);
+  border-color:#e8c06c;
+  color:#fff3d2;
+}
+.veil-chaos-strip {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+  padding:11px 14px; margin-bottom:14px; border-radius:11px;
+  background:linear-gradient(135deg,#47102ce0,#1b0d2ce0);
+  border:1px solid #f43f5e77;
+}
+.veil-chaos-strip b { display:block; color:#ffd0dc; font-size:1.02rem }
+.veil-chaos-strip small { display:block; color:#e2c6d9; margin-top:2px; line-height:1.35 }
+
+/* Epochs Chronicle View */
+.epochs-view { display:flex; flex-direction:column; gap:14px }
+.ep-head {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:14px; flex-wrap:wrap;
+}
+.ep-head h2 { margin:0; color:#fff2d4; font-size:1.45rem }
+.ep-head p { margin:4px 0 0; color:#b8cbe0; font-size:.92rem }
+.ep-world-day {
+  padding:6px 12px; border-radius:999px;
+  background:#101f34; border:1px solid #96b8de44; color:#ffdf9c;
+  font-weight:700; font-size:.9rem; white-space:nowrap;
+}
+.ep-track {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  padding:10px 14px; border-radius:11px;
+  background:#0a1627cc; border:1px solid #8eb1d930;
+}
+.ep-step {
+  display:inline-flex; align-items:center; gap:8px;
+  padding:5px 11px; border-radius:999px; font-size:.86rem;
+  border:1px solid #536c8a44; background:#122238; color:#9bb2cc;
+}
+.ep-step .ep-num {
+  display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%;
+  font:700 .78rem Georgia,serif; background:#1c314d; color:#d7e5f7;
+}
+.ep-step.is-done { border-color:#88b89b66; background:#142e28; color:#c8f3db }
+.ep-step.is-done .ep-num { background:#245a47; color:#e4fff0 }
+.ep-step.is-active {
+  border-color:#efc26b; background:linear-gradient(135deg,#5a3c16,#2b1c12); color:#fff4d8;
+  box-shadow:0 0 14px #eab30833;
+}
+.ep-step.is-active .ep-num { background:#d6a244; color:#181006 }
+.ep-step.is-sealed { opacity:.62; border-style:dashed }
+.ep-arrow { color:#5d7896; font-style:normal; font-weight:700 }
+
+.epoch-grid { display:grid; gap:12px }
+.epoch-card {
+  position:relative; overflow:hidden; border-radius:13px;
+  border:1px solid #8bb1da38; background:#0b1728;
+  min-height:142px;
+}
+.epoch-card-bg {
+  position:absolute; inset:0;
+  background-image:linear-gradient(92deg,#081221f2 0%,#0a1628d4 46%,#0c192d66 100%), var(--ep-art);
+  background-size:cover; background-position:center right;
+  transition:transform .35s ease;
+}
+.epoch-card:hover .epoch-card-bg { transform:scale(1.02) }
+.epoch-card.is-done .epoch-card-bg { filter:saturate(.68) brightness(.84) }
+.epoch-card.is-active {
+  border-color:#eab95c;
+  box-shadow:0 10px 28px #00000055, inset 0 0 0 1px #ffd88a44;
+}
+.epoch-card.ep-empire.is-active { border-color:#ef4444; box-shadow:0 10px 28px #450a0a66 }
+.epoch-card.ep-chaos.is-active { border-color:#e879f9; box-shadow:0 10px 28px #4a044e77 }
+.epoch-card-body {
+  position:relative; z-index:1; padding:16px 20px; max-width:74%;
+}
+.epoch-card-top {
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+}
+.ep-roman {
+  display:grid; place-items:center; width:38px; height:38px; flex:none; border-radius:50%;
+  font:700 1.05rem Georgia,serif; color:#ffe6ad;
+  background:radial-gradient(#354d6d,#0d1a2c); border:1px solid #d6b166;
+}
+.epoch-card-top h3 { margin:0; color:#fff5dd; font-size:1.22rem }
+.epoch-card-top small { display:block; color:#b9cde4; font-size:.84rem }
+.ep-badge {
+  margin-left:auto; padding:3px 10px; border-radius:999px; font-size:.78rem; font-weight:700;
+}
+.ep-badge.active { background:#5c3d11; border:1px solid #f0c368; color:#fff0c6 }
+.ep-badge.done { background:#16332c; border:1px solid #59a98566; color:#b8f0d3 }
+.epoch-card-body p {
+  margin:9px 0 0; color:#d7e3f1; font-size:.92rem; line-height:1.45;
+  text-shadow:0 1px 4px #040a14;
+}
+.ep-chips {
+  display:flex; flex-wrap:wrap; gap:7px; margin-top:11px;
+}
+.ep-chips span {
+  padding:4px 10px; border-radius:8px; font-size:.82rem; font-weight:600;
+  background:#091526cc; border:1px solid #a2c1e644; color:#ffdf9c;
+}
+.epoch-card.is-sealed {
+  min-height:86px; border-style:dashed; border-color:#536b8844;
+  background:repeating-linear-gradient(135deg,#091423,#091423 14px,#0d1a2d 14px,#0d1a2d 28px);
+}
+.epoch-sealed-veil {
+  display:flex; align-items:center; gap:14px; padding:16px 20px; opacity:.78;
+}
+.epoch-card.is-sealed .ep-roman { border-color:#58708d66; color:#8ea6c4; background:#0f1d31 }
+.ep-sealed-text h3 { margin:0; color:#9eb5cf; font-size:1.06rem }
+.ep-sealed-text p { margin:3px 0 0; color:#778fa9; font-size:.86rem }
+
+/* Hegemon & Destroyed Worlds */
+.hegemon-badge {
+  display:inline-block; margin-left:7px; padding:1px 7px; border-radius:999px;
+  font-size:.74rem; font-weight:700; background:#591627; border:1px solid #fb7185; color:#ffe0e6;
+}
+.k-hegemon-lock {
+  display:inline-block; padding:4px 9px; border-radius:7px; font-size:.82rem; font-weight:700;
+  background:#421221; border:1px solid #e11d4888; color:#fecdd3; white-space:nowrap;
+}
+.wg-row.is-destroyed { opacity:.62; background:#1d0d16aa; border-color:#88133766 }
+.wg-tag.destroyed { background:#4c0519; border-color:#e11d4888; color:#fda4af }
+
+/* Shadow Sidebar Restore Veil button */
+.restore-veil-card {
+  margin:8px 0; padding:8px 10px; border-radius:10px;
+  background:linear-gradient(135deg,#381037cc,#171026dd);
+  border:1px solid #d946ef66;
+}
+.restore-veil-card small { display:block; margin-top:5px; color:#e9c7f5; font-size:.8rem; text-align:center }
+
+/* Restore Veil Ritual Modal */
+#overlay[data-view="restoreVeil"] { width:min(940px,96vw); max-width:none; max-height:92dvh }
+.rv-modal { display:flex; flex-direction:column; gap:12px }
+.rv-banner {
+  position:relative; overflow:hidden; border-radius:11px; border:1px solid #d946ef66;
+  background-image:linear-gradient(90deg,#120a1ff0 0%,#1a0d2bd8 60%,#1a0d2b88 100%), var(--ep-art);
+  background-size:cover; background-position:center;
+}
+.rv-banner-body { padding:14px 16px }
+.rv-banner-body p { margin:0 0 10px; color:#eddcf7; font-size:.92rem }
+.rv-progress-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  font-size:.94rem; color:#ffe39e; margin-bottom:6px;
+}
+.rv-bar {
+  height:10px; border-radius:999px; background:#091322; border:1px solid #c084fc55; overflow:hidden;
+}
+.rv-bar i {
+  display:block; height:100%; border-radius:999px;
+  background:linear-gradient(90deg,#a855f7,#f43f5e,#fbbf24);
+  transition:width .2s ease;
+}
+.rv-section {
+  background:#0a1628b8; border:1px solid #8eb1da33; border-radius:10px; padding:11px 14px;
+}
+.rv-sec-head {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  margin-bottom:8px;
+}
+.rv-sec-head h4 {
+  display:inline-flex; align-items:center; gap:7px; margin:0; color:#fff0d0; font-size:1rem;
+}
+.rv-quick { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.rv-souls-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+.rv-souls-row input[type="range"] { flex:1; min-width:180px; accent-color:#c084fc }
+.rv-list { max-height:170px; overflow:auto; display:grid; gap:6px }
+.rv-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  padding:6px 9px; border-radius:8px; background:#0e1e33; border:1px solid #8eb1da22;
+}
+.rv-row b { color:#f2f6ff; display:block; font-size:.92rem }
+.rv-row small { color:#9fb8d4; font-size:.8rem }
+.rv-step { display:flex; align-items:center; gap:4px }
+.rv-step b { min-width:38px; text-align:center; color:#94aecb }
+.rv-step b.on { color:#f0abfc }
+.rv-note { display:block; color:#b9cbe0; font-size:.82rem; margin-bottom:8px }
+.rv-empty { margin:4px 0; color:#8fa7c2; font-size:.88rem }
+.rv-filters { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:8px }
+.rv-filters .tiny-btn.on { background:#4b2b6b; border-color:#e879f9; color:#fff }
+.rv-sort-btn { margin-left:auto }
+.rv-hero-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:6px;
+  max-height:220px; overflow:auto; padding-right:2px;
+}
+.rv-hero {
+  display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px;
+  background:#0e1d31; border:1px solid #7fa4cc2e; color:#eaf1fb; text-align:left; cursor:pointer;
+}
+.rv-hero:hover:not(:disabled) { border-color:#c084fc }
+.rv-hero.is-picked { background:#3a144d; border-color:#f0abfc; color:#fff }
+.rv-hero.is-valuable { border-color:#f59e0b55 }
+.rv-hero:disabled { opacity:.42; cursor:not-allowed }
+.rv-hero .portrait { width:32px; height:32px; border-radius:50%; object-fit:cover; flex:none; border:1px solid #938362 }
+.rv-hero-name { min-width:0; flex:1 }
+.rv-hero-name b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.88rem }
+.rv-hero-name small { display:block; color:#a8c0da; font-size:.78rem }
+.rv-warn {
+  padding:1px 5px; border-radius:5px; font-size:.72rem; font-weight:700;
+  background:#5c2808; border:1px solid #f59e0b; color:#fde68a; white-space:nowrap;
+}
+.rv-pts { color:#9de7c1; font-size:.86rem; white-space:nowrap }
+
+/* Epoch Event Modal */
+#overlay[data-view="epochEvent"] { width:min(760px,95vw); max-width:none }
+.epoch-event-modal { display:flex; flex-direction:column; gap:12px }
+.ee-hero {
+  position:relative; min-height:210px; border-radius:12px; overflow:hidden;
+  border:1px solid #d6b16677; display:flex; align-items:flex-end;
+  background-image:linear-gradient(180deg,#08111f22 10%,#08111ff0 100%), var(--ep-art);
+  background-size:cover; background-position:center;
+}
+.ee-hero-inner { padding:18px 20px; width:100% }
+.ee-hero-inner .eyebrow { color:#ffd98e; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase }
+.ee-hero-inner h3 { margin:4px 0 0; color:#fff7e3; font-size:1.55rem; text-shadow:0 2px 10px #000 }
+.epoch-event-modal p { margin:0; color:#dce7f5; font-size:.98rem; line-height:1.5 }
+.epoch-event-modal .ee-extra {
+  padding:10px 13px; border-radius:9px; background:#111f35; border:1px solid #8eb1da33;
+  color:#ffdf9c; font-size:.9rem;
+}
+@media(max-width:760px) {
+  .epoch-card-body { max-width:100%; padding:13px 14px }
+  .ee-hero { min-height:155px }
+}

@@ -26,6 +26,7 @@ import {
   magicView,
   kingdomsView,
   kingdomDossierDialog, warTable, bribeButton,
+  restoreVeilDialog, epochEventDialog,
   guide,
   cityAt,
   cityDetail,
@@ -720,13 +721,13 @@ function act(key, confirmed = false) {
   if (!showResult(r)) return;
   if (key === "build") ui.cityId = W.siteAt(g)?.id;
   if (["build", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
-  if (r.jump) {
+  if (r.jump || r.collapsed) {
     disposeMap();
     setCell(W.party(g), true);
     ui.cityId = null;
     ui.view = "map";
   }
-  if (r.jump) {
+  if (r.jump || r.collapsed) {
     const off = g.journey?.off;
     g.journey = { off };
     g.tutorial = 0;
@@ -767,10 +768,14 @@ function act(key, confirmed = false) {
   }
   if (r.firstPathChoice) g.pathChoiceSeen = true;
   persist();
-  if (r.jump || ui.view === "magic") render();
+  if (r.jump || r.collapsed || ui.view === "magic") render();
   else updateMap(key);
   worldFeedback(screen, key, r.jump);
-  if (g.finished && key === "rift") modal("win");
+  if (g.pendingEpochEvent) {
+    ui.epochEvent = g.pendingEpochEvent;
+    delete g.pendingEpochEvent;
+    modal("epochEvent");
+  } else if (g.finished && key === "rift") modal("win");
   else if (r.jump) modal("arrival");
   else if (r.firstPathChoice) modal("pathChoice");
   else if (r.firstRedirect) modal("redirectTip");
@@ -990,7 +995,11 @@ function drawDialog() {
       break;
     case "dawn":
       wide = true;
-      title = t("Итоги к утру дня ", "Dawn of day ") + g.day;
+      title =
+        t("Итоги к утру дня ", "Dawn of day ") +
+        (W.ensureEpochState(g) === 3
+          ? g.day + " (" + W.worldDayTotal(g) + ")"
+          : g.day);
       body = J.report(g, true);
       break;
     case "guide":
@@ -1230,34 +1239,54 @@ function drawDialog() {
       title = viaCity
         ? t("Врата из города · Выбор мира", "City Waygate · Choose a world")
         : t("Врата исхода · Выбор мира", "Waygate · Choose a world");
+      const epochLabel = (ep) =>
+        [
+          t("Эпоха Пелены", "Age of the Veil"),
+          t("Эпоха Королевств", "Age of Kingdoms"),
+          t("Эпоха Империи", "Age of Empire"),
+          t("Эпоха Хаоса", "Age of Chaos"),
+        ][ep] || t("Эпоха Пелены", "Age of the Veil");
       const rows = info.worlds
         .map((w) => {
-          const status = w.finished
-            ? t("Стадия 2 · Мир Пелены открыт · Пелена ", "Stage 2 · Shadow World open · Veil ") + w.veil.toLocaleString(lang)
-            : t("Стадия 1 · Вторжение (", "Stage 1 · Invasion (") + w.closed + "/3)";
+          const dayText =
+            w.destroyed
+              ? t("Разрушен", "Destroyed")
+              : w.epoch === 3 && w.chaosTotalDay != null
+                ? t("День ", "Day ") + w.day + " (" + w.chaosTotalDay + ")"
+                : t("День ", "Day ") + w.day;
+          const status = w.destroyed
+            ? t("Мир погиб в Хаосе · переход закрыт", "Consumed by Chaos · unreachable")
+            : epochLabel(w.epoch) +
+              (w.epoch === 0
+                ? " (" + w.closed + "/3)"
+                : " · " + t("Пелена ", "Veil ") + w.veil.toLocaleString(lang));
           return (
             '<div class="wg-row' +
             (w.current ? " is-current" : "") +
+            (w.destroyed ? " is-destroyed" : "") +
             '"><div><b>' +
             t("Мир #", "World #") +
             w.number +
             " · " +
-            t("День ", "Day ") +
-            w.day +
+            dayText +
             "</b><small>" +
             status +
-            " · " +
-            t("Города: ", "Towns: ") +
-            w.cities +
-            " · " +
-            t("Враги: ", "Foes: ") +
-            w.monsters +
+            (w.destroyed
+              ? ""
+              : " · " +
+                t("Города: ", "Towns: ") +
+                w.cities +
+                " · " +
+                t("Враги: ", "Foes: ") +
+                w.monsters) +
             "</small></div>" +
-            (w.current
-              ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
-              : '<div class="wg-actions">' +
-                btn(jumpAct + w.index, t("Перейти", "Travel"), "portal", "primary") +
-                "</div>") +
+            (w.destroyed
+              ? '<span class="wg-tag destroyed">' + t("Разрушен", "Destroyed") + "</span>"
+              : w.current
+                ? '<span class="wg-tag">' + t("Текущий мир", "Current") + "</span>"
+                : '<div class="wg-actions">' +
+                  btn(jumpAct + w.index, t("Перейти", "Travel"), "portal", "primary") +
+                  "</div>") +
             "</div>"
           );
         })
@@ -1723,6 +1752,35 @@ function drawDialog() {
       body = kingdomDossierDialog(g, k.id);
       break;
     }
+    case "restoreVeil": {
+      if (!W.canRestoreVeil(g)) {
+        close();
+        return;
+      }
+      wide = true;
+      title = t("Восстановить мир Пелены", "Restore the Veil World");
+      body = restoreVeilDialog(g, ui);
+      break;
+    }
+    case "epochEvent": {
+      if (!ui.epochEvent) {
+        close();
+        return;
+      }
+      wide = true;
+      title =
+        ui.epochEvent.type === "empire"
+          ? t("Эпоха Империи", "Age of Empire")
+          : ui.epochEvent.type === "chaosSaved"
+            ? t("Эпоха Королевств", "Age of Kingdoms")
+            : ui.epochEvent.type === "worldCollapsed"
+              ? t("Гибель мира", "World Collapse")
+              : ui.epochEvent.type === "allWorldsDestroyed"
+                ? t("Конец времён", "End of Time")
+                : t("Эпоха Хаоса", "Age of Chaos");
+      body = epochEventDialog(g, ui.epochEvent);
+      break;
+    }
     case "result": {
       const r = ui.result;
       title =
@@ -2117,9 +2175,118 @@ function action(value) {
       return;
     }
     case "veilTab":
-      ui.veilTab = arg === "magic" || arg === "pilgrimage" ? arg : "invasion";
+      ui.veilTab =
+        arg === "epochs" || arg === "magic" || arg === "pilgrimage"
+          ? arg
+          : "invasion";
       render();
       return;
+    case "newExpedition":
+      modal("reset");
+      return;
+    case "openRestoreVeil": {
+      if (!W.canRestoreVeil(g)) return;
+      ui.restoreVeil = { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" };
+      modal("restoreVeil");
+      return;
+    }
+    case "rvSouls": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      const avail = Math.max(0, g.souls || 0);
+      if (arg === "max") rv.souls = avail;
+      else if (arg === "need") {
+        const base = W.restoreVeilQuote(g, { ...rv, souls: 0 });
+        rv.souls = Math.min(avail, Math.max(0, base.required - base.total));
+      } else rv.souls = Math.max(0, Math.min(avail, Number(arg) || 0));
+      drawDialog();
+      return;
+    }
+    case "rvCity": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      rv.cityPop ??= {};
+      const cid = Number(arg);
+      const city = W.cities(g).find((c) => c.id === cid);
+      if (!city) return;
+      const maxK = Math.floor(Math.max(0, (city.humans || 0) - 1) / 1000);
+      const curK = rv.cityPop[cid] || 0;
+      let nextK = curK;
+      if (extra === "max") nextK = maxK;
+      else if (extra === "0") nextK = 0;
+      else nextK = Math.max(0, Math.min(maxK, curK + (Number(extra) || 0)));
+      if (nextK > 0) rv.cityPop[cid] = nextK;
+      else delete rv.cityPop[cid];
+      drawDialog();
+      return;
+    }
+    case "rvCityAll": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      rv.cityPop = {};
+      if (arg === "need") {
+        const base = W.restoreVeilQuote(g, rv);
+        let need = Math.max(0, base.required - base.total);
+        const own = W.cities(g).sort((a, b) => b.humans - a.humans);
+        for (const c of own) {
+          if (need <= 0) break;
+          const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
+          const take = Math.min(maxK, need);
+          if (take > 0) {
+            rv.cityPop[c.id] = take;
+            need -= take;
+          }
+        }
+      }
+      drawDialog();
+      return;
+    }
+    case "rvParty": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      rv.partyFilter = Number(arg) || 0;
+      drawDialog();
+      return;
+    }
+    case "rvSort": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      rv.sort = rv.sort === "party" ? "asc" : "party";
+      drawDialog();
+      return;
+    }
+    case "rvHero": {
+      if (ui.modal !== "restoreVeil") return;
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      rv.heroIds = Array.isArray(rv.heroIds) ? [...rv.heroIds] : [];
+      const hid = Number(arg);
+      const idxH = rv.heroIds.indexOf(hid);
+      if (idxH >= 0) rv.heroIds.splice(idxH, 1);
+      else if (rv.heroIds.length < Math.max(0, g.heroes.length - 1)) rv.heroIds.push(hid);
+      drawDialog();
+      return;
+    }
+    case "rvHeroClear": {
+      if (ui.modal !== "restoreVeil") return;
+      if (ui.restoreVeil) ui.restoreVeil.heroIds = [];
+      drawDialog();
+      return;
+    }
+    case "confirmRestoreVeil": {
+      if (ui.modal !== "restoreVeil") return;
+      const r = W.castRestoreVeil(g, ui.restoreVeil || {});
+      if (!showResult(r)) return;
+      close();
+      ui.restoreVeil = null;
+      persist();
+      render();
+      if (g.pendingEpochEvent) {
+        ui.epochEvent = g.pendingEpochEvent;
+        delete g.pendingEpochEvent;
+        modal("epochEvent");
+      }
+      return;
+    }
     case "openDarkMagic":
       close();
       ui.veilTab = "magic";
@@ -3077,6 +3244,14 @@ dialog.addEventListener("cancel", (e) => {
 });
 document.addEventListener("input", (e) => {
   const input = e.target;
+  if (input.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
+    const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+    rv.souls = Math.max(0, Math.min(g.souls || 0, Math.trunc(Number(input.value) || 0)));
+    drawDialog();
+    const sEl = dialog.querySelector("[data-rv-souls]");
+    if (sEl) sEl.focus({ preventScroll: true });
+    return;
+  }
   if (input.hasAttribute("data-land-threshold")) {
     landWarning.threshold = Math.round(input.value * 5);
     input.parentElement.querySelector("output").textContent = Number(input.value).toFixed(1);
