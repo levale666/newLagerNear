@@ -228,7 +228,7 @@ export function openForge(g, ui, hero) {
 }
 
 function reset(u, selected = 0) {
-  Object.assign(u, { selected, donor: 0, picks: [], confirm: "", bestMerged: null });
+  Object.assign(u, { selected, donor: 0, picks: [], effectPick: 0, confirm: "", bestMerged: null });
 }
 
 const heroClass = h => H.roleName(h.weapon.equipmentClass, lang);
@@ -465,15 +465,27 @@ function mergePanel(g, u, i) {
         <div class="ig-donors">${candidates.map((q, idx) => itemButton(g, q, d === q, true, "donor", idx === 0 && candidates.length >= 2)).join("")}</div>
         ${d ? `<h4>${t("Оставить свойства", "Keep bonuses")} · ${u.picks.length}/${i.tier - 1}</h4>
           ${i.demonic ? `<div class="ig-demon-merge-note">${t(
-            "Демоническое слияние: «Высасывание жизни» обязательно должно быть выбрано (нельзя удалить — только усилить).",
-            "Demonic merge: Life Siphon is mandatory (cannot be removed, only upgraded).",
-          )}${effA && effB ? "<br>" + t("Уникальное свойство (случайно 50/50): ", "Unique effect (50/50 random): ") + "<b>" + esc(lang === "ru" ? effA.ru : effA.en) + "</b> / <b>" + esc(lang === "ru" ? effB.ru : effB.en) + "</b>" : ""}</div>` : ""}
+            "«Высасывание жизни» обязательно (нельзя удалить — только усилить).",
+            "Life Siphon is mandatory (cannot be removed, only upgraded).",
+          )}</div>` : ""}
           <div class="ig-choices">${[i, d].map((q, n) => "<div><small>" + (n ? t("Донор", "Donor") : t("Основа", "Base item")) + "</small>" +
             I.sortedBonuses(q).map(({ b, idx: j }) => {
               const k = n * i.bonuses.length + j;
               return chip("pick:" + k, bonusLabel(b), u.picks.includes(k),
                 u.picks.length >= i.tier - 1 && !u.picks.some(x => picks[x].key === b.key));
             }).join("") + "</div>").join("")}</div>
+          ${i.demonic && i.slot === "weapon" && effA && effB
+            ? (effA.id === effB.id
+                ? `<div class="ig-demon-merge-note">${t("Уникальное свойство: ", "Unique effect: ")}<b>${(effA.curse ? "☠ " : "✦ ") + esc(lang === "ru" ? effA.ru : effA.en)}</b></div>`
+                : `<h4>${t("Уникальное свойство (выберите 1)", "Unique effect (choose 1)")}</h4>
+                  <div class="ig-effect-choices">${[effA, effB].map((eff, n) => {
+                    const active = (u.effectPick || 0) === n;
+                    const tag = n === 0 ? t("Основа", "Base") : t("Донор", "Donor");
+                    const title = (eff.curse ? "☠ " : "✦ ") + esc(lang === "ru" ? eff.ru : eff.en);
+                    const desc = esc(lang === "ru" ? eff.descRu : eff.descEn);
+                    return `<button type="button" class="ig-chip ig-eff-chip${eff.curse ? " is-curse" : ""}" data-act="ig:pickEffect:${n}" aria-pressed="${active}"><span><small>${tag}</small><b>${title}</b><em>${desc}</em></span></button>`;
+                  }).join("")}</div>`)
+            : ""}
           <div class="ig-line">${button(u.confirm === "merge" ? "merge" : "ask:merge",
             u.confirm === "merge" ? t("Подтвердить слияние", "Confirm merge") : t("Объединить · Бесплатно", "Merge · Free"), "hammer", canConfirmMerge, "primary")}
             ${u.confirm === "merge" ? button("cancel", t("Отмена", "Cancel")) : ""}</div>` : ""}`}
@@ -970,7 +982,8 @@ export function handleForge(g, ui, cmd, arg) {
       if (I.craftable(i) && I.maximum(g)) { u.tab = "work"; u.workMode = "merge"; }
       break;
     case "back": reset(u); break;
-    case "donor": u.donor = n; u.picks = []; u.bestMerged = null; break;
+    case "donor": u.donor = n; u.picks = []; u.effectPick = 0; u.bestMerged = null; break;
+    case "pickEffect": u.effectPick = n === 1 ? 1 : 0; break;
     case "pick": {
       const d = find(g, u.donor);
       if (!i || !d) return;
@@ -979,9 +992,15 @@ export function handleForge(g, ui, cmd, arg) {
       if (!on && u.picks.length < i.tier - 1) u.picks.push(n);
       break;
     }
-    case "merge":
-      if (confirm === "merge" && i && I.merge(g, i, find(g, u.donor), u.picks, () => W.random(g))) { reset(u, i.id); changed = true; }
+    case "merge": {
+      const d = find(g, u.donor);
+      const chosenEffect =
+        i?.demonic && i.slot === "weapon" && d
+          ? (u.effectPick === 1 ? d.demonEffect : i.demonEffect)
+          : null;
+      if (confirm === "merge" && i && I.merge(g, i, d, u.picks, () => W.random(g), chosenEffect)) { reset(u, i.id); changed = true; }
       break;
+    }
     case "bestMerge": {
       if (confirm !== "bestMerge" || !i || i.demonic) return;
       const res = I.applyBestMerge(g, i);

@@ -418,7 +418,7 @@ export const compatible = (i, d) =>
   !!i.demonic === !!d.demonic &&
   !!i.sacred === !!d.sacred;
 
-export function merge(g, i, d, indices, rng = Math.random) {
+export function merge(g, i, d, indices, rng = Math.random, chosenEffect = null) {
   if (
     !d || !maximum(g) || !canWork(g, i) || !listOf(g, d) || !compatible(i, d) ||
     g.gold < mergePrice(i) || indices.length !== i.tier - 1
@@ -430,7 +430,12 @@ export function merge(g, i, d, indices, rng = Math.random) {
   g.gold -= mergePrice(i);
   i.bonuses = sortedBonuses({ ...i, bonuses: chosen.map(b => ({ key: b.key, value: b.value })) }).map(({ b }) => b);
   if (i.demonic && i.slot === "weapon") {
-    i.demonEffect = rng() < 0.5 ? i.demonEffect : d.demonEffect;
+    const validChoice =
+      chosenEffect != null &&
+      (chosenEffect === i.demonEffect || chosenEffect === d.demonEffect);
+    i.demonEffect = validChoice
+      ? chosenEffect
+      : (rng() < 0.5 ? i.demonEffect : d.demonEffect);
   }
   remove(listOf(g, d), d);
   return true;

@@ -230,6 +230,15 @@
 .ig-work .ig-line,.ig-work h4 {margin-top:12px}
 .ig-work>div>small {display:block}
 .ig-choices .ig-chip {width:100%;justify-content:flex-start;margin-top:6px;text-align:left}
+.ig-effect-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
+.ig-eff-chip {width:100%;padding:8px 10px;text-align:left;justify-content:flex-start;align-items:flex-start;border-color:#a855f755}
+.ig-eff-chip > span {display:flex;flex-direction:column;gap:2px}
+.ig-eff-chip small {font-size:.75em;color:#9eb5cf;text-transform:uppercase;letter-spacing:.04em}
+.ig-eff-chip b {color:#f3d2ff;font-size:.94em}
+.ig-eff-chip.is-curse b {color:#fda4af}
+.ig-eff-chip em {font-style:normal;font-size:.82em;color:#c2d2e5;line-height:1.3}
+.ig-eff-chip[aria-pressed=true] {border-color:#f2c575;background:linear-gradient(155deg,#3b1d4f,#1d1730);box-shadow:0 0 0 1px #f2c575aa}
+@media(max-width:680px){.ig-effect-choices{grid-template-columns:1fr}}
 .ig-donors {padding:6px 3px 10px;gap:10px}
 .ig-donors button {flex:0 0 min(245px,94%)}
 @media(max-width:1150px){
