@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14cc";
+export const VERSION = "0.14d";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -281,7 +281,7 @@ export function random(g) {
 const roll = (g, lo, hi) => number(() => random(g), lo, hi);
 export const pair = (ru, en) => ({ ru, en });
 export function note(g, ru, en, kind = "") {
-  const entry = { day: g.day, world: g.jumps + 1, ru, en, kind };
+  const entry = { day: g.day, world: worldNumber(g), ru, en, kind };
   g.log.push(entry);
   if (g.log.length > 120) g.log.shift();
   return entry;
@@ -1235,8 +1235,24 @@ const FAIL = {
   ),
   empty: pair("У отряда нет груза.", "The company is carrying no supplies."),
   people: pair(
-    "В поселении пока мало жителей.",
-    "The settlement needs more inhabitants.",
+    "В поселении пока мало жителей (должен остаться хотя бы 1).",
+    "The settlement needs more inhabitants (at least 1 must remain).",
+  ),
+  recruitMinPop: pair(
+    "Нужно минимум 10 жителей.",
+    "Requires at least 10 inhabitants.",
+  ),
+  anointMinPop: pair(
+    "Нужно минимум 100 жителей.",
+    "Requires at least 100 inhabitants.",
+  ),
+  noLivingLevel: pair(
+    "Для Освящения нужен живой герой 1-го уровня или выше.",
+    "Consecration requires a living hero of level 1 or higher.",
+  ),
+  lastSurfaceParty: pair(
+    "Нельзя прыгнуть в Пелену — это последний свободный отряд на поверхности.",
+    "Cannot enter the Shadow World — this is the last free company on the surface.",
   ),
   blood: pair(
     "Для подношения нужна кровь побеждённых монстров.",
@@ -1596,7 +1612,8 @@ export function can(g, action, target) {
       break;
     case "consecrate":
       if (!shadow) return "stage";
-      if (isSouls(g, p) || livingPower(g, p) <= 0) return "souls";
+      if (isSouls(g, p)) return "souls";
+      if (livingPower(g, p) <= 0) return "noLivingLevel";
       hours = 24;
       maxFatigue = 23;
       break;
@@ -1611,7 +1628,8 @@ export function can(g, action, target) {
       break;
     case "recruit": {
       const c = recruitmentCost(g.heroes, p.id);
-      if (s.humans < c.people) return "people";
+      if (s.humans < 10) return "recruitMinPop";
+      if (s.humans < c.people + 1) return "people";
       hours = Math.min(12, c.hours);
       maxFatigue = 20;
       break;
@@ -1637,6 +1655,7 @@ export function can(g, action, target) {
     case "offer":
       if (g.stage !== 1) return "stage";
       if (!p.blood) return "blood";
+      if (s.humans < 100) return "anointMinPop";
       hours = 4;
       break;
     case "rift":
@@ -2131,9 +2150,9 @@ function cleanseStep(g, p) {
   }
   return { cleared, tiles, essence };
 }
-function consecrateArea(g, p) {
-  ensureShadowState(g);
+function consecrateTargets(g, p) {
   const power = livingPower(g, p);
+  if (power <= 0) return { power: 0, chosen: [] };
   const R = Math.min(g.size, Math.ceil(Math.sqrt(power / Math.PI)) + 3);
   const cells = [];
   for (let dy = -R; dy <= R; dy++) {
@@ -2151,7 +2170,27 @@ function consecrateArea(g, p) {
     }
   }
   cells.sort((a, b) => a.d2 - b.d2 || a.dm - b.dm || a.y - b.y || a.x - b.x);
-  const chosen = cells.slice(0, power);
+  return { power, chosen: cells.slice(0, power) };
+}
+export function consecratePreview(g, p = party(g)) {
+  if (!p) return { power: 0, totalCells: 0, dirtyCells: [], totalVeil: 0, essenceEst: 0 };
+  const { power, chosen } = consecrateTargets(g, p);
+  const dirtyCells = [];
+  let totalVeil = 0;
+  for (const c of chosen) {
+    const k = idx(c.x, c.y, g);
+    const val = g.veil[k] || 0;
+    if (val > 0) {
+      dirtyCells.push({ x: c.x, y: c.y, val });
+      totalVeil += val;
+    }
+  }
+  const essenceEst = Math.floor(((p.veilLootRem || 0) + totalVeil) / 1000);
+  return { power, totalCells: chosen.length, dirtyCells, totalVeil, essenceEst };
+}
+function consecrateArea(g, p) {
+  ensureShadowState(g);
+  const { power, chosen } = consecrateTargets(g, p);
   let cleared = 0,
     dirtyCleared = 0;
   for (const c of chosen) {
@@ -3718,12 +3757,64 @@ export function roadLinks(g, s, pool = null) {
   }
   return out;
 }
-function updateCity(g, s, report, ctx = null) {
+export function abandonCity(g, cityId) {
+  if (g.battle) return refusal("active");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  const others = cities(g)
+    .filter((c) => c.id !== s.id)
+    .sort((a, b) => distance(a, s) - distance(b, s) || a.id - b.id);
+  const movedPop = s.humans || 0;
+  if (others.length > 0) {
+    const n = others.length;
+    const basePop = Math.floor(movedPop / n);
+    const remPop = movedPop % n;
+    for (let i = 0; i < n; i++) {
+      others[i].humans += basePop + (i < remPop ? 1 : 0);
+    }
+    for (const k of RES) {
+      const total = s.resourseCurrent[k] || 0;
+      if (total <= 0) continue;
+      const baseR = Math.floor(total / n);
+      const remR = total % n;
+      for (let i = 0; i < n; i++) {
+        const share = baseR + (i < remR ? 1 : 0);
+        if (share > 0) {
+          others[i].resourseCurrent[k] = (others[i].resourseCurrent[k] || 0) + share;
+          recordSupply(g, others[i], k, share, "roads");
+        }
+      }
+    }
+  }
+  const wasAnchor = g.crisis?.cityId === s.id;
+  g.sites = g.sites.filter((x) => x !== s);
+  g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
+  revealAll(g);
+  if (wasAnchor) failCrisis(g, s.name);
+  return done(
+    g,
+    others.length > 0
+      ? "Поселение «" +
+          s.name.ru +
+          "» покинуто. Жители (" +
+          movedPop +
+          ") и запасы распределены по остальным городам."
+      : "Поселение «" + s.name.ru + "» покинуто.",
+    others.length > 0
+      ? 'Settlement "' +
+          s.name.en +
+          '" abandoned. Inhabitants (' +
+          movedPop +
+          ") and supplies distributed among your other towns."
+      : 'Settlement "' + s.name.en + '" abandoned.',
+    { kind: "build", abandoned: true, wasAnchor },
+  );
+}
+function isCityBesieged(g, s, ctx = null) {
   const fid = s.factionId || 0;
-  const isPlayer = fid === 0;
   const mobs = ctx ? ctx.surfaceEnemies : g.enemies;
   for (const e of mobs) {
-    if (!e.plane && Math.abs(e.x - s.x) + Math.abs(e.y - s.y) <= 1) return;
+    if (!e.plane && Math.abs(e.x - s.x) + Math.abs(e.y - s.y) <= 1) return true;
   }
   const armies = ctx ? ctx.activeArmies : g.armies || [];
   for (const a of armies) {
@@ -3732,30 +3823,59 @@ function updateCity(g, s, report, ctx = null) {
       Math.abs(a.x - s.x) + Math.abs(a.y - s.y) <= 1 &&
       isAtWar(g, a.factionId, fid)
     )
-      return;
+      return true;
   }
-  const stock = s.resourseCurrent,
-    lv = s.resourseLevel,
-    t = tile(g, s);
-  const yieldToday = Math.floor(
-    (roll(g, 0, s.humans) * g.rich[idx(s.x, s.y, g)]) / 5,
-  );
-  if (isPlayer) recordSupply(g, s, RES[t], yieldToday, "harvest");
-  stock[RES[t]] += yieldToday;
-  if (isPlayer) report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
-  const playerCapital = isPlayer
-    ? ctx
+  return false;
+}
+function dawnCities(g, cityList, report, ctx) {
+  // Phase 0: determine unbesieged cities (besieged cities do not produce, upgrade, feed, or share)
+  const activeCities = [];
+  const activeByFaction = new Map();
+  for (const s of cityList) {
+    if (s.humans <= 0) continue;
+    if (isCityBesieged(g, s, ctx)) continue;
+    activeCities.push(s);
+    const fid = s.factionId || 0;
+    let arr = activeByFaction.get(fid);
+    if (!arr) {
+      arr = [];
+      activeByFaction.set(fid, arr);
+    }
+    arr.push(s);
+  }
+  activeCities.sort((a, b) => a.id - b.id);
+  const activeCapital =
+    ctx.playerCapital && activeCities.includes(ctx.playerCapital)
       ? ctx.playerCapital
-      : cities(g).find((c) => c.capital) || null
-    : null;
-  const canUpgrade = isPlayer ? !s.hub && (!playerCapital || s.capital) : true;
-  if (canUpgrade) {
+      : null;
+
+  // Phase 1: Harvest
+  for (const s of activeCities) {
+    const isPlayer = !(s.factionId > 0);
+    const t = tile(g, s);
+    const yieldToday = Math.floor(
+      (roll(g, 0, s.humans) * g.rich[idx(s.x, s.y, g)]) / 5,
+    );
+    if (isPlayer) recordSupply(g, s, RES[t], yieldToday, "harvest");
+    s.resourseCurrent[RES[t]] += yieldToday;
+    if (isPlayer) report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
+  }
+
+  // Phase 2: Upgrades
+  const upgradeOrder = ["food", "wood", "stones", "herbs", "ore", "gems"];
+  for (const s of activeCities) {
+    const isPlayer = !(s.factionId > 0);
+    const canUpgrade = isPlayer
+      ? !s.hub && (!ctx.playerCapital || s.capital)
+      : true;
+    if (!canUpgrade) continue;
+    const stock = s.resourseCurrent,
+      lv = s.resourseLevel;
     s.policy ??= cityPolicy(s);
-    const order = ["food", "wood", "stones", "herbs", "ore", "gems"];
     for (
-      let k = order.find((k) => stock[k] >= s.resourseNeed[k]);
+      let k = upgradeOrder.find((k) => stock[k] >= s.resourseNeed[k]);
       k;
-      k = order.find((k) => stock[k] >= s.resourseNeed[k])
+      k = upgradeOrder.find((k) => stock[k] >= s.resourseNeed[k])
     ) {
       const price = s.resourseNeed[k];
       if (isPlayer) {
@@ -3795,56 +3915,99 @@ function updateCity(g, s, report, ctx = null) {
       }
     }
   }
-  const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
-  if (isPlayer) recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
-  stock.food -= consumption;
-  const plagued = g.parties.some(
-    (q) =>
-      !q.plane &&
-      q.x === s.x &&
-      q.y === s.y &&
-      crew(g, q.id).some((h) => Gear.hasDemonEffect(h, 5)),
-  );
-  if (stock.food > 0 && !plagued) s.humans += s.growth + lv.wood;
-  if (stock.food < 0) {
-    s.humans = Math.max(0, s.humans - roll(g, 1, 3));
-    stock.food = 0;
-    if (!s.humans) s.growth = 0;
-  }
-  const road = lv.stones,
-    capital = playerCapital;
-  if (capital && capital !== s) return;
-  // Without a capital the stronger end shares stock. Break equal-level ties once.
-  const pool = ctx ? ctx.citiesByFaction.get(fid) || [] : null;
-  const links = roadLinks(g, s, pool).filter(
-    (c) => capital || road > c.resourseLevel.stones ||
-      (road === c.resourseLevel.stones && s.id < c.id),
-  );
-  if (capital) {
-    for (const c of links)
-      for (const k of RES) {
-        const n =
-          k === "food"
-            ? tile(g, c) === 0
-              ? Math.floor(c.resourseCurrent.food * 0.75)
-              : 0
-            : c.resourseCurrent[k];
-        recordSupply(g, c, k, -n, "capital");
-        recordSupply(g, s, k, n, "capital");
-        c.resourseCurrent[k] -= n;
-        stock[k] += n;
+
+  // Phase 3: Logistics exchange (order-independent, excluding besieged towns)
+  for (const [fid, pool] of activeByFaction.entries()) {
+    const isPlayer = fid === 0;
+    if (isPlayer && ctx.playerCapital) {
+      if (activeCapital) {
+        const links = roadLinks(g, activeCapital, pool);
+        for (const c of links) {
+          for (const k of RES) {
+            const n =
+              k === "food"
+                ? tile(g, c) === 0
+                  ? Math.floor(c.resourseCurrent.food * 0.75)
+                  : 0
+                : c.resourseCurrent[k];
+            if (n > 0) {
+              recordSupply(g, c, k, -n, "capital");
+              recordSupply(g, activeCapital, k, n, "capital");
+              c.resourseCurrent[k] -= n;
+              activeCapital.resourseCurrent[k] += n;
+            }
+          }
+        }
       }
-  } else if (links.length) {
-    for (const k of RES) {
-      const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
-      const part = Math.floor(all / (links.length + 1));
-      for (const c of links) {
-        if (isPlayer) recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
-        c.resourseCurrent[k] = part;
-      }
-      if (isPlayer) recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
-      stock[k] = all - part * links.length;
+      continue;
     }
+    // Sort deterministically by logistics level desc, then id asc so list order never affects sharing
+    const sorted = [...pool].sort(
+      (a, b) => b.resourseLevel.stones - a.resourseLevel.stones || a.id - b.id,
+    );
+    for (const s of sorted) {
+      const road = s.resourseLevel.stones;
+      const links = roadLinks(g, s, pool).filter(
+        (c) =>
+          road > c.resourseLevel.stones ||
+          (road === c.resourseLevel.stones && s.id < c.id),
+      );
+      if (!links.length) continue;
+      const stock = s.resourseCurrent;
+      for (const k of RES) {
+        const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
+        const part = Math.floor(all / (links.length + 1));
+        for (const c of links) {
+          if (isPlayer) recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
+          c.resourseCurrent[k] = part;
+        }
+        if (isPlayer) recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
+        stock[k] = all - part * links.length;
+      }
+    }
+  }
+
+  // Phase 4: Feeding, growth, starvation & abandonment of empty towns
+  const emptied = [];
+  for (const s of activeCities) {
+    const isPlayer = !(s.factionId > 0);
+    const stock = s.resourseCurrent,
+      lv = s.resourseLevel;
+    const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
+    if (isPlayer) recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
+    stock.food -= consumption;
+    const plagued = g.parties.some(
+      (q) =>
+        !q.plane &&
+        q.x === s.x &&
+        q.y === s.y &&
+        crew(g, q.id).some((h) => Gear.hasDemonEffect(h, 5)),
+    );
+    if (stock.food > 0 && !plagued) s.humans += s.growth + lv.wood;
+    if (stock.food < 0) {
+      s.humans = Math.max(0, s.humans - roll(g, 1, 3));
+      stock.food = 0;
+      if (s.humans <= 0) emptied.push(s);
+    }
+  }
+  // Also purge any city already at 0 pop
+  for (const s of cityList) {
+    if (s.humans <= 0 && !emptied.includes(s)) emptied.push(s);
+  }
+  for (const s of emptied) {
+    const isPlayer = !(s.factionId > 0);
+    const wasAnchor = g.crisis?.cityId === s.id;
+    g.sites = g.sites.filter((x) => x !== s);
+    g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
+    if (isPlayer || g.seen[idx(s.x, s.y, g)]) {
+      note(
+        g,
+        s.name.ru + " опустело и исчезло.",
+        s.name.en + " became deserted and vanished.",
+        "siege",
+      );
+    }
+    if (wasAnchor) failCrisis(g, s.name);
   }
 }
 function enemyStep(g, e, target) {
@@ -4331,7 +4494,7 @@ function endDay(g) {
     g.enemies.filter((e) => !e.plane && isVisible(g, e, 0)).map((e) => e.id),
   );
   const report = {
-    battles: g.log.filter(e => e.world === g.jumps+1 && e.day === g.day && e.kind === "battle"),
+    battles: g.log.filter(e => e.world === worldNumber(g) && e.day === g.day && e.kind === "battle"),
     output: [],
     items: [],
     rare: [],
@@ -4381,12 +4544,12 @@ function endDay(g) {
     surfaceEnemies: g.enemies.filter((e) => !e.plane),
     activeArmies: (g.armies || []).filter((a) => a.level > 0),
   };
-  for (const c of cityList) updateCity(g, c, report, cityCtx);
+  dawnCities(g, cityList, report, cityCtx);
   revealAll(g);
   forgeMorning(g, report);
   recallMilitia(g);
   invaders(g);
-  report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===g.jumps+1 && e.kind==="siege"));
+  report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===worldNumber(g) && e.kind==="siege"));
   musterMilitia(g);
   veilTurn(g);
   if (g.epoch === 2) checkEpochTransitions(g);
@@ -5236,9 +5399,21 @@ export function castShadowPath(g) {
   );
 }
 
+export function hasOtherFreeSurfaceParty(g, p = party(g)) {
+  if (!g || !p) return false;
+  return g.parties.some(
+    (q) =>
+      !q.plane &&
+      q.id !== p.id &&
+      !blockingEnemy(g, q) &&
+      crew(g, q.id).some(heroAlive),
+  );
+}
+
 export function castEnterVeilCity(g) {
   const { err, p } = cityMagicCheck(g, DARK_COSTS.enterVeil.essence);
   if (err) return err;
+  if (!hasOtherFreeSurfaceParty(g, p)) return refusal("lastSurfaceParty");
   g.darkEssence -= DARK_COSTS.enterVeil.essence;
   adjustReputation(g, DARK_COSTS.enterVeil.rep);
   leaveArmy(g, p.id, true);

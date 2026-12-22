@@ -77,7 +77,7 @@ function roadGoal(g) {
 }
 export function progress(g, event) {
   if (!g.journey) {
-    const logs = g.log.filter((e) => (e.world ?? 1) === g.jumps + 1);
+    const logs = g.log.filter((e) => (e.world ?? 1) === W.worldNumber(g));
     g.journey = {
       move:
         g.day > 1 ||
@@ -388,6 +388,16 @@ export function advice(g) {
       ),
       "company:" + W.blockedParty(g).id,
     );
+  if (W.isShadow(p))
+    return goal(
+      t("Изнанка · зачистка Пелены", "Shadow World · cleanse the Veil"),
+      t(
+        "Наступайте на фиолетовые клетки или используйте Освящение (24 ч), чтобы очищать Пелену и копить Тёмную Эссенцию. Выйдите живым через открытый Разрыв, чтобы зачислить добычу.",
+        "Step onto purple tiles or use Consecration (24 h) to cleanse the Veil and gather Dark Essence. Exit alive through an open Tear to bank your loot.",
+      ),
+      "nav:magic",
+      t("Пелена", "The Veil"),
+    );
   if (chapter === 8) {
     const gate = g.sites.find((v) => v.type === "exit" && accessible(v)),
       hint = j.exitHint;
@@ -462,18 +472,52 @@ export function advice(g) {
   }
   const yieldAt = (q) => g.rich[idx(q.x, q.y, g)] / 5;
   const fertile = (q) => tile(g, q) === 0 && !enemyAt(g, q) && !siteAt(g, q);
-  // Prefer rich plains within a short journey.
-  const bestPlain = () => {
-    for (let n of [1.6, 1.2, 1, 0.8, 0.6, 0.4, 0.2]) {
+  // Prefer rich plains (1.8–2.0 first) within a short journey.
+  const bestPlain = (minYield = 0.2) => {
+    for (const [n, rad] of [
+      [2.0, 5],
+      [1.8, 5],
+      [1.8, 8],
+      [1.6, 5],
+      [1.4, 5],
+      [1.2, 5],
+      [1.0, 5],
+      [0.8, 5],
+      [0.6, 5],
+      [0.4, 5],
+      [0.2, 5],
+    ]) {
+      if (n < minYield) break;
       const routeTo = route(
         g,
-        (q) => fertile(q) && yieldAt(q) >= n && distance(q, p) <= 5,
+        (q) => fertile(q) && yieldAt(q) >= n && distance(q, p) <= rad,
       );
       if (routeTo.length) return routeTo.at(-1);
     }
   };
   if (chapter === 1 && !j.move && !towns.length) {
-    const best = bestPlain();
+    const hereRich = fertile(p) && yieldAt(p) >= 1.8;
+    const better = hereRich
+      ? yieldAt(p) < 2.0
+        ? bestPlain(2.0)
+        : null
+      : bestPlain();
+    if (hereRich && !better) {
+      return work(
+        "build",
+        t("Основать поселение", "Found a settlement"),
+        t(
+          "Вы уже стоите на богатой равнине ×" +
+            yieldAt(p).toFixed(1) +
+            ". Можно сразу основать первое поселение прямо здесь.",
+          "You are already standing on rich ×" +
+            yieldAt(p).toFixed(1) +
+            " plains. You can found your first settlement right here.",
+        ),
+        W.buildCost(g),
+      );
+    }
+    const best = better;
     return go(
       t("Сделайте первый шаг", "Take the first step"),
       t(

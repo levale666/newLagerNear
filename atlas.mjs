@@ -1285,6 +1285,26 @@ export function mountMap(canvas, g, events) {
             ctx.restore();
           }
         }
+      const consecrate = events.consecrateCells?.();
+      if (consecrate?.length) {
+        ctx.save();
+        const lw = clamp(z * 0.09, 2.5, 5.5);
+        const pad = lw / 2;
+        ctx.strokeStyle = "#f5c542";
+        ctx.lineWidth = lw;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+        ctx.shadowBlur = 4;
+        for (const c of consecrate) {
+          if (c.x < left || c.x > right || c.y < top || c.y > bottom) continue;
+          ctx.strokeRect(
+            sx(c.x - 0.5) + pad,
+            sy(c.y - 0.5) + pad,
+            z - pad * 2,
+            z - pad * 2,
+          );
+        }
+        ctx.restore();
+      }
     } else if (mode === "veil") {
       for (let y = top; y <= bottom; y++)
         for (let x = left; x <= right; x++) {

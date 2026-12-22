@@ -1021,8 +1021,8 @@ export function groupBattleDialog(g) {
           "Close this window to return to the map.",
         )
       : t(
-          "Отряды выстроены от сильного к слабому; в бой всегда вступает нижний активный отряд. Можно закрыть окно и подвести на клетку подмогу на любом этапе.",
-          "Companies are ordered strongest to weakest; the lowest active company always fights next. You can close this window and bring reinforcements onto the tile at any stage.",
+          "Отряды выстроены от сильного к слабому; в бой всегда вступает нижний активный отряд. Победы отдельных долей предварительные, пока не повержена вся стая. Можно закрыть окно и подвести на клетку подмогу на любом этапе.",
+          "Companies are ordered strongest to weakest; the lowest active company always fights next. Individual slice victories are provisional until the whole pack falls. You can close this window and bring reinforcements onto the tile at any stage.",
         )) +
     "</p>" +
     (gb.finishedDefeat

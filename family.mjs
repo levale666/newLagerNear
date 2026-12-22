@@ -251,7 +251,7 @@ function training(g, plan, summary, showControls, a, b) {
     </header>
     ${parentSums}
     ${showControls && summary.maxBonus > 0
-      ? `<small class="fam-sub">${t("Каждое вручную вложенное очко: " + dc.childRate.souls + " Душ, +" + dc.childRate.blood + "% крови демонов.", "Each manually placed point: " + dc.childRate.souls + " Souls, +" + dc.childRate.blood + "% demon blood.")}</small>`
+      ? `<small class="fam-sub">${t("Каждое вручную вложенное очко: " + dc.childRate.souls + " Душ, +" + dc.childRate.blood + "% крови демонов. Если бросок упирается в потолок 10, «сдача» свободно уходит в другие навыки и не пропадает.", "Each manually placed point: " + dc.childRate.souls + " Souls, +" + dc.childRate.blood + "% demon blood. If a roll hits the cap of 10, leftover points redistribute freely to other skills without loss.")}</small>`
       : ""}
     ${trainingTable(rows)}
   </section>`;

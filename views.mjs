@@ -90,7 +90,7 @@ export function home(g) {
         g.day +
         " <i>·</i> " +
         t("Мир ", "World ") +
-        (g.jumps + 1) +
+        W.worldNumber(g) +
         " <i>·</i> " +
         btn("reset", t("Начать заново", "Start over"), "", "text-btn") +
         "</div>"
@@ -243,7 +243,11 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
   const err = W.can(g, id),
     why = err ? W.refusal(err)[lang] : "";
   if (err && !["time", "fatigue"].includes(err)) {
+    const keepDisabled =
+      (id === "recruit" && ["recruitMinPop", "people"].includes(err)) ||
+      (id === "offer" && err === "anointMinPop");
     if (
+      !keepDisabled &&
       [
         "gather",
         "build",
@@ -920,6 +924,7 @@ function field(g, ui) {
               hr(W.PAVE_HOURS),
             );
     return (
+      btn("buildMenu:0", t("Вернуться", "Back"), "undo", "soft full") +
       (!s || isTower
         ? action(
             g,
@@ -934,8 +939,7 @@ function field(g, ui) {
           )
         : "") +
       towerBtn +
-      paveBtn +
-      btn("buildMenu:0", t("Вернуться", "Back"), "undo", "soft full")
+      paveBtn
     );
   };
   if (ui.buildMenu && !c) {
@@ -1457,6 +1461,45 @@ export function mapView(g, ui, overlay = "", plan) {
           : "") +
         "</div></section>"
       : "") +
+    (seen && !actualShadow && s?.type === "tower" && (s.level || 1) < 2
+      ? (() => {
+          const tr = W.tile(g, s);
+          const r1 = W.TOWER_VISION[tr],
+            r2 = W.TOWER_VISION_2[tr];
+          const costRows = Object.entries(W.TOWER_COST[1])
+            .map(
+              ([k, need]) =>
+                "<div><small>" +
+                resName(k) +
+                "</small><b>" +
+                (s.paid?.[k] || 0) +
+                " / " +
+                need +
+                "</b></div>",
+            )
+            .join("");
+          return (
+            '<section class="foreign-city-card tower-upgrade-card">' +
+            '<div class="tw-head"><b>' +
+            t("Дозорная башня I → II", "Watchtower I → II") +
+            "</b><small>" +
+            t("Обзор ", "Vision ") +
+            r1 +
+            " → " +
+            r2 +
+            "</small></div>" +
+            '<div class="fc-grid">' +
+            costRows +
+            "</div>" +
+            '<small class="tw-note">' +
+            t(
+              "Ресурсы можно заносить частями через меню «Стройка».",
+              "Resources can be deposited in parts via the Build menu.",
+            ) +
+            "</small></section>"
+          );
+        })()
+      : "") +
     "</aside></main>"
   );
 }
@@ -1557,7 +1600,16 @@ function townOrders(g, ui, here, list, cost, rec) {
       ) +
       "</section>"
     : "";
-  return transfer + services + advanced;
+  const abandon =
+    '<section class="town-danger-zone">' +
+    btn(
+      "abandonCity:" + here.id,
+      t("Покинуть поселение", "Abandon settlement"),
+      "cross",
+      "abandon-btn full",
+    ) +
+    "</section>";
+  return transfer + services + advanced + abandon;
 }
 export function townView(g, ui) {
   const p = W.party(g),
@@ -1710,7 +1762,7 @@ export function smithyHistory(g, c) {
   let history = "";
   if (start) history = supplyRows("ore", start);
   else {
-    const logs = g.log.filter((e) => (e.world ?? 1) === g.jumps + 1);
+    const logs = g.log.filter((e) => (e.world ?? 1) === W.worldNumber(g));
     const opened = logs.findIndex((e) => e.ru === c.name.ru + " · Ремесло 1.");
     const clues = logs
       .slice(0, opened < 0 ? logs.length : opened + 1)
@@ -2471,35 +2523,49 @@ export function magicView(g, ui = {}) {
       ) +
       "</section>" +
       // 2. Enter Veil
-      '<section class="dm-card"><div class="dm-card-head"><h3>' +
-      icon("portal", 18) +
-      t("2. Уйти в Пелену", "2. Enter the Veil") +
-      '</h3><span class="dm-cost">' +
-      dc.enterVeil.essence +
-      " " +
-      t("Эсс.", "Ess.") +
-      " · +" +
-      dc.enterVeil.rep +
-      "%</span></div><p>" +
-      t(
-        "Мгновенно переносит отряд из города прямо в Изнанку (мир за Пеленой), не дожидаясь открытия Разрыва.",
-        "Sends the company straight from the city into the Shadow World without waiting for a Tear.",
-      ) +
-      "</p>" +
-      (!g.finished && g.closed < W.MAX_WAVES
-        ? '<strong class="risk">' + t(
-            "Пока не закрыты все три волны порталов, это путь в один конец. Для возвращения нужен Разрыв. Если отряд погибнет, вся собранная им Эссенция пропадёт.",
-            "This is a one-way trip until all three portal waves are sealed. A Tear is required to return. If the company falls, it loses all Essence gathered on the trip.",
-          ) + "</strong>"
-        : "") +
-      btn(
-        "darkSpell:enterVeil",
-        t("Шагнуть за Пелену", "Step into the Veil"),
-        "portal",
-        "primary full",
-        !inOwnCity || ess < dc.enterVeil.essence ? "disabled" : "",
-      ) +
-      "</section>" +
+      (() => {
+        const hasSurfaceBackup = W.hasOtherFreeSurfaceParty(g, p);
+        return (
+          '<section class="dm-card"><div class="dm-card-head"><h3>' +
+          icon("portal", 18) +
+          t("2. Уйти в Пелену", "2. Enter the Veil") +
+          '</h3><span class="dm-cost">' +
+          dc.enterVeil.essence +
+          " " +
+          t("Эсс.", "Ess.") +
+          " · +" +
+          dc.enterVeil.rep +
+          "%</span></div><p>" +
+          t(
+            "Мгновенно переносит отряд из города прямо в Изнанку (мир за Пеленой), не дожидаясь открытия Разрыва.",
+            "Sends the company straight from the city into the Shadow World without waiting for a Tear.",
+          ) +
+          "</p>" +
+          (!hasSurfaceBackup
+            ? '<strong class="risk">' +
+              t(
+                "Нельзя прыгнуть в Пелену — это последний свободный отряд на поверхности. Оставьте на поверхности хотя бы один другой отряд.",
+                "Cannot enter the Veil — this is the last free company on the surface. Keep at least one other company on the surface.",
+              ) +
+              "</strong>"
+            : !g.finished && g.closed < W.MAX_WAVES
+              ? '<strong class="risk">' +
+                t(
+                  "Пока не закрыты все три волны порталов, это путь в один конец. Для возвращения нужен Разрыв. Если отряд погибнет, вся собранная им Эссенция пропадёт.",
+                  "This is a one-way trip until all three portal waves are sealed. A Tear is required to return. If the company falls, it loses all Essence gathered on the trip.",
+                ) +
+                "</strong>"
+              : "") +
+          btn(
+            "darkSpell:enterVeil",
+            t("Шагнуть за Пелену", "Step into the Veil"),
+            "portal",
+            "primary full",
+            !inOwnCity || !hasSurfaceBackup || ess < dc.enterVeil.essence ? "disabled" : "",
+          ) +
+          "</section>"
+        );
+      })() +
       // 3. Teleport to another city
       '<section class="dm-card dm-wide"><div class="dm-card-head"><h3>' +
       icon("castle", 18) +
@@ -3397,8 +3463,8 @@ export function guide(page = "basics") {
       ).join("") +
       "</div>" +
       txt(
-        "Поселения вдвое снижают стоимость своих клеток, минимум до часа. Для движения вдоль реки постройте поселение-мост на речной клетке.",
-        "Settlement tiles cost half as much, with a one-hour minimum. To move along a river, build a settlement on the starting river tile as a bridge.",
+        "Цена перехода между соседними клетками равна сумме стоимости клетки выхода и клетки входа (например, равнина → равнина: 1 + 1 = 2 ч). Поселения и проложенные дороги вдвое снижают стоимость своих клеток, минимум до часа. Для движения вдоль реки постройте поселение-мост на речной клетке.",
+        "Moving between adjacent tiles costs the sum of both tiles (e.g. plains → plains = 1 + 1 = 2 h). Settlements and paved roads halve their tile cost, with a one-hour minimum. To move along a river, build a settlement on the starting river tile as a bridge.",
       );
   if (page === "squad")
     body =
@@ -3409,6 +3475,10 @@ export function guide(page = "basics") {
       txt(
         "Знак ▲ показывает преимущество оружия. Меч сильнее лука, лук сильнее посоха, посох сильнее меча. Подходящий доспех усиливает итоговый урон: меч с латами и лук с кожей дают +50% к урону, а посох с робой — +100% к урону и +15% к меткости. Сравните сочетания на манекене в разделе героев. Очки навыков зависят от успеха и неудачи. Уровень добавляет единицу инициативы. Таланты выдаются на уровнях 1, 5, 10, 15 и далее через пять. Флаг показывает сумму уровней всех героев, мечи — силу монстров. Цвет учитывает текущий строй.",
         "▲ marks a weapon advantage. Swords beat bows, bows beat staves and staves beat swords. Matching armour boosts final damage: sword with plate and bow with leather add +50% damage, while staff with robe adds +100% damage and +15% accuracy. Try combinations on the training dummy in Heroes. Skills learn from success and failure. Each level adds one initiative. Talents arrive at level 1 and multiples of five. Flags show total hero levels, swords show monster strength. Colours reflect this line.",
+      ) +
+      txt(
+        "Групповые бои и армии: если на клетке врага стоят несколько ваших отрядов (или объединённая армия), открывается окно группового боя, где силу врага можно разделить ползунками между отрядами. Цвет и прогноз на карте всегда рассчитаны на один выбранный отряд — при групповом штурме доли и риск игрок оценивает сам. Отряды вступают в бой снизу вверх (от младшего к старшему), а победы отдельных долей предварительные, пока не повержена вся вражеская стая целиком.",
+        "Group battles & armies: when multiple companies (or a merged army) stand on an enemy tile, the Group Assault window opens so you can split the enemy's strength across companies with sliders. Map colours and forecasts always evaluate a single selected company — in group assaults you judge splits and risks yourself. Companies fight bottom-up (weakest first), and individual slice victories remain provisional until the entire enemy pack falls.",
       ) +
       txt(
         "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",

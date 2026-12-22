@@ -257,12 +257,14 @@ function close() {
   }
   if (["result", "debt"].includes(prev)) ui.debt = null;
   if (prev === "confirmImport") pendingSave = null;
+  if (prev === "confirmConsecrate") ui.consecrateCells = null;
   if (prev === "prepare" && g?.groupBattle && !g.battle?.groupSlice) {
     g.groupBattle.activePartyId = null;
     g.groupBattle.activeSlice = 0;
   }
   ui.modal = null;
   if (dialog.open) dialog.close();
+  if (prev === "confirmConsecrate") redrawMap();
   if (prev === "result" && ui.reopenGroup) {
     ui.reopenGroup = false;
     if (g?.groupBattle) {
@@ -461,6 +463,7 @@ function render() {
         border: () => ui.border,
         rich: () => ui.rich,
         plane: () => ui.peekPlane ?? null,
+        consecrateCells: () => ui.consecrateCells,
       });
     } else if (ui.view === "kingdoms" && (ui.kingdomTab || "list") === "map") {
       const polCanvas = document.querySelector("#political-map");
@@ -703,6 +706,12 @@ function act(key, confirmed = false) {
     if (key === "family") startFamily(g, ui);
     if (key === "forge") openForge(g,ui);
     modal(key);
+    return;
+  }
+  if (key === "consecrate" && !confirmed) {
+    ui.consecrateCells = W.consecratePreview(g).dirtyCells;
+    redrawMap();
+    modal("confirmConsecrate");
     return;
   }
   if (key === "exit" && !confirmed && W.siteAt(g)?.type === "exit") {
@@ -1072,7 +1081,7 @@ function drawDialog() {
     case "confirmImport": {
       const save = pendingSave.current;
       title = t("Загрузить поход?", "Load expedition?");
-      body = labelLine(t("Мир","World"),save.jumps + 1) + labelLine(t("День","Day"),save.day) +
+      body = labelLine(t("Мир","World"),W.worldNumber(save)) + labelLine(t("День","Day"),save.day) +
         labelLine(t("Герои","Heroes"),save.heroes.length) +
         (g ? "<p>"+t("Файл заменит текущий поход и копию предыдущего дня.", "This replaces your expedition and previous-day checkpoint.")+"</p>" : "") +
         '<div class="file-actions">'+btn("installSave",t("Загрузить","Load"),"check","primary")+
@@ -1323,6 +1332,13 @@ function drawDialog() {
                 "Accumulated forging progress in this world will reset on crossing.",
               )
             : "") +
+        (g.parties.some((q) => q.plane === 1)
+          ? " " +
+            t(
+              "Отряды в Изнанке перенесутся на поверхность; не сданный остаток Эссенции перейдёт без немедленного зачисления.",
+              "Companies in the Shadow World move to the surface; unbanked Essence remainder carries over without immediate banking.",
+            )
+          : "") +
         "</p>" +
         '<div class="wg-list">' +
         rows +
@@ -1773,6 +1789,87 @@ function drawDialog() {
       body = epochEventDialog(g, ui.epochEvent);
       break;
     }
+    case "confirmConsecrate": {
+      const prev = W.consecratePreview(g);
+      title = t("Освящение Изнанки", "Consecrate the Shadow");
+      body =
+        '<div class="consecrate-box">' +
+        labelLine(t("Сила живых героев (ур.)", "Living hero power (Lv.)"), prev.power) +
+        labelLine(t("Затронутых клеток Пелены", "Affected Veil tiles"), prev.dirtyCells.length) +
+        labelLine(t("Будет очищено Пелены", "Veil to be cleansed"), prev.totalVeil.toLocaleString(lang)) +
+        labelLine(t("Ожидаемая Тёмная Эссенция", "Estimated Dark Essence"), "+" + prev.essenceEst.toLocaleString(lang)) +
+        "</div>" +
+        (prev.totalVeil === 0
+          ? '<p class="risk">' +
+            t(
+              "В радиусе действия нет клеток с Пеленой — вы потратите 24 ч и призовёте врага, ничего не очистив.",
+              "No Veil tiles are in range — you will spend 24 h and spawn a foe without cleansing anything.",
+            ) +
+            "</p>"
+          : "<p>" +
+            t(
+              "Золотой рамкой на карте отмечены все клетки, которые будут очищены. Ритуал займёт 24 ч и породит 1 монстра в Изнанке силой до " +
+                prev.power +
+                ".",
+              "All tiles to be cleansed are outlined in gold on the map. The ritual takes 24 h and spawns 1 Shadow monster up to strength " +
+                prev.power +
+                ".",
+            ) +
+            "</p>") +
+        '<div class="dialog-actions confirm-actions">' +
+        btn("confirmConsecrate", t("Освятить · 24 ч", "Consecrate · 24 h"), "spark", prev.totalVeil > 0 ? "primary" : "danger") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
+    case "confirmAbandonCity": {
+      const c = W.cities(g).find((s) => s.id === ui.abandonCityId);
+      if (!c) {
+        close();
+        return;
+      }
+      const others = W.cities(g).filter((s) => s.id !== c.id);
+      const totalRes = W.sum(c.resourseCurrent);
+      const isAnchor = g.crisis?.cityId === c.id;
+      title = t("Покинуть поселение?", "Abandon settlement?");
+      body =
+        "<p><b>" +
+        esc(W.siteName(c, lang)) +
+        "</b> · " +
+        t("Жителей: ", "Population: ") +
+        c.humans.toLocaleString(lang) +
+        " · " +
+        t("Ресурсов: ", "Supplies: ") +
+        totalRes.toLocaleString(lang) +
+        "</p><p>" +
+        (others.length
+          ? t(
+              "Поселение будет распущено и исчезнет с карты. Все жители и запасы распределятся между оставшимися вашими городами (" +
+                others.length +
+                ").",
+              "The settlement will be dismantled and vanish from the map. All residents and supplies will be distributed among your remaining towns (" +
+                others.length +
+                ").",
+            )
+          : t(
+              "Это ваше последнее поселение. При его роспуске жители и запасы на складах будут потеряны.",
+              "This is your last settlement. Abandoning it will lose its residents and stored supplies.",
+            )) +
+        "</p>" +
+        (isAnchor
+          ? '<p class="risk">' +
+            t(
+              "Внимание: это город-очаг вторжения! Если покинуть его, осада прекратится, Страж и порталы исчезнут, а прогресс волн откатится к 0/3.",
+              "Warning: this is the invasion anchor town! Abandoning it halts the siege, removes the Guardian and portals, and resets wave progress to 0/3.",
+            ) +
+            "</p>"
+          : "") +
+        '<div class="dialog-actions confirm-actions">' +
+        btn("confirmAbandonCity:" + c.id, t("Покинуть поселение", "Abandon settlement"), "cross", "danger") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "result": {
       const r = ui.result;
       title =
@@ -1893,7 +1990,7 @@ function action(value) {
   if (key === "exportSave" && g) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
-    a.download = "Wayfarers-" + W.VERSION + "-W" + (g.jumps+1) + "-D" + g.day + ".json";
+    a.download = "Wayfarers-" + W.VERSION + "-W" + W.worldNumber(g) + "-D" + g.day + ".json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return;
@@ -2069,6 +2166,7 @@ function action(value) {
         g = prev;
         ui.cell = null;
         ui.peekPlane = null;
+        ui.consecrateCells = null;
         ui.border = null;
         ui.cityId = null;
         ui.buildMenu = false;
@@ -2134,6 +2232,26 @@ function action(value) {
     case "world":
       act(arg);
       return;
+    case "confirmConsecrate":
+      ui.consecrateCells = null;
+      close();
+      act("consecrate", true);
+      return;
+    case "abandonCity":
+      ui.abandonCityId = Number(arg);
+      modal("confirmAbandonCity");
+      return;
+    case "confirmAbandonCity": {
+      const cid = Number(arg) || ui.abandonCityId;
+      close();
+      const r = W.abandonCity(g, cid);
+      if (showResult(r)) {
+        ui.cityId = W.cities(g)[0]?.id || null;
+        persist();
+        render();
+      }
+      return;
+    }
     case "buildMenu":
       ui.buildMenu = arg === "1";
       updateMap();
