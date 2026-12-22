@@ -533,30 +533,6 @@ function field(g, ui) {
           hr(24),
         )
       : "";
-    const anyShadowTired = army
-      ? armyList.filter((q) => q.fatigue > 0)
-      : p.fatigue > 0
-        ? [p]
-        : [];
-    const recBtn =
-      anyShadowTired.length
-        ? action(
-            g,
-            "recover",
-            t("Снять усталость", "Recover fatigue") +
-              (army && anyShadowTired.length > 1
-                ? " · ×" + anyShadowTired.length
-                : ""),
-            "moon",
-            t("Без восстановления HP", "No HP healing"),
-            hr(
-              Math.max(
-                0,
-                ...anyShadowTired.map((q) => Math.min(q.fatigue, Math.max(0, q.move))),
-              ),
-            ),
-          )
-        : "";
     const loot = p.veilLoot || 0;
     const lootRem = p.veilLootRem || 0;
     const totalEss = g.darkEssence || 0;
@@ -606,7 +582,7 @@ function field(g, ui) {
         ) +
         "</small></div>"
       : "";
-    return banner + exitTearBtn + alert + consecrateBtn + restoreVeilBtn + essenceCard + recBtn;
+    return banner + exitTearBtn + alert + consecrateBtn + restoreVeilBtn + essenceCard;
   }
   const magic =
     s?.type === "tear"
@@ -943,7 +919,6 @@ function field(g, ui) {
     !c &&
     !foreignCity &&
     (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
-  const herbsMult = 1 + ((c || (foreignCity && !foreignHostile ? foreignCity : null))?.resourseLevel?.herbs || 0);
   return (
     exitPingResult(g) +
     veilFriendNote +
@@ -998,58 +973,7 @@ function field(g, ui) {
             hr(12),
           );
         })()
-      : "") +
-    '<div class="rest-row">' +
-    (() => {
-      const needy = army
-        ? armyList.filter(
-            (q) => q.fatigue > 0 || W.crew(g, q.id).some((h) => missingHp(h)),
-          )
-        : p.fatigue || crew.some((h) => missingHp(h))
-          ? [p]
-          : [];
-      const tired = army
-        ? armyList.filter((q) => q.fatigue > 0)
-        : p.fatigue
-          ? [p]
-          : [];
-      const showRecover = army
-        ? tired.length > 0 &&
-          tired.some(
-            (q) => Math.min(q.fatigue, q.move) !== 5 || q.fatigue > 20,
-          )
-        : p.fatigue && (Math.min(p.fatigue, p.move) !== 5 || p.fatigue > 20);
-      return (
-        (!foreignHostile && needy.length
-          ? action(
-              g,
-              "camp",
-              t("Отдых и лечение", "Rest and heal") +
-                (army && needy.length > 1 ? " · ×" + needy.length : ""),
-              "camp",
-              t("Усталость −5 · лечение ×", "Fatigue −5 · healing ×") + herbsMult,
-              hr(5),
-            )
-          : "") +
-        (showRecover
-          ? action(
-              g,
-              "recover",
-              t("Снять усталость", "Recover") +
-                (army && tired.length > 1 ? " · ×" + tired.length : ""),
-              "moon",
-              "",
-              hr(
-                Math.max(
-                  0,
-                  ...tired.map((q) => Math.min(q.fatigue, Math.max(0, q.move))),
-                ),
-              ),
-            )
-          : "")
-      );
-    })() +
-    "</div>"
+      : "")
   );
 }
 export function mapView(g, ui, overlay = "", plan) {
@@ -3433,8 +3357,8 @@ export function guide(page = "basics") {
   if (page === "squad")
     body =
       txt(
-        "В строю от одного до пяти героев. Первые четыре бойца атакуют, а пятый командует, перевязывает раны и меняется местами с союзником. Урон сначала расходует бонусы доспехов, лидерства и талантов. Перевязка даёт временные HP. Когда они остаются единственным запасом, дальнейшие потери становятся красными ранениями. Отдых сначала погашает их, затем возвращает основные и бонусные HP. Рядом с целью видны шанс попадания и ожидаемый урон.",
-        "One to five heroes can fight. The first four attack. The fifth commands, bandages wounds and swaps places with an ally. Damage uses armour, leadership and talent bonuses first. Bandages grant temporary HP. Once real HP run out, further losses become red wounds. Rest clears wounds before restoring base and bonus HP. Hit chance and expected damage appear by the target.",
+        "В строю от одного до пяти героев. Первые четыре бойца атакуют, а пятый командует, перевязывает раны и меняется местами с союзником. Урон сначала расходует бонусы доспехов, лидерства и талантов. Перевязка даёт временные HP. Когда они остаются единственным запасом, дальнейшие потери становятся красными ранениями. Восстановление идёт автоматически на рассвете за счёт свободных часов: сначала снимается усталость (после долгого перехода первый день может уйти только на неё), затем погашаются ранения и возвращаются основные и бонусные HP — в городах с травами лечение быстрее. Рядом с целью видны шанс попадания и ожидаемый урон.",
+        "One to five heroes can fight. The first four attack. The fifth commands, bandages wounds and swaps places with an ally. Damage uses armour, leadership and talent bonuses first. Bandages grant temporary HP. Once real HP run out, further losses become red wounds. Recovery happens automatically at dawn from leftover hours: fatigue clears first (after a long march the first day may go solely to resting), then wounds heal and base and bonus HP return — towns with herbs heal faster. Hit chance and expected damage appear by the target.",
       ) +
       txt(
         "Знак ▲ показывает преимущество оружия. Меч сильнее лука, лук сильнее посоха, посох сильнее меча. Подходящий доспех усиливает итоговый урон: меч с латами и лук с кожей дают +50% к урону, а посох с робой — +100% к урону и +15% к меткости. Сравните сочетания на манекене в разделе героев. Очки навыков зависят от успеха и неудачи. Уровень добавляет единицу инициативы. Таланты выдаются на уровнях 1, 5, 10, 15 и далее через пять. Флаг показывает сумму уровней всех героев, мечи — силу монстров. Цвет учитывает текущий строй.",

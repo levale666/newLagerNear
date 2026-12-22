@@ -272,6 +272,13 @@ function close() {
       return;
     }
   }
+  if (prev === "result" && ui.showRestHint) {
+    ui.showRestHint = false;
+    if (g && !W.captured(g)) {
+      modal("restHint");
+      return;
+    }
+  }
   if (prev === "groupBattle" && g?.groupBattle?.finishedDefeat) {
     W.clearGroupBattle(g);
     persist();
@@ -979,6 +986,10 @@ function finishBattle() {
   ui.result = r;
   g.battle = null;
   ui.auto = false;
+  if (g.restHintPending) {
+    g.restHintPending = false;
+    ui.showRestHint = true;
+  }
   ui.view = "map";
   setCell(p, true);
   persist();
@@ -1103,6 +1114,22 @@ function drawDialog() {
         t(
           "Рекомендуется включать этот режим точечно — чтобы быстро вытянуть один приоритетный город, а затем отключать. Пока перенаправление активно, остальные поселения не улучшаются и не получают еду по сети логистики.",
           "Use this mode selectively to boost one priority town, then turn it off. While redirection is active, other settlements stop upgrading and receive no food via logistics.",
+        ) +
+        "</p>" +
+        btn("close", t("Понятно", "Got it"), "check", "primary");
+      break;
+    case "restHint":
+      title = t("Восстановление после боя", "Recovery after battle");
+      body =
+        "<p>" +
+        t(
+          "Чтобы восстановить здоровье героев, оставляйте отряду свободные часы к концу дня — на рассвете они автоматически уйдут в отдых и лечение. Чем больше свободных часов осталось, тем быстрее идёт восстановление (после долгого перехода первый день может уйти на снятие усталости).",
+          "To heal your heroes, leave spare hours at day's end — unused hours automatically go into rest and healing at dawn. The more spare hours remain, the faster recovery runs (after a long march, the first day may go to clearing fatigue).",
+        ) +
+        "</p><p>" +
+        t(
+          "В поселениях с прокачанными лекарствами (травами) здоровье восстанавливается в несколько раз быстрее.",
+          "In settlements with upgraded medicine (herbs), heroes recover health several times faster.",
         ) +
         "</p>" +
         btn("close", t("Понятно", "Got it"), "check", "primary");

@@ -458,16 +458,16 @@ export function advice(g) {
     !danger
   ) {
     chapter = 7;
-    return work(
-      "camp",
-      t("Вылечите строй", "Heal your line"),
+    return goal(
+      t("Восстановите строй", "Recover your line"),
       t(
-        "Отдых за 5 ч лечит всех. В поселении с травами лечение быстрее. Перевязка действует только в бою.",
-        "Rest 5 h to treat everyone. Herbal facilities speed healing. Bandaging only helps in battle.",
+        "Оставляйте отряду свободные часы и завершайте день — на рассвете они уйдут в лечение. В поселении с травами восстановление быстрее.",
+        "Leave spare hours and end the day — unused hours heal your heroes at dawn. Towns with herbal facilities heal faster.",
       ) +
         " ×" +
         (1 + (c?.resourseLevel.herbs || 0)),
-      5,
+      "world:end",
+      t("Завершить день", "End day"),
     );
   }
   const yieldAt = (q) => g.rich[idx(q.x, q.y, g)] / 5;

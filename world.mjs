@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14da";
+export const VERSION = "0.14db";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1122,6 +1122,7 @@ export function newGame(
     magicUnlocked: false,
     pathChoiceSeen: false,
     magicHintShown: false,
+    restHintPending: true,
     forge: Gear.fresh(),
     nextParty: 1,
     nextCompany: 1,
