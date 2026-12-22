@@ -263,7 +263,7 @@ export function renderLand(g, view) {
   const ctx = surface.getContext("2d");
   ctx.setTransform(d, 0, 0, d, 0, 0);
   paintLand(ctx, g, z, x => width / 2 + (x - view.x) * z,
-    y => height / 2 + (y - view.y) * z, ...bounds(g, view));
+    y => height / 2 + (y - view.y) * z, ...bounds(g, view), d);
   return surface;
 }
 
@@ -282,12 +282,14 @@ export function* neighbours(g, view) {
       if (!data.has(res + ":" + x + ":" + y) && patch(g, x, y, res)) yield;
     }
 }
-export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom) {
+export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom, d = 1) {
   if (g.terrain !== field) {
     field = g.terrain;
     data.clear();
     pixelsUsed = 0;
   }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (let y = align(top); y <= bottom; y += span)
     for (
       let x = align(left);
@@ -296,17 +298,14 @@ export function paintLand(ctx, g, z, sx, sy, left, top, right, bottom) {
     ) {
       const c = patch(g, x, y, resolution(z));
       if (c) {
-        const ax = Math.round(sx(x - 0.5)),
-          ay = Math.round(sy(y - 0.5));
-        ctx.drawImage(
-          c,
-          ax,
-          ay,
-          Math.round(sx(x + span - 0.5)) - ax,
-          Math.round(sy(y + span - 0.5)) - ay,
-        );
+        const ax = Math.round(sx(x - 0.5) * d),
+          ay = Math.round(sy(y - 0.5) * d),
+          bx = Math.round(sx(x + span - 0.5) * d),
+          by = Math.round(sy(y + span - 0.5) * d);
+        ctx.drawImage(c, ax, ay, bx - ax, by - ay);
       }
     }
+  ctx.restore();
   // Evict after the entire pass so an older row needed later in this frame
   // cannot be pushed out by the first newly visible row.
   while (pixelsUsed > pixelBudget) {
