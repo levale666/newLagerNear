@@ -490,18 +490,11 @@ function field(g, ui) {
         t("Души за Пеленой", "Souls in the Shadow World") +
         "</b><small>" +
         t(
-          "Все герои повержены: шаги не чистят клетки, Освящение недоступно, но монстры Изнанки вас не задерживают. Найдите Разрыв, чтобы вернуться в мир и вылечиться.",
-          "All heroes are down: stepping does not cleanse and Consecration is disabled, but Shadow monsters cannot pin you. Find a Tear to return to the surface and heal.",
+          "Все герои повержены · найдите Разрыв, чтобы вернуться и вылечиться.",
+          "All heroes are down · find a Tear to return and heal.",
         ) +
         "</small></div>"
-      : '<div class="shadow-banner"><b>' +
-        t("Мир за Пеленой (Изнанка)", "Shadow World (Beyond the Veil)") +
-        "</b><small>" +
-        t(
-          "Ход по любой клетке — 2 ч · Шаг очищает клетку · Лечение и стройка недоступны.",
-          "Any tile costs 2 h · Stepping cleanses the tile · Healing and building disabled.",
-        ) +
-        "</small></div>";
+      : "";
     const exitTearBtn =
       s?.type === "tear"
         ? action(
@@ -585,16 +578,17 @@ function field(g, ui) {
       loot.toLocaleString(lang) +
       "</b></div>" +
       "<div><small>" +
-      t("До следующей (+1 за 1 000)", "Next (+1 per 1,000)") +
+      t("До следующей", "Next") +
       "</small><b>" +
       lootRem.toLocaleString(lang) +
       " / 1 000</b></div>" +
       "</div>" +
-      '<small class="se-note">' +
       (souls
-        ? t("Отряд повержен — собранная в походе эссенция утрачена.", "Company defeated — carried essence was lost.")
-        : t("Зачислится при выходе из Разрыва живым · при поражении пропадёт.", "Banked upon exiting a Tear alive · lost on defeat.")) +
-      "</small></div>";
+        ? '<small class="se-note">' +
+          t("Собранная в походе эссенция утрачена.", "Carried essence was lost.") +
+          "</small>"
+        : "") +
+      "</div>";
     const restoreVeilBtn = W.canRestoreVeil(g)
       ? '<div class="restore-veil-card">' +
         btn(
@@ -1372,30 +1366,6 @@ export function mapView(g, ui, overlay = "", plan) {
         })()
       : "") +
     (!en ? field(g, ui) : "") +
-    (() => {
-      const remMove = playerArmy ? W.armyMoveHours(g, playerArmy) : p.move;
-      const maxFat = playerArmy ? W.armyMaxFatigue(g, playerArmy) : p.fatigue;
-      if (!(local && !en && (remMove < 3 || maxFat >= 24))) return "";
-      return (
-        '<div class="risk">' +
-        (remMove < 3
-          ? T.rosterEntries(g).length === 1
-            ? t("Мало времени. Завершите день.", "Time is short. End the day.")
-            : (playerArmy
-                ? t("У армии осталось ", "This army has ")
-                : t("У этого отряда осталось ", "This company has ")) +
-              hr(remMove) +
-              t(
-                ". Проверьте остальные отряды.",
-                " left. Check your other companies.",
-              )
-          : t(
-              "Отдохните, чтобы снова двигаться.",
-              "Rest before moving again.",
-            )) +
-        "</div>"
-      );
-    })() +
     (actualShadow
       ? ""
       : '<div class="side-links">' +
@@ -1490,13 +1460,7 @@ export function mapView(g, ui, overlay = "", plan) {
             "</small></div>" +
             '<div class="fc-grid">' +
             costRows +
-            "</div>" +
-            '<small class="tw-note">' +
-            t(
-              "Ресурсы можно заносить частями через меню «Стройка».",
-              "Resources can be deposited in parts via the Build menu.",
-            ) +
-            "</small></section>"
+            "</div></section>"
           );
         })()
       : "") +
@@ -3548,8 +3512,8 @@ export function guide(page = "basics") {
         "The anointed town becomes the anchor for three consecutive waves: 1, 2, and 3 portal spawners (6 portals total). Each wave sends a Rift Guardian marching straight to destroy the anchor town. Portals cannot be destroyed while the Guardian lives; once it falls, move onto each portal and destroy it. If the anchor town falls, wave progress resets to 0/3.",
       ) +
       txt(
-        "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку, очищает миазмы и добывает Тёмную Эссенцию (зачисляется при выходе живым).",
-        "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside lets companies cleanse the Shadow World and gather Dark Essence (banked upon exiting alive).",
+        "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку (любой шаг стоит 2 ч и очищает клетку, лечение и стройка недоступны), очищает миазмы и копит Тёмную Эссенцию (+1 за 1 000 силы; зачисляется при выходе из Разрыва живым и теряется при поражении).",
+        "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
       ) +
       txt(
         "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
