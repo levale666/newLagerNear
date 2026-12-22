@@ -2175,7 +2175,7 @@ export function magicView(g, ui = {}) {
             : rep >= 100
               ? t("Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · до +200% крестового похода", "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade")
               : t("Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)", "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)");
-    const bribeOk = g.kingdoms.length > 0;
+    const bribeOk = g.kingdoms.some((k) => !W.isHegemon(g, k.id));
     return (
       '<section class="rep-panel rep-' +
       tone +
@@ -3195,18 +3195,168 @@ export function warTable(g, owner = 0) {
       btn("gotoCity:" + near.id, esc(W.siteName(near,lang)) + " · " + W.distance(near,W.party(g)), "pin", "soft") : "—"}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
-export function bribeButton(g,k) {
-  const { cost, gain, relief, armyBoost, fundingOnly, allowed } = W.bribeTerms(g,k);
+export function bribeButton(g, k) {
+  const { cost, gain, voice, relief, armyBoost, fundingOnly, hegemon, allowed } = W.bribeTerms(g, k);
+  if (hegemon) {
+    return btn("bribeRep:" + k.id, t("Гегемон не принимает взяток", "Hegemon refuses bribes"), "coins", "soft", "disabled");
+  }
+  const hasDistrust = (g.reputation || 0) > 0;
+  const worldPart = !gain
+    ? ""
+    : relief > 0
+      ? t(" · мир −", " · world −") + relief + "%"
+      : hasDistrust
+        ? t(" · мир 0%", " · world 0%")
+        : voice > 0
+          ? t(" · голос ", " · voice ") + voice + "%"
+          : t(" · голос 0%", " · voice 0%");
   const label = !allowed
     ? t("Взятка не требуется", "No bribe needed")
     : fundingOnly
-      ? t("Финансировать армию", "Fund army") + " · " + cost + t(" · армия +", " · army +") + armyBoost
-      : t("Взятка", "Bribe") + " · " + cost +
-        (gain ? " (+" + gain + "%)" : "") +
-        (relief ? t(" · недоверие −", " · distrust −") + relief + "%" : "") +
-        (armyBoost ? t(" · армия +", " · army +") + armyBoost : "");
+      ? t("Армия +", "Army +") + armyBoost + " · " + cost + t(" з.", " g")
+      : t("Взятка · ", "Bribe · ") +
+        cost +
+        (gain ? t(" · кор. +", " · realm +") + gain + "%" : "") +
+        worldPart +
+        (armyBoost ? t(" · арм. +", " · army +") + armyBoost : "");
   return btn("bribeRep:" + k.id, label,
     "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
+}
+
+export function bribeListDialog(g, ui) {
+  const maxPop = W.maxKingdomPop(g);
+  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 10) : 0;
+  const rep = g.reputation || 0;
+  const filter = ["all", "world", "needRep", "debt"].includes(ui.bribeFilter) ? ui.bribeFilter : "all";
+  const sortKey = ["name", "pop", "favor", "gain", "world", "army", "cost"].includes(ui.bribeSort) ? ui.bribeSort : "world";
+  const sortDir = ui.bribeDir === "asc" ? 1 : -1;
+
+  const entries = (g.kingdoms || []).map((k) => {
+    const pop = W.factionPop(g, k.id);
+    const terms = W.bribeTerms(g, k, maxPop);
+    const favor = k.favor || 0;
+    const worldEff = rep > 0 ? terms.relief : (terms.gain > 0 && favor >= 0 && !terms.hegemon ? terms.voice : 0);
+    return { k, pop, favor, terms, worldEff, title: W.kingdomTitle(g, k, lang) };
+  });
+
+  const hasDebt = entries.some((e) => e.favor < 0 && !e.terms.hegemon);
+  const filtered = entries.filter((e) => {
+    if (filter === "world") return e.worldEff > 0 && !e.terms.hegemon && e.terms.allowed;
+    if (filter === "needRep") return e.terms.gain > 0 && !e.terms.hegemon;
+    if (filter === "debt") return e.favor < 0 && !e.terms.hegemon;
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (a.terms.hegemon !== b.terms.hegemon) return a.terms.hegemon ? 1 : -1;
+    let cmp = 0;
+    if (sortKey === "name") cmp = a.title.localeCompare(b.title, lang);
+    else if (sortKey === "pop") cmp = a.pop - b.pop;
+    else if (sortKey === "favor") cmp = a.favor - b.favor;
+    else if (sortKey === "gain") cmp = a.terms.gain - b.terms.gain;
+    else if (sortKey === "world") cmp = a.worldEff - b.worldEff || b.terms.cost - a.terms.cost;
+    else if (sortKey === "army") cmp = a.terms.armyBoost - b.terms.armyBoost;
+    else if (sortKey === "cost") cmp = a.terms.cost - b.terms.cost;
+    return cmp * sortDir || b.pop - a.pop || a.k.id - b.k.id;
+  });
+
+  const thSort = (key, label, cls = "num") => {
+    const active = sortKey === key;
+    const arrow = active ? (sortDir === -1 ? " ▼" : " ▲") : "";
+    return (
+      '<th class="' + cls + '"><button type="button" class="k-sort' + (active ? " on" : "") +
+      '" data-act="bribeSort:' + key + '">' + label + arrow + "</button></th>"
+    );
+  };
+
+  const summary =
+    '<div class="bribe-summary">' +
+    "<span>" + t("Золото: ", "Gold: ") + "<b>" + (g.gold || 0).toLocaleString(lang) + "</b></span>" +
+    "<span>" +
+    (rep > 0
+      ? t("Недоверие мира: ", "World distrust: ") + '<b class="kd-war-txt">+' + rep + "%</b>"
+      : rep < 0
+        ? t("Святость мира: ", "World Sanctity: ") + '<b class="bribe-pos">' + rep + "%</b>"
+        : t("Мир: ", "World: ") + "<b>0%</b>") +
+    "</span>" +
+    "<span>" +
+    t("Голос (≥1%): ", "Voice (≥1%): ") +
+    "<b>≥" + minVoicePop.toLocaleString(lang) + " " + t("жит.", "pop") + "</b>" +
+    "</span></div>";
+
+  const filters =
+    '<div class="bribe-filters">' +
+    btn("bribeFilter:all", t("Все", "All") + " (" + entries.length + ")", "", "tiny-btn " + (filter === "all" ? "on" : "")) +
+    btn("bribeFilter:world", t("Влияют на мир", "World impact"), "", "tiny-btn " + (filter === "world" ? "on" : "")) +
+    btn("bribeFilter:needRep", t("Реп. < 100%", "Standing < 100%"), "", "tiny-btn " + (filter === "needRep" ? "on" : "")) +
+    (hasDebt
+      ? btn("bribeFilter:debt", t("С долгом", "With debt"), "", "tiny-btn " + (filter === "debt" ? "on" : ""))
+      : "") +
+    "</div>";
+
+  const rows = filtered.length
+    ? filtered
+        .map(({ k, pop, favor, terms, worldEff, title }) => {
+          const favTxt = (favor > 0 ? "+" : "") + favor + "%";
+          const favCls = favor < 0 ? "kd-war-txt" : favor >= 100 ? "bribe-pos" : "";
+          const gainTxt = terms.hegemon || !terms.gain ? "—" : "+" + terms.gain + "%";
+          const worldCell = terms.hegemon
+            ? '<span class="bribe-zero">—</span>'
+            : favor >= 100
+              ? '<span class="bribe-zero" title="' + esc(t("При 100% репутации королевства мировое недоверие не снижается", "At 100% kingdom standing, world distrust is not reduced")) + '">0%</span>'
+              : favor < 0
+                ? '<span class="bribe-zero" title="' + esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) + '">0%</span>'
+                : worldEff > 0
+                  ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
+                  : '<span class="bribe-zero">0%</span>';
+          const armyTxt = terms.hegemon || !terms.armyBoost ? "—" : "+" + terms.armyBoost;
+          const costTxt = terms.hegemon || !terms.cost ? "—" : terms.cost.toLocaleString(lang);
+          const actCell = terms.hegemon
+            ? '<span class="k-hegemon-lock">👑 ' + t("Гегемон", "Hegemon") + "</span>"
+            : !terms.allowed
+              ? '<span class="bribe-zero">—</span>'
+              : btn(
+                  "bribeRep:" + k.id,
+                  terms.fundingOnly ? t("Армии", "Fund") : t("Дать", "Bribe"),
+                  "coins",
+                  terms.fundingOnly ? "soft bribe-go" : "primary bribe-go",
+                  g.gold < terms.cost ? "disabled" : "",
+                );
+          return (
+            "<tr>" +
+            '<td class="col-name"><div class="kingdom-id">' +
+            W.flagSvg(k, 24) +
+            "<b>" + esc(title) + "</b></div></td>" +
+            '<td class="num">' + pop.toLocaleString(lang) + "</td>" +
+            '<td class="num ' + favCls + '">' + favTxt + "</td>" +
+            '<td class="num">' + gainTxt + "</td>" +
+            '<td class="num">' + worldCell + "</td>" +
+            '<td class="num">' + armyTxt + "</td>" +
+            '<td class="num"><b>' + costTxt + "</b></td>" +
+            '<td class="col-act">' + actCell + "</td></tr>"
+          );
+        })
+        .join("")
+    : '<tr><td colspan="8" class="bribe-empty">' +
+      t("Нет королевств по выбранному фильтру.", "No kingdoms match this filter.") +
+      "</td></tr>";
+
+  return (
+    summary +
+    filters +
+    '<div class="k-table-wrap bribe-table-wrap"><table class="k-table bribe-table"><thead><tr>' +
+    thSort("name", t("Королевство", "Kingdom"), "col-name") +
+    thSort("pop", t("Жители", "Pop")) +
+    thSort("favor", t("Реп. кор.", "Standing")) +
+    thSort("gain", t("+Кор.", "+Realm")) +
+    thSort("world", rep > 0 ? t("Мир", "World") : t("Голос", "Voice")) +
+    thSort("army", t("+Армия", "+Army")) +
+    thSort("cost", t("Цена", "Cost")) +
+    '<th class="col-act">' + t("Взятка", "Action") + "</th>" +
+    "</tr></thead><tbody>" +
+    rows +
+    "</tbody></table></div>"
+  );
 }
 
 export function kingdomDossierDialog(g, kingdomId) {
@@ -3421,8 +3571,8 @@ export function guide(page = "basics") {
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Civilian casualties and razing towns carry separate penalties.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Взятки доступны до +100% (избыток последней взятки сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Bribes are available below +100% (excess from the final bribe carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Взятки работают по тому же курсу. Пока есть долг, они не снижают недоверие мира. Недоверие и Святость остаются в своём мире.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Bribes use the same rate. Debt payments do not reduce world distrust. Distrust and Sanctity stay in their own world.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Взятки работают по тому же курсу и снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), но только пока у королевства нет долга и его личная репутация ниже +100%. Гегемон взяток не принимает. Недоверие и Святость остаются в своём мире.",
+        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Bribes use the same rate and reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. A Hegemon refuses all bribes. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

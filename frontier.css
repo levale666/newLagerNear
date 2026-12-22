@@ -4642,3 +4642,70 @@
   background:#0a1628cc;
   border:1px solid #f5c54255;
 }
+
+/* v0.14dc: Wide filterable Bribe List modal */
+#overlay[data-view="bribeList"] {
+  width:min(1120px, calc(100vw - 24px));
+  max-width:none;
+  height:min(88dvh, 840px);
+  max-height:92dvh;
+}
+#overlay[data-view="bribeList"] .dialog-body {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  overflow:hidden;
+  padding:14px 20px 18px;
+}
+.bribe-summary {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px 20px;
+  padding:8px 12px;
+  border-radius:9px;
+  background:#0a1628cc;
+  border:1px solid #8eb1da33;
+  font-size:.94rem;
+  color:#cbdcf0;
+}
+.bribe-summary b { color:#ffdf9c }
+.bribe-filters {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.bribe-filters .tiny-btn.on {
+  background:#3d3018;
+  border-color:#e5b963;
+  color:#fff2cc;
+}
+.bribe-table-wrap {
+  flex:1;
+  min-height:0;
+  overflow:auto;
+}
+.bribe-table th {
+  position:sticky;
+  top:0;
+  z-index:2;
+}
+.bribe-table th,
+.bribe-table td {
+  padding:7px 10px;
+  white-space:nowrap;
+}
+.bribe-table .col-act {
+  text-align:right;
+  width:1%;
+}
+.bribe-table .bribe-go {
+  padding:5px 12px;
+  min-width:86px;
+}
+.bribe-pos { color:#7de3b0 }
+.bribe-zero { color:#7b93ae }
+.bribe-empty {
+  text-align:center;
+  padding:22px !important;
+  color:#90a7c2;
+}

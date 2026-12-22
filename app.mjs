@@ -25,7 +25,7 @@ import {
   townView,
   magicView,
   kingdomsView,
-  kingdomDossierDialog, warTable, bribeButton,
+  kingdomDossierDialog, warTable, bribeButton, bribeListDialog,
   restoreVeilDialog, epochEventDialog,
   guide,
   cityAt,
@@ -1082,12 +1082,9 @@ function drawDialog() {
       body = warTable(g);
       break;
     case "bribeList":
+      wide = true;
       title = t("Взятка королевству", "Bribe a kingdom");
-      body = '<p>' + t(
-        "Цена зависит от населения державы. Погашение долга не снижает недоверие мира. Каждые 10 золота взятки усиливают армию королевства на +1 (или собирают новую в столице).",
-        "Cost scales with kingdom population. Repaying debt does not reduce world distrust. Every 10 gold bribed strengthens the kingdom's army by +1 (or raises one in its capital).",
-      ) + '</p>' +
-        g.kingdoms.map(k => '<div class="favor-row"><b>' + esc(W.kingdomTitle(g,k,lang)) + ' · ' + (k.favor || 0) + '%</b>' + bribeButton(g,k) + '</div>').join("");
+      body = bribeListDialog(g, ui);
       break;
     case "confirmImport": {
       const save = pendingSave.current;
@@ -2434,11 +2431,25 @@ function action(value) {
       ui.veilTab = "pilgrimage";
       navigation("magic");
       return;
+    case "bribeSort":
+      if (ui.bribeSort === arg) {
+        ui.bribeDir = ui.bribeDir === "asc" ? "desc" : "asc";
+      } else {
+        ui.bribeSort = arg;
+        ui.bribeDir = arg === "name" || arg === "cost" ? "asc" : "desc";
+      }
+      drawDialog();
+      return;
+    case "bribeFilter":
+      ui.bribeFilter = arg || "all";
+      drawDialog();
+      return;
     case "bribeRep": {
       const r = W.bribeReputation(g, Number(arg));
       if (showResult(r)) {
         persist();
         render();
+        if (ui.modal) drawDialog();
       }
       return;
     }

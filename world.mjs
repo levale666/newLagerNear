@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14db";
+export const VERSION = "0.14dc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1355,6 +1355,10 @@ const FAIL = {
   noDistrust: pair(
     "Недоверие королевств уже на нуле — золотом можно снять только недоверие.",
     "Kingdom distrust is already at zero — gold can only reduce distrust.",
+  ),
+  hegemon: pair(
+    "Империя-гегемон не принимает взяток.",
+    "The Hegemon Empire refuses all bribes.",
   ),
   pilgrimageSite: pair(
     "Приведите отряд в столицу одного из 3 крупнейших королевств (в мире с вами).",
@@ -5252,9 +5256,34 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
   return entry;
 }
 
-export function bribeTerms(g, k) {
+export function maxKingdomPop(g) {
+  let best = 0;
+  for (const q of g.kingdoms || []) {
+    const p = factionPop(g, q.id);
+    if (p > best) best = p;
+  }
+  return best;
+}
+
+export function bribeTerms(g, k, maxPop = null) {
   const rate = favorGoldPerPoint(g, k);
   const step = -DARK_COSTS.bribe.rep;
+  if (!k || isHegemon(g, k.id)) {
+    return {
+      cost: 0,
+      gain: 0,
+      voice: 0,
+      relief: 0,
+      rate,
+      armyBoost: 0,
+      fundingOnly: false,
+      hegemon: !!(k && isHegemon(g, k.id)),
+      allowed: false,
+    };
+  }
+  const pop = factionPop(g, k.id);
+  const topPop = maxPop != null ? maxPop : maxKingdomPop(g);
+  const voice = topPop > 0 ? Math.min(step, Math.floor((pop * step) / topPop)) : 0;
   const debtPoints = Math.max(0, -(k.favor || 0));
   const debt = debtPoints * rate;
   const points = debtPoints > 0 ? Math.min(debtPoints, step) : step;
@@ -5262,17 +5291,23 @@ export function bribeTerms(g, k) {
   const gain = (k.favor || 0) < 100 ? points : 0;
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
-  const relief = diplomatic && !debt ? Math.min(Math.max(0, g.reputation || 0), step) : 0;
+  // World distrust only drops when kingdom standing grows (<100%), no debt, and voice weight >= 1% (pop >= maxPop/10).
+  const relief =
+    diplomatic && !debt && gain > 0 && voice > 0
+      ? Math.min(Math.max(0, g.reputation || 0), voice)
+      : 0;
   const armyBoost = Math.floor(cost / 10);
   const canFund = !isAtWar(g, 0, k.id) && armyBoost > 0;
   const fundingOnly = canFund && !debt && gain === 0 && relief === 0;
   return {
     cost,
     gain,
+    voice,
     relief,
     rate,
     armyBoost,
     fundingOnly,
+    hegemon: false,
     allowed: !!debt || canFund || (diplomatic && (gain > 0 || relief > 0)),
   };
 }
@@ -5280,8 +5315,9 @@ export function bribeTerms(g, k) {
 export function bribeReputation(g, id) {
   ensureDarkState(g);
   if (g.battle) return refusal("active");
-  const k = id == null ? g.kingdoms.find(q => !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
+  const k = id == null ? g.kingdoms.find(q => !isHegemon(g, q.id) && !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
   if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
+  if (isHegemon(g, k.id)) return refusal("hegemon");
   const { cost, gain, relief, armyBoost, fundingOnly, allowed } = bribeTerms(g, k);
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
@@ -5327,8 +5363,26 @@ export function bribeReputation(g, id) {
   }
   return done(
     g,
-    k.name.ru + " · Репутация " + k.favor + "% · −" + cost + " золота" + armyRu + ".",
-    k.name.en + " · Standing " + k.favor + "% · −" + cost + " gold" + armyEn + ".",
+    k.name.ru +
+      " · Репутация " +
+      k.favor +
+      "%" +
+      (relief > 0 ? " · Мир −" + relief + "%" : "") +
+      " · −" +
+      cost +
+      " золота" +
+      armyRu +
+      ".",
+    k.name.en +
+      " · Standing " +
+      k.favor +
+      "%" +
+      (relief > 0 ? " · World −" + relief + "%" : "") +
+      " · −" +
+      cost +
+      " gold" +
+      armyEn +
+      ".",
   );
 }
 
