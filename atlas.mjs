@@ -124,7 +124,7 @@ function drawTown(ctx, g, c, x, y, z, glint) {
   if (isCapital && capitalCityImg?.naturalWidth) {
     img = capitalCityImg;
     frame = [0, 0, 512, 512];
-    size = z * 1.32;
+    size = z * 1.44;
   } else if (stage === 3) {
     img = sheets[3];
     frame = [(type % 3) * 418, Math.floor(type / 3) * 418, 418, 418];
@@ -180,11 +180,11 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     }
     ctx.restore();
   }
-  if (isCapital && z >= 24 && (z < 52 || !capitalCityImg?.naturalWidth)) {
+  if (isCapital && z >= 24) {
     ctx.save();
-    const cw = clamp(z * 0.38, 11, 20),
+    const cw = clamp(z * 0.36, 11, 24),
       ch = cw * 0.58;
-    const cy = y + z * 0.36 - height - ch * 0.32;
+    const cy = y + z * 0.36 - height - ch * 0.15;
     ctx.fillStyle = "#ffd95e";
     ctx.strokeStyle = "#5c3b08";
     ctx.lineWidth = Math.max(1.2, cw * 0.08);
