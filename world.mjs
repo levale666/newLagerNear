@@ -67,12 +67,13 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ab";
+export const VERSION = "0.15ac";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
 export const MAX_WORLDS = 8;
 export const METROPOLIS_MIN_LEVEL = 200;
+export const METROPOLIS_MAX_RADIUS = 10;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
   terrain: [
@@ -1579,6 +1580,36 @@ export function armyStepCheck(g, army, target) {
   }
   return { err: null, blocker: null, cost };
 }
+export function constructionStock(g) {
+  const army = activeArmy(g);
+  const pool = army ? armyParties(g, army) : party(g) ? [party(g)] : [];
+  const total = bag();
+  for (const q of pool) {
+    for (const k of RES) total[k] += q.res?.[k] || 0;
+  }
+  return total;
+}
+function takeFromPool(pool, cost) {
+  for (const [k, raw] of Object.entries(cost)) {
+    let rem = raw || 0;
+    for (const q of pool) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, q.res?.[k] || 0);
+      if (take > 0) {
+        q.res[k] -= take;
+        rem -= take;
+      }
+    }
+  }
+}
+function pickBuilder(pool, hours, maxFatigue = 23) {
+  return pool.find((q) => q.fatigue <= maxFatigue && q.move >= hours) || null;
+}
+function checkBuilderPool(pool, hours, maxFatigue = 23) {
+  if (pool.every((q) => q.fatigue > maxFatigue)) return "fatigue";
+  if (!pool.some((q) => q.fatigue <= maxFatigue && q.move >= hours)) return "time";
+  return null;
+}
 export function can(g, action, target) {
   const army = activeArmy(g),
     members = army ? armyParties(g, army) : null,
@@ -1717,38 +1748,58 @@ export function can(g, action, target) {
     case "build":
       if (s && s.type !== "tower") return "site";
       if (g.enemies.some((e) => !e.plane && distance(e, p) === 1)) return "near";
+      if (members) {
+        if (members.every((q) => q.fatigue > 23)) return "fatigue";
+        return members.some((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q)))
+          ? null
+          : "time";
+      }
       hours = Math.min(24, buildCost(g));
       maxFatigue = 23;
       break;
     case "restoreRuins":
       if (s?.type !== "ruins") return "noRuins";
       if (g.enemies.some((e) => !e.plane && distance(e, p) === 1)) return "near";
+      if (members) {
+        if (members.every((q) => q.fatigue > 23)) return "fatigue";
+        return members.some((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q)))
+          ? null
+          : "time";
+      }
       hours = Math.min(24, buildCost(g));
       maxFatigue = 23;
       break;
-    case "tower":
+    case "tower": {
       if (s) return "site";
-      if (!canAfford(p, TOWER_COST[0])) return "resources";
+      const stock = members ? constructionStock(g) : p.res;
+      if (!canAfford({ res: stock }, TOWER_COST[0])) return "resources";
+      if (members) return checkBuilderPool(members, TOWER_HOURS[0], 23);
       hours = TOWER_HOURS[0];
       maxFatigue = 23;
       break;
+    }
     case "upgradeTower": {
       if (s?.type !== "tower") return "site";
       if ((s.level || 1) >= 2) return "maxTower";
-      const plan = towerDepositPlan(p, s);
+      const stock = members ? constructionStock(g) : p.res;
+      const plan = towerDepositPlan({ res: stock }, s);
       if (plan.totalGive <= 0) return "resources";
+      if (members) return checkBuilderPool(members, plan.hours, 23);
       hours = plan.hours;
       maxFatigue = 23;
       break;
     }
-    case "pave":
+    case "pave": {
       if (atAnyCity) return "cityRoad";
       if (tile(g, p) === 5) return "waterRoad";
       if (hasRoad(g, p)) return "hasRoad";
-      if ((p.res.stones || 0) < roadCost(g, p)) return "resources";
+      const stock = members ? constructionStock(g) : p.res;
+      if ((stock.stones || 0) < roadCost(g, p)) return "resources";
+      if (members) return checkBuilderPool(members, PAVE_HOURS, 23);
       hours = PAVE_HOURS;
       maxFatigue = 23;
       break;
+    }
     case "camp":
       if (foreignHostile) return "hostileCity";
       hours = 5;
@@ -3556,13 +3607,23 @@ export function act(g, key) {
         { kind: "veil" },
       );
     }
-    case "build":
-      return build(g, p);
-    case "restoreRuins":
-      return restoreRuins(g, p);
+    case "build": {
+      const worker = members
+        ? members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
+        : p;
+      return build(g, worker);
+    }
+    case "restoreRuins": {
+      const worker = members
+        ? members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
+        : p;
+      return restoreRuins(g, worker);
+    }
     case "tower": {
-      for (const [k, v] of Object.entries(TOWER_COST[0])) p.res[k] -= v;
-      spend(p, TOWER_HOURS[0]);
+      const pool = members || [p];
+      const worker = members ? pickBuilder(members, TOWER_HOURS[0], 23) || p : p;
+      takeFromPool(pool, TOWER_COST[0]);
+      spend(worker, TOWER_HOURS[0]);
       const tSite = { id: g.nextSite++, type: "tower", level: 1, x: p.x, y: p.y };
       g.sites.push(tSite);
       const r = towerVision(g, tSite);
@@ -3574,16 +3635,19 @@ export function act(g, key) {
       );
     }
     case "upgradeTower": {
-      const plan = towerDepositPlan(p, s);
+      const pool = members || [p];
+      const stock = members ? constructionStock(g) : p.res;
+      const plan = towerDepositPlan({ res: stock }, s);
+      const worker = members ? pickBuilder(members, plan.hours, 23) || p : p;
       if (!s.paid) s.paid = { stones: 0, wood: 0, gems: 0 };
       const items = [];
+      takeFromPool(pool, plan.give);
       for (const [k, amt] of Object.entries(plan.give)) {
         if (!amt) continue;
-        p.res[k] -= amt;
         s.paid[k] = (s.paid[k] || 0) + amt;
         items.push([RES.indexOf(k), amt]);
       }
-      spend(p, plan.hours);
+      spend(worker, plan.hours);
       const manifest = (i) =>
         items.map(([ix, n]) => NAMES.res[ix][i] + " × " + n).join(", ");
       if (plan.willFinish) {
@@ -3609,9 +3673,11 @@ export function act(g, key) {
       );
     }
     case "pave": {
+      const pool = members || [p];
+      const worker = members ? pickBuilder(members, PAVE_HOURS, 23) || p : p;
       const stones = roadCost(g, p);
-      p.res.stones -= stones;
-      spend(p, PAVE_HOURS);
+      takeFromPool(pool, { stones });
+      spend(worker, PAVE_HOURS);
       if (!Array.isArray(g.roads)) g.roads = [];
       g.roads.push(idx(p.x, p.y, g));
       return done(
@@ -3738,7 +3804,7 @@ export const townStage = (c) => {
 };
 export const metropolisRadius = (c) =>
   c?.metropolis && townLevel(c) >= METROPOLIS_MIN_LEVEL
-    ? Math.floor(townLevel(c) / 100)
+    ? Math.min(METROPOLIS_MAX_RADIUS, Math.floor(townLevel(c) / 100))
     : 0;
 export function metropolisFactors(g, c, occupiedCityTiles = null) {
   const r = metropolisRadius(c);

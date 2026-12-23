@@ -824,9 +824,10 @@ function field(g, ui) {
       )
     : "";
   if (!here) return "";
+  const buildStock = W.constructionStock(g);
   const formatCost = (cost) =>
     Object.entries(cost)
-      .map(([rk, n]) => resName(rk) + " " + (p.res[rk] || 0) + "/" + n)
+      .map(([rk, n]) => resName(rk) + " " + (buildStock[rk] || 0) + "/" + n)
       .join(" · ");
   const staticCard = (ic, title, desc) =>
     '<button type="button" class="action-card unavailable" disabled aria-disabled="true"><span class="action-ic">' +
@@ -844,7 +845,7 @@ function field(g, ui) {
       r2 = W.TOWER_VISION_2[tr],
       paveStones = W.roadCost(g, p),
       paved = W.hasRoad(g, p);
-    const tPlan = isTower && tLv < 2 ? W.towerDepositPlan(p, s) : null;
+    const tPlan = isTower && tLv < 2 ? W.towerDepositPlan({ res: buildStock }, s) : null;
     const tProgress =
       isTower && tLv < 2
         ? Object.entries(W.TOWER_COST[1])
@@ -913,7 +914,7 @@ function field(g, ui) {
               "map",
               resName("stones") +
                 " " +
-                (p.res.stones || 0) +
+                (buildStock.stones || 0) +
                 "/" +
                 paveStones +
                 t(" · ускорит проход вдвое", " · halves tile cost"),
@@ -1571,16 +1572,20 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
     );
   }
   const lv = W.townLevel(target);
-  const metroR = Math.floor(lv / 100);
+  const metroR = Math.min(W.METROPOLIS_MAX_RADIUS, Math.floor(lv / 100));
   const metroOk = lv >= W.METROPOLIS_MIN_LEVEL || !!target.metropolis;
   const metroDesc = target.metropolis
     ? t(
         "Радиус сбора " +
           metroR +
-          " кл. · суммирует все свободные клетки вокруг по всем ресурсам.",
+          " кл. (макс. " +
+          W.METROPOLIS_MAX_RADIUS +
+          ") · суммирует все свободные клетки вокруг по всем ресурсам.",
         "Harvest radius " +
           metroR +
-          " tiles · sums all free surrounding tiles across all resources.",
+          " tiles (max " +
+          W.METROPOLIS_MAX_RADIUS +
+          ") · sums all free surrounding tiles across all resources.",
       )
     : lv < W.METROPOLIS_MIN_LEVEL
       ? t(
@@ -1590,10 +1595,14 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
       : t(
           "Суммирует свободные клетки в радиусе " +
             metroR +
-            " кл. по всем ресурсам (+1 радиус за каждые 100 ур.). Одна на мир.",
+            " кл. по всем ресурсам (+1 радиус за 100 ур., макс. " +
+            W.METROPOLIS_MAX_RADIUS +
+            "). Одна на мир.",
           "Harvests all free tiles within radius " +
             metroR +
-            " across all resources (+1 radius per 100 lv). One per world.",
+            " across all resources (+1 radius per 100 lv, max " +
+            W.METROPOLIS_MAX_RADIUS +
+            "). One per world.",
         );
   const net =
     '<section class="network open-network"><h3>' +
@@ -3980,8 +3989,8 @@ export function guide(page = "basics") {
         "Routes (advanced logistics): in any settlement’s «Routes» tab you can pick one resource and send it directly to one or more linked towns (e.g. all ore straight to your smithies). The sender skips local upgrades for that resource and equal-share pooling will not redistribute it.",
       ) +
       txt(
-        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток вокруг в радиусе +1 клетка за каждые 100 уровней (на 200 ур. — радиус 2). Клетки, занятые другими городами, не учитываются.",
-        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free surrounding tiles within +1 tile radius per 100 levels (radius 2 at Lv. 200). Tiles occupied by other towns are excluded.",
+        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток вокруг в радиусе +1 клетка за каждые 100 уровней (от 2 до макс. 10). Клетки, занятые другими городами, не учитываются.",
+        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free surrounding tiles within +1 tile radius per 100 levels (from 2 up to max 10). Tiles occupied by other towns are excluded.",
       ) +
       txt(
         "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",
