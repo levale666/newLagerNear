@@ -1384,14 +1384,22 @@ export function mountMap(canvas, g, events) {
           (selected && selected.x === metro.x && selected.y === metro.y) ||
           (p.x === metro.x && p.y === metro.y));
       if (showMetro) {
-        const mr = metropolisRadius(metro) + 0.5;
+        const mr = metropolisRadius(metro);
+        // Orthogonal stepped perimeter matching the exact tiles with |dx|+|dy| <= mr
         ctx.save();
         ctx.beginPath();
-        ctx.moveTo(sx(metro.x), sy(metro.y - mr));
-        ctx.lineTo(sx(metro.x + mr), sy(metro.y));
-        ctx.lineTo(sx(metro.x), sy(metro.y + mr));
-        ctx.lineTo(sx(metro.x - mr), sy(metro.y));
-        ctx.closePath();
+        for (let dy = -mr; dy <= mr; dy++) {
+          const span = mr - Math.abs(dy);
+          for (let dx = -span; dx <= span; dx++) {
+            const tx = metro.x + dx, ty = metro.y + dy;
+            if (!valid(tx, ty, g)) continue;
+            const x0 = sx(tx - 0.5), y0 = sy(ty - 0.5), x1 = sx(tx + 0.5), y1 = sy(ty + 0.5);
+            if (Math.abs(dx) + Math.abs(dy - 1) > mr || !valid(tx, ty - 1, g)) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); }
+            if (Math.abs(dx) + Math.abs(dy + 1) > mr || !valid(tx, ty + 1, g)) { ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); }
+            if (Math.abs(dx - 1) + Math.abs(dy) > mr || !valid(tx - 1, ty, g)) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); }
+            if (Math.abs(dx + 1) + Math.abs(dy) > mr || !valid(tx + 1, ty, g)) { ctx.moveTo(x1, y0); ctx.lineTo(x1, y1); }
+          }
+        }
         ctx.strokeStyle = "#ffd95e";
         ctx.lineWidth = clamp(z * 0.06, 2, 4);
         ctx.setLineDash([8, 5]);

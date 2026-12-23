@@ -1572,20 +1572,16 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
     );
   }
   const lv = W.townLevel(target);
-  const metroR = Math.min(W.METROPOLIS_MAX_RADIUS, Math.floor(lv / 100));
+  const metroR = W.METROPOLIS_MAX_RADIUS;
   const metroOk = lv >= W.METROPOLIS_MIN_LEVEL || !!target.metropolis;
   const metroDesc = target.metropolis
     ? t(
         "Радиус сбора " +
           metroR +
-          " кл. (макс. " +
-          W.METROPOLIS_MAX_RADIUS +
-          ") · суммирует все свободные клетки вокруг по всем ресурсам.",
+          " шага (до 13 клеток) · суммирует все свободные клетки вокруг по всем ресурсам.",
         "Harvest radius " +
           metroR +
-          " tiles (max " +
-          W.METROPOLIS_MAX_RADIUS +
-          ") · sums all free surrounding tiles across all resources.",
+          " steps (up to 13 tiles) · sums all free surrounding tiles across all resources.",
       )
     : lv < W.METROPOLIS_MIN_LEVEL
       ? t(
@@ -1595,14 +1591,10 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
       : t(
           "Суммирует свободные клетки в радиусе " +
             metroR +
-            " кл. по всем ресурсам (+1 радиус за 100 ур., макс. " +
-            W.METROPOLIS_MAX_RADIUS +
-            "). Одна на мир.",
-          "Harvests all free tiles within radius " +
+            " шагов (до 13 клеток) по всем ресурсам. Одна на мир.",
+          "Harvests all free tiles within " +
             metroR +
-            " across all resources (+1 radius per 100 lv, max " +
-            W.METROPOLIS_MAX_RADIUS +
-            "). One per world.",
+            " steps (up to 13 tiles) across all resources. One per world.",
         );
   const net =
     '<section class="network open-network"><h3>' +
@@ -3989,8 +3981,8 @@ export function guide(page = "basics") {
         "Routes (advanced logistics): in any settlement’s «Routes» tab you can pick one resource and send it directly to one or more linked towns (e.g. all ore straight to your smithies). The sender skips local upgrades for that resource and equal-share pooling will not redistribute it.",
       ) +
       txt(
-        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток вокруг в радиусе +1 клетка за каждые 100 уровней (от 2 до макс. 10). Клетки, занятые другими городами, не учитываются.",
-        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free surrounding tiles within +1 tile radius per 100 levels (from 2 up to max 10). Tiles occupied by other towns are excluded.",
+        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток в пределах 2 шагов вокруг (до 13 клеток). Клетки, занятые другими городами, не учитываются.",
+        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free tiles within 2 steps around it (up to 13 tiles). Tiles occupied by other towns are excluded.",
       ) +
       txt(
         "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",

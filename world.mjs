@@ -67,13 +67,13 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ac";
+export const VERSION = "0.15ad";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
 export const MAX_WORLDS = 8;
 export const METROPOLIS_MIN_LEVEL = 200;
-export const METROPOLIS_MAX_RADIUS = 10;
+export const METROPOLIS_MAX_RADIUS = 2;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
   terrain: [
