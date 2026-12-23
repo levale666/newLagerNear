@@ -1380,18 +1380,18 @@ export function mountMap(canvas, g, events) {
           (selected && selected.x === metro.x && selected.y === metro.y) ||
           (p.x === metro.x && p.y === metro.y));
       if (showMetro) {
-        const mr = metropolisRadius(metro);
-        const x0 = sx(Math.max(1, metro.x - mr) - 0.5),
-          y0 = sy(Math.max(1, metro.y - mr) - 0.5);
-        const x1 = sx(Math.min(g.size, metro.x + mr) + 0.5),
-          y1 = sy(Math.min(g.size, metro.y + mr) + 0.5);
+        const mr = metropolisRadius(metro) + 0.5;
         ctx.save();
-        ctx.fillStyle = "rgba(255, 214, 92, 0.07)";
-        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.beginPath();
+        ctx.moveTo(sx(metro.x), sy(metro.y - mr));
+        ctx.lineTo(sx(metro.x + mr), sy(metro.y));
+        ctx.lineTo(sx(metro.x), sy(metro.y + mr));
+        ctx.lineTo(sx(metro.x - mr), sy(metro.y));
+        ctx.closePath();
         ctx.strokeStyle = "#ffd95e";
         ctx.lineWidth = clamp(z * 0.06, 2, 4);
         ctx.setLineDash([8, 5]);
-        ctx.strokeRect(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2);
+        ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
       }

@@ -147,11 +147,13 @@ export function companies(g, ui = null) {
           maxFat = W.armyMaxFatigue(g, a),
           minNext = Math.min(...list.map((q) => W.tomorrowHours(q))),
           hoursText =
-            minMove < 0
-              ? minMove + " " + t("ч", "h")
-              : maxFat > 23
-                ? t("устал", "tired")
-                : minMove + " " + t("ч", "h"),
+            minMove < 0 && maxFat > 23
+              ? minMove + " " + t("ч", "h") + " · " + t("уст. ", "fat. ") + maxFat
+              : minMove < 0
+                ? minMove + " " + t("ч", "h")
+                : maxFat > 23
+                  ? t("уст. ", "fat. ") + maxFat
+                  : minMove + " " + t("ч", "h"),
           hoursClass = W.armyIdle(g, a)
             ? "fresh-turn"
             : minMove < 0 || maxFat > 23
@@ -164,11 +166,13 @@ export function companies(g, ui = null) {
                 const st = companyStats(g, q),
                   qNext = W.tomorrowHours(q),
                   qText =
-                    q.move < 0
-                      ? q.move + " " + t("ч", "h")
-                      : q.fatigue > 23
-                        ? t("устал", "tired")
-                        : q.move + " " + t("ч", "h"),
+                    q.move < 0 && q.fatigue > 23
+                      ? q.move + " " + t("ч", "h") + " · " + t("уст. ", "fat. ") + q.fatigue
+                      : q.move < 0
+                        ? q.move + " " + t("ч", "h")
+                        : q.fatigue > 23
+                          ? t("уст. ", "fat. ") + q.fatigue
+                          : q.move + " " + t("ч", "h"),
                   qCls = W.idle(g, q)
                     ? "fresh-turn"
                     : q.move < 0 || q.fatigue > 23
@@ -184,11 +188,13 @@ export function companies(g, ui = null) {
       const st = companyStats(g, p),
         pNext = W.tomorrowHours(p),
         hoursText =
-          p.move < 0
-            ? p.move + " " + t("ч", "h")
-            : p.fatigue > 23
-              ? t("устал", "tired")
-              : p.move + " " + t("ч", "h"),
+          p.move < 0 && p.fatigue > 23
+            ? p.move + " " + t("ч", "h") + " · " + t("уст. ", "fat. ") + p.fatigue
+            : p.move < 0
+              ? p.move + " " + t("ч", "h")
+              : p.fatigue > 23
+                ? t("уст. ", "fat. ") + p.fatigue
+                : p.move + " " + t("ч", "h"),
         hoursClass = W.idle(g, p)
           ? "fresh-turn"
           : p.move < 0 || p.fatigue > 23

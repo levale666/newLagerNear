@@ -4306,6 +4306,10 @@
 .route-chip small { display:block; color:#a2bed6; font-size:.82em }
 .route-step { margin:0 0 16px }
 .route-step h4 { margin:0 0 10px; color:#ffe2ad; font-size:.98em }
+.route-step h4 small { color:#9eb9d1; font-weight:400; font-size:.86em }
+.route-policy-tag { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:.76em; font-weight:700; vertical-align:middle }
+.route-policy-tag.cheap { background:#153d30; color:#7de3b5; border:1px solid #4cc49066 }
+.route-policy-tag.costly { background:#452127; color:#f4a2a0; border:1px solid #d46d7066 }
 .route-res-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:8px }
 .route-res-btn { display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:10px; background:#0b192bc7; border:1px solid #415a7888; color:#dce9f5; cursor:pointer; text-align:left }
 .route-res-btn:hover { border-color:#8cb7d9 }

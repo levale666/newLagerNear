@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15";
+export const VERSION = "0.15aa";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -3758,6 +3758,7 @@ export function metropolisFactors(g, c, occupiedCityTiles = null) {
     maxX = Math.min(g.size, c.x + r);
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
+      if (Math.abs(x - c.x) + Math.abs(y - c.y) > r) continue;
       const k = idx(x, y, g);
       if (k !== ownKey && cityTiles.has(k)) continue;
       factors[RES[g.terrain[k]]] += g.rich[k] || 0;

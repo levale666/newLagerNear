@@ -1554,8 +1554,8 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
     const rDesc = rErr
       ? esc(W.refusal(rErr)[lang])
       : t(
-          "Создаст новый отряд в этом поселении · −10% запасов · −1 жит.",
-          "Creates a new company at this town · −10% stocks · −1 pop",
+          "Создаст новый отряд с 1 героем в этом поселении · −10% запасов · −1 жит.",
+          "Creates a new company with 1 hero at this town · −10% stocks · −1 pop",
         );
     primary = card(
       "remoteRecruit:" + target.id,
@@ -1669,20 +1669,15 @@ function routesPanel(g, ui, city, list) {
       "</p></section>"
     );
   }
-  const select =
-    list.length > 1
-      ? '<select aria-label="' +
-        t("Поселение", "Settlement") +
-        '" data-change="city">' +
-        options(
-          list.map((c) => [c.id, W.siteName(c, lang) + " · ◆" + W.townLevel(c)]),
-          city.id,
-        ) +
-        "</select>"
-      : "";
   const linked = new Set(W.roadLinks(g, city).map((c) => c.id));
-  const draft = ui.routeDraft?.cityId === city.id ? ui.routeDraft : null;
   const others = list.filter((c) => c.id !== city.id);
+  const activeRoute = city.route?.targets?.length ? city.route : null;
+  const chosenRes =
+    activeRoute?.resource ||
+    (ui.routeResCity === city.id && W.RES.includes(ui.routeRes) ? ui.routeRes : null) ||
+    W.RES[W.tile(g, city)];
+  const chosenIdx = W.RES.indexOf(chosenRes);
+  const picked = new Set(activeRoute?.targets || []);
   const header =
     '<div class="dev-top"><div><h3>' +
     esc(W.siteName(city, lang)) +
@@ -1691,12 +1686,16 @@ function routesPanel(g, ui, city, list) {
     city.resourseLevel.stones +
     "</h3><small>" +
     t(
-      "Направляйте выбранный ресурс напрямую в нужные поселения. В городе-отправителе этот ресурс не тратится на улучшения и не распыляется по общей сети.",
-      "Route a chosen resource directly to selected settlements. The sender skips local upgrades for that resource and keeps it out of equal-share pooling.",
+      "Отметьте ресурс и города-получатели — изменения сохраняются сразу. Отправитель не тратит выбранный ресурс на свои улучшения и не распыляет его по общей сети.",
+      "Pick a resource and destination towns — changes save immediately. The sender skips local upgrades for that resource and keeps it out of equal-share pooling.",
     ) +
-    '</small></div><div class="dev-top-right">' +
-    select +
-    "</div></div>";
+    "</small></div>" +
+    (picked.size
+      ? '<div class="dev-top-right">' +
+        btn("routeClear:" + city.id, t("Сбросить маршрут", "Clear route"), "cross", "soft") +
+        "</div>"
+      : "") +
+    "</div>";
   if (!others.length) {
     return (
       '<section class="panel routes-panel">' +
@@ -1709,88 +1708,14 @@ function routesPanel(g, ui, city, list) {
       "</p></section>"
     );
   }
-  if (!draft) {
-    const r = city.route;
-    if (!r?.resource || !r.targets?.length) {
-      return (
-        '<section class="panel routes-panel">' +
-        header +
-        '<div class="route-empty">' +
-        "<p>" +
-        t(
-          "Сейчас все ресурсы делятся по общим правилам логистики.",
-          "Currently all supplies follow standard logistics sharing.",
-        ) +
-        "</p>" +
-        btn(
-          "routeNew:" + city.id,
-          t("Добавить маршрут", "Add route"),
-          "plus",
-          "primary",
-        ) +
-        "</div></section>"
-      );
-    }
-    const rIdx = W.RES.indexOf(r.resource);
-    const targetRows = r.targets
-      .map((id) => list.find((c) => c.id === id))
-      .filter(Boolean)
-      .map((c) => {
-        const d = W.distance(city, c);
-        const ok = linked.has(c.id);
-        const tr = W.tile(g, c);
-        return (
-          '<div class="route-chip' +
-          (ok ? " linked" : " unlinked") +
-          '"><img src="assets/terrain-' +
-          tr +
-          '.webp" alt=""><span><b>' +
-          esc(W.siteName(c, lang)) +
-          "</b><small>" +
-          W.NAMES.facilities[rIdx][lang === "ru" ? 0 : 1] +
-          " " +
-          t("ур. ", "Lv. ") +
-          (c.resourseLevel[r.resource] || 0) +
-          " · " +
-          (ok
-            ? t("связь ", "linked ") + d + t(" кл.", " t.")
-            : t("нет связи (нужна логистика ", "out of range (needs logistics ") +
-              Math.max(2, d) +
-              ")") +
-          "</small></span>" +
-          ib("showCity:" + c.id, t("Показать на карте", "Show on map"), "pin") +
-          "</div>"
-        );
-      })
-      .join("");
-    return (
-      '<section class="panel routes-panel">' +
-      header +
-      '<div class="route-active-card"><div class="route-active-head"><div><b>' +
-      resName(r.resource) +
-      "</b><small>" +
-      t("На складе: ", "In stock: ") +
-      (city.resourseCurrent[r.resource] || 0) +
-      (r.resource === "food" && W.tile(g, city) === 0
-        ? t(" · отправляется 75% (25% на еду)", " · sends 75% (25% kept for meals)")
-        : t(" · отправляется 100%, поровну между целями", " · sends 100%, split evenly")) +
-      '</small></div><div class="route-actions">' +
-      btn("routeEdit:" + city.id, t("Изменить", "Edit"), "hammer", "soft") +
-      btn("routeClear:" + city.id, t("Удалить", "Remove"), "cross", "soft") +
-      '</div></div><div class="route-chip-list">' +
-      targetRows +
-      "</div></div></section>"
-    );
-  }
-  const chosenRes = draft.resource || W.RES[W.tile(g, city)];
-  const chosenIdx = W.RES.indexOf(chosenRes);
-  const picked = new Set(draft.targets || []);
   const resPills = W.RES.map((k, i) => {
     const prod = W.tile(g, city) === i;
     return (
       '<button type="button" class="route-res-btn' +
       (chosenRes === k ? " on" : "") +
       '" data-act="routeRes:' +
+      city.id +
+      ":" +
       k +
       '"><img src="assets/terrain-' +
       i +
@@ -1802,10 +1727,17 @@ function routesPanel(g, ui, city, list) {
       "</small></span></button>"
     );
   }).join("");
+  const policyRank = (c) => {
+    const pol = (c.policy || W.cityPolicy(c))[chosenRes] ?? 1;
+    return pol < 1 ? 0 : pol > 1 ? 2 : 1;
+  };
   const sortedOthers = [...others].sort((a, b) => {
     const la = linked.has(a.id) ? 1 : 0,
       lb = linked.has(b.id) ? 1 : 0;
     if (la !== lb) return lb - la;
+    const pa = policyRank(a),
+      pb = policyRank(b);
+    if (pa !== pb) return pa - pb;
     const fa = a.resourseLevel[chosenRes] || 0,
       fb = b.resourseLevel[chosenRes] || 0;
     if (fa !== fb) return fb - fa;
@@ -1817,12 +1749,21 @@ function routesPanel(g, ui, city, list) {
       const ok = linked.has(c.id);
       const on = picked.has(c.id);
       const tr = W.tile(g, c);
+      const pol = (c.policy || W.cityPolicy(c))[chosenRes] ?? 1;
+      const polTag =
+        pol < 1
+          ? '<span class="route-policy-tag cheap">−50%</span>'
+          : pol > 1
+            ? '<span class="route-policy-tag costly">×2</span>'
+            : "";
       const fName = W.NAMES.facilities[chosenIdx][lang === "ru" ? 0 : 1];
       return (
         '<div class="route-target' +
         (on ? " on" : "") +
         (ok ? " linked" : " unlinked") +
         '"><button type="button" class="route-target-pick" data-act="routeToggle:' +
+        city.id +
+        ":" +
         c.id +
         '"><span class="route-check">' +
         (on ? "✓" : "") +
@@ -1832,7 +1773,9 @@ function routesPanel(g, ui, city, list) {
         esc(W.siteName(c, lang)) +
         " <em>◆" +
         W.townLevel(c) +
-        "</em></b><small>" +
+        "</em>" +
+        polTag +
+        "</b><small>" +
         terrainName(tr) +
         " · " +
         fName +
@@ -1843,7 +1786,7 @@ function routesPanel(g, ui, city, list) {
         (c.resourseCurrent[chosenRes] || 0) +
         "/" +
         (c.resourseNeed[chosenRes] || 100) +
-        ")</small><small class=\"route-dist\">" +
+        ')</small><small class="route-dist">' +
         (ok
           ? t("Связь активна · ", "Linked · ") + d + t(" кл.", " tiles")
           : t("Вне радиуса · нужна логистика ", "Out of range · needs logistics ") +
@@ -1861,25 +1804,21 @@ function routesPanel(g, ui, city, list) {
     '<section class="panel routes-panel">' +
     header +
     '<div class="route-step"><h4>1. ' +
-    t("Выберите ресурс", "Choose resource") +
+    t("Ресурс отправки", "Resource to send") +
+    (chosenRes === "food" && W.tile(g, city) === 0
+      ? " <small>(" + t("75%, оставляя 25% на еду", "75%, keeping 25% for meals") + ")</small>"
+      : " <small>(" + t("100%, поровну между целями", "100%, split evenly") + ")</small>") +
     '</h4><div class="route-res-grid">' +
     resPills +
     '</div></div><div class="route-step"><h4>2. ' +
-    t("Выберите поселения-получатели", "Choose destination settlements") +
+    t("Поселения-получатели", "Destination settlements") +
     " (" +
     picked.size +
-    ')</h4><div class="route-target-grid">' +
+    ") <small>" +
+    t("· сначала со скидкой −50%", "· −50% discount first") +
+    '</small></h4><div class="route-target-grid">' +
     targetCards +
-    '</div></div><div class="route-footer">' +
-    btn(
-      "routeSave:" + city.id,
-      t("Сохранить маршрут", "Save route"),
-      "check",
-      "primary",
-      picked.size ? "" : "disabled",
-    ) +
-    btn("routeCancel", t("Отмена", "Cancel"), "cross", "soft") +
-    "</div></section>"
+    "</div></div></section>"
   );
 }
 export function townView(g, ui) {

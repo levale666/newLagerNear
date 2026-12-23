@@ -2274,46 +2274,36 @@ function action(value) {
       }
       return;
     }
-    case "routeNew": {
+    case "routeRes": {
       const cid = Number(arg);
+      const resKey = extra;
       const c = W.cities(g).find((q) => q.id === cid);
-      if (!c) return;
-      ui.routeDraft = { cityId: cid, resource: W.RES[W.tile(g, c)], targets: [] };
-      render();
-      return;
-    }
-    case "routeEdit": {
-      const cid = Number(arg);
-      const c = W.cities(g).find((q) => q.id === cid);
-      if (!c) return;
-      ui.routeDraft = {
-        cityId: cid,
-        resource: c.route?.resource || W.RES[W.tile(g, c)],
-        targets: [...(c.route?.targets || [])],
-      };
-      render();
-      return;
-    }
-    case "routeRes":
-      if (ui.routeDraft && W.RES.includes(arg)) {
-        ui.routeDraft.resource = arg;
-        render();
+      if (!c || !W.RES.includes(resKey)) return;
+      ui.routeResCity = cid;
+      ui.routeRes = resKey;
+      if (c.route?.targets?.length) {
+        W.setCityRoute(g, cid, resKey, c.route.targets);
+        persist();
       }
-      return;
-    case "routeToggle": {
-      const tid = Number(arg);
-      if (!ui.routeDraft) return;
-      const idxT = ui.routeDraft.targets.indexOf(tid);
-      if (idxT >= 0) ui.routeDraft.targets.splice(idxT, 1);
-      else ui.routeDraft.targets.push(tid);
       render();
       return;
     }
-    case "routeSave": {
+    case "routeToggle": {
       const cid = Number(arg);
-      if (!ui.routeDraft || ui.routeDraft.cityId !== cid) return;
-      if (showResult(W.setCityRoute(g, cid, ui.routeDraft.resource, ui.routeDraft.targets))) {
-        ui.routeDraft = null;
+      const tid = Number(extra);
+      const c = W.cities(g).find((q) => q.id === cid);
+      if (!c || !tid) return;
+      const resKey =
+        c.route?.resource ||
+        (ui.routeResCity === cid && W.RES.includes(ui.routeRes) ? ui.routeRes : null) ||
+        W.RES[W.tile(g, c)];
+      const next = [...(c.route?.targets || [])];
+      const ix = next.indexOf(tid);
+      if (ix >= 0) next.splice(ix, 1);
+      else next.push(tid);
+      if (W.setCityRoute(g, cid, next.length ? resKey : null, next).ok) {
+        ui.routeResCity = cid;
+        ui.routeRes = resKey;
         persist();
         render();
       }
@@ -2322,16 +2312,11 @@ function action(value) {
     case "routeClear": {
       const cid = Number(arg);
       if (showResult(W.setCityRoute(g, cid, null, []))) {
-        ui.routeDraft = null;
         persist();
         render();
       }
       return;
     }
-    case "routeCancel":
-      ui.routeDraft = null;
-      render();
-      return;
     case "goldUpgrade": {
       const cid = Number(arg);
       if (showResult(W.upgradeCityWithGold(g, cid, extra))) {
