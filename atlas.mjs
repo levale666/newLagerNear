@@ -1263,18 +1263,22 @@ export function mountMap(canvas, g, events) {
       ctx.restore();
     };
     const border = !inShadow && events.border?.();
-    if (border) {
-      if (outline?.id !== border) outline = kingdomOutline(g, border);
+    if (border && (g.kingdoms || []).length) {
+      if (!Array.isArray(outline)) {
+        outline = (g.kingdoms || []).map((k) => kingdomOutline(g, k.id));
+      }
       ctx.save();
       ctx.translate(sx(.5), sy(.5));
       ctx.scale(z, z);
       ctx.lineCap = "round";
-      ctx.strokeStyle = "#0a1422";
-      ctx.lineWidth = 5 / z;
-      ctx.stroke(outline.path);
-      ctx.strokeStyle = outline.color;
-      ctx.lineWidth = 3 / z;
-      ctx.stroke(outline.path);
+      for (const o of outline) {
+        ctx.strokeStyle = "#0a1422";
+        ctx.lineWidth = 5 / z;
+        ctx.stroke(o.path);
+        ctx.strokeStyle = o.color;
+        ctx.lineWidth = 3 / z;
+        ctx.stroke(o.path);
+      }
       ctx.restore();
     } else outline = null;
     if (!inShadow && events.roads?.()) {
@@ -1704,8 +1708,18 @@ export function mountMap(canvas, g, events) {
         x = cx + (top ? 0 : (ally || (!cell.ally && enemy) ? -0.24 : 0.24) * z);
         y = cy + (top ? -0.21 : groups.length === 3 ? 0.14 : 0) * z;
       }
-      if (v.capital || guardian)
-        crests.push({ x, y, capital: v.capital, shared, cell });
+      if (v.type === "city" && !(v.factionId > 0) && (v.capital || v.hub)) {
+        const hasCrown = v.metropolis && metropolisRadius(v) > 0;
+        crests.push({
+          x: hasCrown ? x + z * 0.28 : x,
+          y,
+          kind: v.capital ? "redirect" : "hub",
+          shared,
+          cell,
+        });
+      }
+      if (guardian)
+        crests.push({ x, y, kind: "guardian", shared, cell });
       if (z < 24) {
         ring(
           x,
@@ -1953,7 +1967,7 @@ export function mountMap(canvas, g, events) {
         badge(x + z * 0.29, y, people, "#c7f5f1", "#0d3641ed", size);
       }
     }
-    for (const { x, y, capital, shared, cell } of crests) {
+    for (const { x, y, kind, shared, cell } of crests) {
       const r = clamp(z * 0.14, 3, 14),
         ty = Math.min(
           y - z * (shared ? 0.24 : 0.5),
@@ -1966,33 +1980,48 @@ export function mountMap(canvas, g, events) {
         x,
         ty,
         r,
-        capital ? "#fff2ab" : "#ffbcea",
-        capital ? "#ffcb44" : "#701565",
+        kind === "redirect" ? "#74f0dc" : kind === "hub" ? "#e5b86d" : "#ffbcea",
+        kind === "redirect" ? "#0f3e4a" : kind === "hub" ? "#452d14" : "#701565",
       );
       ctx.shadowBlur = 0;
-      ctx.fillStyle = capital ? "#60330c" : "#fff4f9";
       ctx.translate(x, ty);
       ctx.scale(r / 12, r / 12);
-      ctx.beginPath();
-      if (capital) {
-        ctx.moveTo(-9, -4);
-        for (const [a, b] of [
-          [-4, 0],
-          [0, -8],
-          [4, 0],
-          [9, -4],
-          [6, 4],
-          [-6, 4],
-        ])
-          ctx.lineTo(a, b);
-        ctx.fillRect(-6, 5, 12, 1.5);
+      if (kind === "redirect") {
+        // Converging supply arrows (distinct from Capital crown)
+        ctx.strokeStyle = "#ffe58f";
+        ctx.fillStyle = "#ffe58f";
+        ctx.lineWidth = 1.9;
+        ctx.lineCap = "round";
+        for (const [dx, dy] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
+          ctx.beginPath();
+          ctx.moveTo(dx * 7.2, dy * 7.2);
+          ctx.lineTo(dx * 2.5, dy * 2.5);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === "hub") {
+        // Warehouse chest / stockpile crate
+        ctx.fillStyle = "#ffe4a8";
+        ctx.fillRect(-6.8, -4.6, 13.6, 3.2);
+        ctx.fillRect(-6.2, -0.5, 12.4, 6.2);
+        ctx.fillStyle = "#452d14";
+        ctx.fillRect(-1.4, -2.2, 2.8, 3.4);
       } else {
+        ctx.fillStyle = "#fff4f9";
+        ctx.beginPath();
         ctx.moveTo(0, -8);
         ctx.lineTo(7, -5);
         ctx.quadraticCurveTo(7, 5, 0, 8);
         ctx.quadraticCurveTo(-7, 5, -7, -5);
+        ctx.fill();
       }
-      ctx.fill();
       ctx.restore();
     }
     if (!inShadow && events.rich?.()) {

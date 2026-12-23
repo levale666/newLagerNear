@@ -2354,8 +2354,9 @@ function action(value) {
       modal(key);
       return;
     case "border":
-      ui.border = ui.border === Number(arg) ? null : Number(arg);
-      screen.querySelector('[data-act="border:' + Number(arg) + '"]')?.setAttribute("aria-pressed", !!ui.border);
+      ui.border = !ui.border;
+      for (const el of screen.querySelectorAll('[data-act^="border:"]'))
+        el.setAttribute("aria-pressed", !!ui.border);
       redrawMap();
       return;
     case "world":
@@ -3654,6 +3655,9 @@ function placeWindows() {
   pane
     .querySelector('[data-act="map:roads"]')
     .setAttribute("aria-pressed", !!ui.roads);
+  pane
+    .querySelector('[data-act="border:all"]')
+    ?.setAttribute("aria-pressed", !!ui.border);
   for (let [win, state] of [
     [pane, ui.full ? null : ui.pane],
     [hud, ui.pathBox],

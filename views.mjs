@@ -1134,6 +1134,9 @@ export function mapView(g, ui, overlay = "", plan) {
       "eye",
     ) +
     ib("map:roads", t("Логистика и снабжение", "Logistics and supplies"), "map") +
+    ((g.kingdoms || []).length
+      ? ib("border:all", t("Границы королевств", "Kingdom borders"), "flagpost")
+      : "") +
     ib("map:plus", t("Приблизить", "Zoom in"), "plus") +
     ib("map:minus", t("Отдалить", "Zoom out"), "minus") +
     ib("map:fit", t("Весь мир", "World overview"), "compass") +
@@ -1331,7 +1334,7 @@ export function mapView(g, ui, overlay = "", plan) {
             esc(W.kingdomById(g, s.factionId)?.name?.[lang] || ""),
           "info",
           "soft full",
-        ) + btn("border:" + s.factionId, t("Граница королевства", "Kingdom border"), "flagpost", "soft full", 'aria-pressed="' + (ui.border === s.factionId) + '"')
+        ) + btn("border:all", t("Границы", "Borders"), "flagpost", "soft full", 'aria-pressed="' + !!ui.border + '"')
       : "") +
     (!peeking && !local && W.distance(p, sel) === 1
       ? (() => {
@@ -3986,8 +3989,8 @@ export function guide(page = "basics") {
       ) +
       "</details>";
   if (page === "realms") body =
-    txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
-        "Select a foreign town and choose Kingdom border. Building inside the outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
+    txt("Нажмите «Границы» на панели карты или у любого чужого города, чтобы увидеть границы всех королевств сразу. Строительство внутри чужого контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
+        "Press Borders on the map toolbar or on any foreign town to show every kingdom’s borders at once. Building inside a foreign outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
     txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Выполнение приказа даёт +20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Взятки доступны до +100% (избыток последней взятки сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
