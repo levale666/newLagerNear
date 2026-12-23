@@ -88,7 +88,7 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownSheets, kingdomArmiesImg;
+let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownSheets, kingdomArmiesImg, ruinsImg, capitalCityImg;
 function drawTown(ctx, g, c, x, y, z, glint) {
   if (c.factionId > 0) {
     if (!kingdomTownSheets?.classic?.naturalWidth) return false;
@@ -118,9 +118,14 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     return true;
   }
   const type = tile(g, c),
-    stage = townStage(c);
+    stage = townStage(c),
+    isCapital = !!(c.metropolis && metropolisRadius(c) > 0);
   let img, frame, size;
-  if (stage === 3) {
+  if (isCapital && capitalCityImg?.naturalWidth) {
+    img = capitalCityImg;
+    frame = [0, 0, 512, 512];
+    size = z * 1.32;
+  } else if (stage === 3) {
     img = sheets[3];
     frame = [(type % 3) * 418, Math.floor(type / 3) * 418, 418, 418];
     size = z * 1.12;
@@ -175,15 +180,15 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     }
     ctx.restore();
   }
-  if (c.metropolis && metropolisRadius(c) > 0 && z >= 26) {
+  if (isCapital && z >= 24 && (z < 52 || !capitalCityImg?.naturalWidth)) {
     ctx.save();
-    const cw = clamp(z * 0.34, 10, 22),
+    const cw = clamp(z * 0.38, 11, 20),
       ch = cw * 0.58;
-    const cy = y + z * 0.36 - height - ch * 0.35;
+    const cy = y + z * 0.36 - height - ch * 0.32;
     ctx.fillStyle = "#ffd95e";
     ctx.strokeStyle = "#5c3b08";
     ctx.lineWidth = Math.max(1.2, cw * 0.08);
-    ctx.shadowColor = "rgba(255, 206, 82, 0.7)";
+    ctx.shadowColor = "rgba(255, 206, 82, 0.75)";
     ctx.shadowBlur = 7;
     ctx.beginPath();
     ctx.moveTo(x - cw * 0.48, cy + ch * 0.5);
@@ -202,6 +207,21 @@ function drawTown(ctx, g, c, x, y, z, glint) {
 }
 function drawRuins(ctx, s, x, y, z) {
   const grand = s.kind === 5;
+  if (ruinsImg?.naturalWidth) {
+    const size = z * (grand ? 1.12 : 0.96);
+    ctx.drawImage(
+      ruinsImg,
+      grand ? 512 : 0,
+      0,
+      512,
+      512,
+      x - size / 2,
+      y + z * 0.36 - size,
+      size,
+      size,
+    );
+    return true;
+  }
   const sc = z * (grand ? 0.94 : 0.78);
   const by = y + z * 0.3;
   ctx.save();
@@ -778,6 +798,16 @@ export function mountMap(canvas, g, events) {
     kingdomArmiesImg = new Image();
     kingdomArmiesImg.onload = repaint;
     kingdomArmiesImg.src = "assets/kingdom-armies.webp";
+  }
+  if (!ruinsImg) {
+    ruinsImg = new Image();
+    ruinsImg.onload = repaint;
+    ruinsImg.src = "assets/ruins.webp";
+  }
+  if (!capitalCityImg) {
+    capitalCityImg = new Image();
+    capitalCityImg.onload = repaint;
+    capitalCityImg.src = "assets/capital-city.webp";
   }
   readyRider(repaint);
   function describe(point) {
