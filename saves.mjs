@@ -38,6 +38,10 @@ function packSite(s) {
   if (s.altar) o.altar = s.altar;
   if (s.hub) o.hub = true;
   if (s.capital) o.capital = true;
+  if (s.metropolis) o.metropolis = true;
+  if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
+    o.route = { resource: s.route.resource, targets: [...s.route.targets] };
+  }
   o.rl = RES.map((k) => s.resourseLevel?.[k] ?? 0);
   o.rc = RES.map((k) => s.resourseCurrent?.[k] ?? 0);
   o.rn = RES.map((k) => s.resourseNeed?.[k] ?? 100);
@@ -62,7 +66,11 @@ function unpackSite(s) {
     altar: s.altar ?? 0,
     hub: !!s.hub,
     capital: !!s.capital,
+    metropolis: !!s.metropolis,
   };
+  if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
+    out.route = { resource: s.route.resource, targets: [...s.route.targets] };
+  }
   if (s.factionId > 0) out.factionId = s.factionId;
   out.policy = cityPolicy(out);
   return out;
@@ -407,7 +415,7 @@ function validImport(g) {
         Number.isSafeInteger(p.move) && crew(g,p.id).length) ||
       !g.heroes.every(h => unit(h) && [0,1].includes(h.groupId)) ||
       !g.enemies.every(e=>pos(e) && number(e.level,1e9)) ||
-      !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift","tear"].includes(s.type) &&
+      !g.sites.every(s=>pos(s) && ["city","tower","exit","seal","rift","tear","ruins"].includes(s.type) &&
       (s.type !== "tower" || s.level === 1 || s.level === 2)) ||
     (g.roads !== undefined && (!Array.isArray(g.roads) || !g.roads.every(k => Number.isInteger(k) && k >= 0 && k < g.seen.length)))) return false;
   for (const c of g.sites.filter((s) => s.type === "city")) {

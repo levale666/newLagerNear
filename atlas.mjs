@@ -5,6 +5,7 @@ import {
   roadLinks,
   townStage,
   townLevel,
+  metropolisRadius,
   cityVision,
   towerVision,
   computeVisible,
@@ -174,6 +175,137 @@ function drawTown(ctx, g, c, x, y, z, glint) {
     }
     ctx.restore();
   }
+  if (c.metropolis && metropolisRadius(c) > 0 && z >= 26) {
+    ctx.save();
+    const cw = clamp(z * 0.34, 10, 22),
+      ch = cw * 0.58;
+    const cy = y + z * 0.36 - height - ch * 0.35;
+    ctx.fillStyle = "#ffd95e";
+    ctx.strokeStyle = "#5c3b08";
+    ctx.lineWidth = Math.max(1.2, cw * 0.08);
+    ctx.shadowColor = "rgba(255, 206, 82, 0.7)";
+    ctx.shadowBlur = 7;
+    ctx.beginPath();
+    ctx.moveTo(x - cw * 0.48, cy + ch * 0.5);
+    ctx.lineTo(x - cw * 0.54, cy - ch * 0.3);
+    ctx.lineTo(x - cw * 0.2, cy + ch * 0.08);
+    ctx.lineTo(x, cy - ch * 0.55);
+    ctx.lineTo(x + cw * 0.2, cy + ch * 0.08);
+    ctx.lineTo(x + cw * 0.54, cy - ch * 0.3);
+    ctx.lineTo(x + cw * 0.48, cy + ch * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  return true;
+}
+function drawRuins(ctx, s, x, y, z) {
+  const grand = s.kind === 5;
+  const sc = z * (grand ? 0.94 : 0.78);
+  const by = y + z * 0.3;
+  ctx.save();
+  if (grand) {
+    const gRad = ctx.createRadialGradient(x, by - sc * 0.34, sc * 0.06, x, by - sc * 0.34, sc * 0.58);
+    gRad.addColorStop(0, "rgba(255, 226, 128, 0.42)");
+    gRad.addColorStop(0.55, "rgba(110, 232, 184, 0.20)");
+    gRad.addColorStop(1, "rgba(110, 232, 184, 0)");
+    ctx.fillStyle = gRad;
+    ctx.beginPath();
+    ctx.arc(x, by - sc * 0.34, sc * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#5d6870";
+    ctx.strokeStyle = "#20272e";
+    ctx.lineWidth = Math.max(1, sc * 0.032);
+    ctx.beginPath();
+    ctx.roundRect(x - sc * 0.42, by - sc * 0.14, sc * 0.84, sc * 0.14, sc * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#7a8790";
+    ctx.beginPath();
+    ctx.roundRect(x - sc * 0.33, by - sc * 0.25, sc * 0.66, sc * 0.12, sc * 0.025);
+    ctx.fill();
+    ctx.stroke();
+
+    const cols = [
+      [-0.31, 0.46],
+      [-0.17, 0.62],
+      [0.17, 0.58],
+      [0.31, 0.41],
+    ];
+    for (const [ox, h] of cols) {
+      ctx.fillStyle = "#b8c1c6";
+      ctx.beginPath();
+      ctx.moveTo(x + sc * (ox - 0.045), by - sc * 0.24);
+      ctx.lineTo(x + sc * (ox - 0.04), by - sc * h);
+      ctx.lineTo(x + sc * (ox + 0.01), by - sc * (h + 0.05));
+      ctx.lineTo(x + sc * (ox + 0.045), by - sc * (h - 0.03));
+      ctx.lineTo(x + sc * (ox + 0.045), by - sc * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#dfd7c3";
+    ctx.beginPath();
+    ctx.moveTo(x - sc * 0.09, by - sc * 0.24);
+    ctx.lineTo(x - sc * 0.06, by - sc * 0.78);
+    ctx.lineTo(x, by - sc * 0.9);
+    ctx.lineTo(x + sc * 0.06, by - sc * 0.78);
+    ctx.lineTo(x + sc * 0.09, by - sc * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffe078";
+    ctx.shadowColor = "#ffd15c";
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.moveTo(x, by - sc * 0.67);
+    ctx.lineTo(x + sc * 0.055, by - sc * 0.56);
+    ctx.lineTo(x, by - sc * 0.45);
+    ctx.lineTo(x - sc * 0.055, by - sc * 0.56);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = "#5f6a64";
+    ctx.strokeStyle = "#1e2722";
+    ctx.lineWidth = Math.max(1, sc * 0.036);
+    ctx.beginPath();
+    ctx.roundRect(x - sc * 0.34, by - sc * 0.12, sc * 0.68, sc * 0.12, sc * 0.03);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#aeb8ae";
+    ctx.beginPath();
+    ctx.moveTo(x - sc * 0.24, by - sc * 0.12);
+    ctx.lineTo(x - sc * 0.24, by - sc * 0.56);
+    ctx.lineTo(x + sc * 0.06, by - sc * 0.62);
+    ctx.lineTo(x + sc * 0.08, by - sc * 0.48);
+    ctx.lineTo(x - sc * 0.11, by - sc * 0.45);
+    ctx.lineTo(x - sc * 0.11, by - sc * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#95a197";
+    ctx.beginPath();
+    ctx.moveTo(x + sc * 0.11, by - sc * 0.12);
+    ctx.lineTo(x + sc * 0.11, by - sc * 0.4);
+    ctx.lineTo(x + sc * 0.18, by - sc * 0.44);
+    ctx.lineTo(x + sc * 0.24, by - sc * 0.34);
+    ctx.lineTo(x + sc * 0.24, by - sc * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#6aa876";
+    ctx.beginPath();
+    ctx.arc(x - sc * 0.18, by - sc * 0.54, sc * 0.06, 0, Math.PI * 2);
+    ctx.arc(x + sc * 0.17, by - sc * 0.36, sc * 0.045, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
   return true;
 }
 function drawTower(ctx, g, s, x, y, z, blinded) {
@@ -532,7 +664,13 @@ export function mountMap(canvas, g, events) {
           : v.type === "city"
             ? v.factionId > 0
               ? kingdomById(g, v.factionId)?.color || "#9cb4cf"
-              : "#c9faff"
+              : v.metropolis && metropolisRadius(v) > 0
+                ? "#ffe066"
+                : "#c9faff"
+            : v.type === "ruins"
+              ? v.kind === 5
+                ? "#ffd978"
+                : "#cde0b8"
             : v.type === "tower"
               ? "#8df2b8"
               : v.type === "tear"
@@ -545,7 +683,7 @@ export function mountMap(canvas, g, events) {
         mini.arc(
           (marker.x - .5) * ratio,
           (marker.y - .5) * ratio,
-          v === party(g) ? 5 : v.type === "tear" ? 4.5 : 3,
+          v === party(g) ? 5 : v.type === "tear" || v.metropolis ? 4.5 : 3,
           0,
           Math.PI * 2,
         );
@@ -718,10 +856,15 @@ export function mountMap(canvas, g, events) {
         : biomeLabel
       : t("Туман войны", "Unexplored");
     const info =
-      known && spot?.type === "city"
+      known && (spot?.type === "city" || spot?.type === "ruins")
         ? [title, biomeLabel]
         : [title, cell.x + ", " + cell.y];
     if (known && hasRoad(g, cell)) info.push(t("Дорога", "Road"));
+    if (known && spot?.metropolis && metropolisRadius(spot) > 0)
+      info.push(
+        t("Столица · радиус сбора ", "Capital · harvest radius ") +
+          metropolisRadius(spot),
+      );
     if (known && spot?.capital) info.push(t("Центр снабжения", "Supply focus"));
     if (known && spot?.type === "city" && spot.factionId > 0) {
       const fk = kingdomById(g, spot.factionId);
@@ -1197,7 +1340,61 @@ export function mountMap(canvas, g, events) {
           ctx.stroke();
         }
       }
+      // Paint custom resource routes on top of normal links
+      for (const s of towns) {
+        if (!s.route?.resource || !s.route?.targets?.length) continue;
+        const linkedSet = new Set(routes.links.get(s).map((c) => c.id));
+        for (const tid of s.route.targets) {
+          if (!linkedSet.has(tid)) continue;
+          const q = towns.find((c) => c.id === tid);
+          if (!q) continue;
+          const x1 = sx(s.x), y1 = sy(s.y), x2 = sx(q.x), y2 = sy(q.y);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = "#0e2a2d";
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.strokeStyle = "#6ef0d2";
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          const al = clamp(z * 0.24, 7, 13);
+          ctx.fillStyle = "#6ef0d2";
+          ctx.beginPath();
+          ctx.moveTo(mx + Math.cos(ang) * al * 0.6, my + Math.sin(ang) * al * 0.6);
+          ctx.lineTo(mx + Math.cos(ang + 2.4) * al * 0.55, my + Math.sin(ang + 2.4) * al * 0.55);
+          ctx.lineTo(mx + Math.cos(ang - 2.4) * al * 0.55, my + Math.sin(ang - 2.4) * al * 0.55);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
       ctx.restore();
+    }
+    if (!inShadow && mode === "land") {
+      const metro = cities(g).find((c) => c.metropolis && metropolisRadius(c) > 0);
+      const showMetro =
+        metro &&
+        (events.roads?.() ||
+          (selected && selected.x === metro.x && selected.y === metro.y) ||
+          (p.x === metro.x && p.y === metro.y));
+      if (showMetro) {
+        const mr = metropolisRadius(metro);
+        const x0 = sx(Math.max(1, metro.x - mr) - 0.5),
+          y0 = sy(Math.max(1, metro.y - mr) - 0.5);
+        const x1 = sx(Math.min(g.size, metro.x + mr) + 0.5),
+          y1 = sy(Math.min(g.size, metro.y + mr) + 0.5);
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 214, 92, 0.07)";
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.strokeStyle = "#ffd95e";
+        ctx.lineWidth = clamp(z * 0.06, 2, 4);
+        ctx.setLineDash([8, 5]);
+        ctx.strokeRect(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2);
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
     }
     if (inShadow) {
       const hasProps = !!shadowPropsImg?.naturalWidth;
@@ -1486,6 +1683,10 @@ export function mountMap(canvas, g, events) {
                                 ? "#ff687d"
                                 : kFaction.color
                               : "#a6e3fe"
+                            : v.type === "ruins"
+                              ? v.kind === 5
+                                ? "#ffd874"
+                                : "#c8dbb4"
                             : v.type === "tower"
                               ? "#8df2b8"
                               : v.type === "rift" && !activeBoss(g)
@@ -1575,6 +1776,7 @@ export function mountMap(canvas, g, events) {
       const home = patrol && g.sites.find((s) => s.id === v.cityId);
       if (
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
+        !(v.type === "ruins" && drawRuins(ctx, v, x, y, scale)) &&
         !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
         !(v.type === "rift" && drawRiftSpawner(ctx, g, x, y, scale)) &&
         !(isTear && drawTear(ctx, v, x, y, scale, inShadow)) &&

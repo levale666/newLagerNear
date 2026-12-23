@@ -30,7 +30,6 @@ import {
 const navs = () => [
   ["map", "map", t("Карта", "Map")],
   ["heroes", "people", t("Герои", "Heroes")],
-  ["town", "castle", t("Поселения", "Settlements")],
   ["magic", "portal", t("Пелена", "The Veil")],
   ["kingdoms", "flagpost", t("Королевства", "Kingdoms")],
 ];
@@ -922,19 +921,39 @@ function field(g, ui) {
             );
     return (
       btn("buildMenu:0", t("Вернуться", "Back"), "undo", "soft full") +
-      (!s || isTower
+      (s?.type === "ruins"
         ? action(
             g,
-            "build",
-            t("Основать поселение", "Found settlement"),
+            "restoreRuins",
+            s.kind === 5
+              ? t("Восстановить великие руины", "Restore grand ruins")
+              : t("Восстановить древние руины", "Restore ancient ruins"),
             "castle",
-            t("Ежедневно · ", "Daily · ") +
-              resName(k) +
-              (isTower ? t(" · уберёт башню", " · replaces tower") : "") +
-              (W.veilTotal(g) > 0 ? t(" · может привлечь врага", " · may draw a foe") : ""),
+            s.kind === 5
+              ? t(
+                  "Восстановит 5 связанных поселений (ур. 20 / 16 / 12)",
+                  "Restores 5 linked settlements (Lv. 20 / 16 / 12)",
+                )
+              : t(
+                  "Восстановит 3 связанных поселения (ур. 8 / 6 / 6)",
+                  "Restores 3 linked settlements (Lv. 8 / 6 / 6)",
+                ),
             hr(W.buildCost(g)),
+            "priority",
           )
-        : "") +
+        : !s || isTower
+          ? action(
+              g,
+              "build",
+              t("Основать поселение", "Found settlement"),
+              "castle",
+              t("Ежедневно · ", "Daily · ") +
+                resName(k) +
+                (isTower ? t(" · уберёт башню", " · replaces tower") : "") +
+                (W.veilTotal(g) > 0 ? t(" · может привлечь врага", " · may draw a foe") : ""),
+              hr(W.buildCost(g)),
+            )
+          : "") +
       towerBtn +
       paveBtn
     );
@@ -942,14 +961,38 @@ function field(g, ui) {
   if (ui.buildMenu && !c) {
     return exitPingResult(g) + buildPanel();
   }
+  const ruinsBtn =
+    !c && !foreignCity && s?.type === "ruins"
+      ? action(
+          g,
+          "restoreRuins",
+          s.kind === 5
+            ? t("Восстановить великие руины", "Restore grand ruins")
+            : t("Восстановить древние руины", "Restore ancient ruins"),
+          "castle",
+          s.kind === 5
+            ? t(
+                "Восстановит 5 связанных поселений (ур. 20 / 16 / 12)",
+                "Restores 5 linked settlements (Lv. 20 / 16 / 12)",
+              )
+            : t(
+                "Восстановит 3 связанных поселения (ур. 8 / 6 / 6)",
+                "Restores 3 linked settlements (Lv. 8 / 6 / 6)",
+              ),
+          hr(W.buildCost(g)),
+          "priority",
+        )
+      : "";
   const canConstruct =
     !c &&
     !foreignCity &&
+    s?.type !== "ruins" &&
     (!s || s.type === "tower" || (W.tile(g, p) !== 5 && !W.hasRoad(g, p)));
   return (
     exitPingResult(g) +
     veilFriendNote +
     magic +
+    ruinsBtn +
     assaultBtn +
     pilgrimageBtn +
     tradeBtn +
@@ -1155,13 +1198,20 @@ export function mapView(g, ui, overlay = "", plan) {
             t("Цитадель", "Imperial citadel"),
           ][W.townStage(s)] +
           t(" · ур. ", " · Lv. ") +
-          W.townLevel(s)
+          W.townLevel(s) +
+          (s.metropolis && W.metropolisRadius(s) > 0
+            ? t(" · ★ Столица", " · ★ Capital")
+            : "")
+        : seen && s?.type === "ruins"
+          ? s.kind === 5
+            ? t("Руины · 5 поселений", "Ruins · 5 settlements")
+            : t("Руины · 3 поселения", "Ruins · 3 settlements")
         : seen && s?.type === "tower"
           ? t("Дозорная башня · ур. ", "Watchtower · Lv. ") + (s.level || 1)
           : local
             ? t("Клетка отряда", "Company tile")
             : t("Выбранная клетка", "Selected tile")) +
-    (seen && s?.type === "city" ? "" : " · " + sel.x + ", " + sel.y) +
+    (seen && (s?.type === "city" || s?.type === "ruins") ? "" : " · " + sel.x + ", " + sel.y) +
     "</span><h3>" +
     esc(name) +
     "</h3>" +
@@ -1195,6 +1245,11 @@ export function mapView(g, ui, overlay = "", plan) {
               s.resourseLevel.stones +
               t(" · обзор ", " · vision ") +
               W.cityVision(s)
+            : s?.type === "ruins"
+              ? terrainName(tr) +
+                (s.kind === 5
+                  ? t(" · восстановит 5 поселений (ур. 20/16/12)", " · restores 5 settlements (Lv. 20/16/12)")
+                  : t(" · восстановит 3 поселения (ур. 8/6/6)", " · restores 3 settlements (Lv. 8/6/6)"))
             : s?.type === "tower"
               ? (W.towerVision(g, s)
                   ? t("Обзор ", "Vision ") + W.towerVision(g, s)
@@ -1260,7 +1315,7 @@ export function mapView(g, ui, overlay = "", plan) {
     (!local && s?.type === "city" && !(s.factionId > 0) && seen
       ? btn(
           "inspectCity:" + s.id,
-          t("Сведения о поселении", "Settlement details"),
+          t("Управлять поселением", "Manage settlement"),
           "castle",
           "soft full",
         )
@@ -1418,10 +1473,10 @@ export function mapView(g, ui, overlay = "", plan) {
     "</aside></main>"
   );
 }
-function townOrders(g, ui, here, list, cost, rec) {
+function townOrders(g, ui, target, isLocal, list, cost, rec) {
   const p = W.party(g),
     k = W.RES[W.tile(g, p)];
-  if (!here) {
+  if (!target) {
     const order = action(
       g,
       "build",
@@ -1437,58 +1492,120 @@ function townOrders(g, ui, here, list, cost, rec) {
       order
     );
   }
-  const activeArmy = W.activeArmy(g);
-  const hasCargo = activeArmy
-    ? W.armyParties(g, activeArmy).some((q) => W.sum(q.res) > 0)
-    : W.sum(p.res) > 0;
-  const transfer = hasCargo
-    ? action(
+  const card = (actId, title, ic, desc, meta = "", disabled = false, sty = "") =>
+    '<button type="button" class="action-card' +
+    (sty ? " " + sty : "") +
+    (disabled ? " unavailable" : "") +
+    '" data-act="' +
+    actId +
+    '"' +
+    (disabled ? ' disabled aria-disabled="true"' : "") +
+    '><span class="action-ic">' +
+    icon(ic, 22) +
+    '</span><span class="action-name"><b>' +
+    title +
+    "</b><small>" +
+    desc +
+    "</small></span>" +
+    (meta ? '<span class="cost">' + meta + "</span>" : "") +
+    "</button>";
+  let primary = "";
+  if (isLocal) {
+    const activeArmy = W.activeArmy(g);
+    const hasCargo = activeArmy
+      ? W.armyParties(g, activeArmy).some((q) => W.sum(q.res) > 0)
+      : W.sum(p.res) > 0;
+    const transfer = hasCargo
+      ? action(
+          g,
+          "deliver",
+          t("Передать ресурсы", "Deliver supplies"),
+          "bag",
+          J.delivery(g, target),
+          hr(3),
+          "priority",
+        )
+      : "";
+    primary =
+      transfer +
+      action(
         g,
-        "deliver",
-        t("Передать ресурсы", "Deliver supplies"),
-        "bag",
-        J.delivery(g, here),
-        hr(3),
-        "priority",
-      )
-    : "";
-  const services =
-    action(
-      g,
-      "forge",
-      t("Кузница", "Smithy"),
-      "hammer",
-      t("Сменить снаряжение", "Change equipment"),
-    ) +
-    action(
-      g,
-      "recruit",
+        "recruit",
+        t("Нанять рекрута", "Recruit a hero"),
+        "people",
+        t("Новый герой в резерв · −", "Add a hero to the reserve · −") +
+          rec.people +
+          t(" жит.", " pop"),
+        hr(rec.hours),
+      ) +
+      action(
+        g,
+        "family",
+        t("Семья и наследники", "Family & heirs"),
+        "family",
+        t(
+          "Завести нового героя с талантами родителей · в городе ",
+          "Raise a new hero with parents' talents · in town ",
+        ) + W.garrison(g, target).length,
+      );
+  } else {
+    const rCost = W.remoteRecruitCost(g, target);
+    const rErr = W.canRemoteRecruit(g, target.id);
+    const rDesc = rErr
+      ? esc(W.refusal(rErr)[lang])
+      : t(
+          "Создаст новый отряд в этом поселении · −10% запасов · −1 жит.",
+          "Creates a new company at this town · −10% stocks · −1 pop",
+        );
+    primary = card(
+      "remoteRecruit:" + target.id,
       t("Нанять рекрута", "Recruit a hero"),
       "people",
-      t("Новый герой в резерв · −", "Add a hero to the reserve · −") +
-        rec.people +
-        t(" жит.", " pop"),
-      hr(rec.hours),
-    ) +
-    action(
-      g,
-      "family",
-      t("Семья и наследники", "Family & heirs"),
-      "family",
-      t("Завести нового героя с талантами родителей · в городе ", "Raise a new hero with parents' talents · in town ") + W.garrison(g, here).length,
+      rDesc,
+      rCost.gold.toLocaleString(lang) + " " + t("з.", "g"),
+      !!rErr,
+      W.captured(g) && !rErr ? "priority" : "",
     );
-  const net = list.length > 1 || here.capital || here.hub;
-  const advanced = net
-    ? '<section class="network open-network"><h3>' + t("Сеть поселений", "Settlement network") + "</h3>" +
-      (list.length > 1 || here.capital
-        ? action(
-            g,
-            "capital",
-            here.capital
-              ? t("Отключить перенаправление", "Stop redirecting")
-              : t("Перенаправить ресурсы", "Redirect supplies"),
-            "flag",
-            here.capital
+  }
+  const lv = W.townLevel(target);
+  const metroR = Math.floor(lv / 100);
+  const metroOk = lv >= W.METROPOLIS_MIN_LEVEL || !!target.metropolis;
+  const metroDesc = target.metropolis
+    ? t(
+        "Радиус сбора " +
+          metroR +
+          " кл. · суммирует все свободные клетки вокруг по всем ресурсам.",
+        "Harvest radius " +
+          metroR +
+          " tiles · sums all free surrounding tiles across all resources.",
+      )
+    : lv < W.METROPOLIS_MIN_LEVEL
+      ? t(
+          "Нужен уровень от " + W.METROPOLIS_MIN_LEVEL + " (сейчас " + lv + ").",
+          "Requires level " + W.METROPOLIS_MIN_LEVEL + "+ (now " + lv + ").",
+        )
+      : t(
+          "Суммирует свободные клетки в радиусе " +
+            metroR +
+            " кл. по всем ресурсам (+1 радиус за каждые 100 ур.). Одна на мир.",
+          "Harvests all free tiles within radius " +
+            metroR +
+            " across all resources (+1 radius per 100 lv). One per world.",
+        );
+  const net =
+    '<section class="network open-network"><h3>' +
+    t("Сеть поселений", "Settlement network") +
+    "</h3>" +
+    (list.length > 1 || target.capital
+      ? card(
+          "cityCapital:" + target.id,
+          target.capital
+            ? t("Отключить перенаправление", "Stop redirecting")
+            : t("Перенаправить ресурсы", "Redirect supplies"),
+          "flag",
+          target.hub
+            ? esc(W.refusal("incompatible")[lang])
+            : target.capital
               ? t(
                   "Вернуть обычный обмен и развитие всех городов.",
                   "Restore normal trade and upgrades for all towns.",
@@ -1497,86 +1614,369 @@ function townOrders(g, ui, here, list, cost, rec) {
                   "Улучшается только этот город; припасы и еда идут сюда.",
                   "Only this town upgrades; supplies and food flow here.",
                 ),
-          )
-        : "") +
-      action(
-        g,
-        "hub",
-        here.hub
-          ? t("Снять статус склада", "Remove hub status")
-          : t("Назначить складом", "Designate hub"),
-        "bag",
-        here.hub
+          "",
+          !!g.battle || !!target.hub,
+        )
+      : "") +
+    card(
+      "cityHub:" + target.id,
+      target.hub
+        ? t("Снять статус склада", "Remove hub status")
+        : t("Назначить складом", "Designate hub"),
+      "bag",
+      target.capital
+        ? esc(W.refusal("incompatible")[lang])
+        : target.hub
           ? t("Возобновить развитие", "Resume upgrades")
           : t(
               "Приостановить улучшения и копить запасы.",
               "Pause upgrades to stockpile supplies.",
             ),
-      ) +
-      "</section>"
-    : "";
+      "",
+      !!g.battle || !!target.capital,
+    ) +
+    card(
+      "cityMetropolis:" + target.id,
+      target.metropolis
+        ? t("Снять статус Столицы", "Remove Capital status")
+        : t("Назначить Столицей", "Proclaim Capital"),
+      "star",
+      metroDesc,
+      metroOk && !target.metropolis ? t("рад. ", "rad. ") + metroR : "",
+      !!g.battle || !metroOk,
+      target.metropolis ? "priority" : "",
+    ) +
+    "</section>";
   const abandon =
     '<section class="town-danger-zone">' +
     btn(
-      "abandonCity:" + here.id,
+      "abandonCity:" + target.id,
       t("Покинуть поселение", "Abandon settlement"),
       "cross",
       "abandon-btn full",
     ) +
     "</section>";
-  return transfer + services + advanced + abandon;
+  return primary + net + abandon;
+}
+function routesPanel(g, ui, city, list) {
+  if (!city) {
+    return (
+      '<section class="panel routes-panel"><p>' +
+      t(
+        "Сначала оснуйте поселение, чтобы настраивать маршруты поставок.",
+        "Found a settlement first to configure supply routes.",
+      ) +
+      "</p></section>"
+    );
+  }
+  const select =
+    list.length > 1
+      ? '<select aria-label="' +
+        t("Поселение", "Settlement") +
+        '" data-change="city">' +
+        options(
+          list.map((c) => [c.id, W.siteName(c, lang) + " · ◆" + W.townLevel(c)]),
+          city.id,
+        ) +
+        "</select>"
+      : "";
+  const linked = new Set(W.roadLinks(g, city).map((c) => c.id));
+  const draft = ui.routeDraft?.cityId === city.id ? ui.routeDraft : null;
+  const others = list.filter((c) => c.id !== city.id);
+  const header =
+    '<div class="dev-top"><div><h3>' +
+    esc(W.siteName(city, lang)) +
+    " · " +
+    t("Логистика ", "Logistics ") +
+    city.resourseLevel.stones +
+    "</h3><small>" +
+    t(
+      "Направляйте выбранный ресурс напрямую в нужные поселения. В городе-отправителе этот ресурс не тратится на улучшения и не распыляется по общей сети.",
+      "Route a chosen resource directly to selected settlements. The sender skips local upgrades for that resource and keeps it out of equal-share pooling.",
+    ) +
+    '</small></div><div class="dev-top-right">' +
+    select +
+    "</div></div>";
+  if (!others.length) {
+    return (
+      '<section class="panel routes-panel">' +
+      header +
+      "<p>" +
+      t(
+        "Для маршрутов нужно хотя бы два ваших поселения.",
+        "You need at least two settlements to set up supply routes.",
+      ) +
+      "</p></section>"
+    );
+  }
+  if (!draft) {
+    const r = city.route;
+    if (!r?.resource || !r.targets?.length) {
+      return (
+        '<section class="panel routes-panel">' +
+        header +
+        '<div class="route-empty">' +
+        "<p>" +
+        t(
+          "Сейчас все ресурсы делятся по общим правилам логистики.",
+          "Currently all supplies follow standard logistics sharing.",
+        ) +
+        "</p>" +
+        btn(
+          "routeNew:" + city.id,
+          t("Добавить маршрут", "Add route"),
+          "plus",
+          "primary",
+        ) +
+        "</div></section>"
+      );
+    }
+    const rIdx = W.RES.indexOf(r.resource);
+    const targetRows = r.targets
+      .map((id) => list.find((c) => c.id === id))
+      .filter(Boolean)
+      .map((c) => {
+        const d = W.distance(city, c);
+        const ok = linked.has(c.id);
+        const tr = W.tile(g, c);
+        return (
+          '<div class="route-chip' +
+          (ok ? " linked" : " unlinked") +
+          '"><img src="assets/terrain-' +
+          tr +
+          '.webp" alt=""><span><b>' +
+          esc(W.siteName(c, lang)) +
+          "</b><small>" +
+          W.NAMES.facilities[rIdx][lang === "ru" ? 0 : 1] +
+          " " +
+          t("ур. ", "Lv. ") +
+          (c.resourseLevel[r.resource] || 0) +
+          " · " +
+          (ok
+            ? t("связь ", "linked ") + d + t(" кл.", " t.")
+            : t("нет связи (нужна логистика ", "out of range (needs logistics ") +
+              Math.max(2, d) +
+              ")") +
+          "</small></span>" +
+          ib("showCity:" + c.id, t("Показать на карте", "Show on map"), "pin") +
+          "</div>"
+        );
+      })
+      .join("");
+    return (
+      '<section class="panel routes-panel">' +
+      header +
+      '<div class="route-active-card"><div class="route-active-head"><div><b>' +
+      resName(r.resource) +
+      "</b><small>" +
+      t("На складе: ", "In stock: ") +
+      (city.resourseCurrent[r.resource] || 0) +
+      (r.resource === "food" && W.tile(g, city) === 0
+        ? t(" · отправляется 75% (25% на еду)", " · sends 75% (25% kept for meals)")
+        : t(" · отправляется 100%, поровну между целями", " · sends 100%, split evenly")) +
+      '</small></div><div class="route-actions">' +
+      btn("routeEdit:" + city.id, t("Изменить", "Edit"), "hammer", "soft") +
+      btn("routeClear:" + city.id, t("Удалить", "Remove"), "cross", "soft") +
+      '</div></div><div class="route-chip-list">' +
+      targetRows +
+      "</div></div></section>"
+    );
+  }
+  const chosenRes = draft.resource || W.RES[W.tile(g, city)];
+  const chosenIdx = W.RES.indexOf(chosenRes);
+  const picked = new Set(draft.targets || []);
+  const resPills = W.RES.map((k, i) => {
+    const prod = W.tile(g, city) === i;
+    return (
+      '<button type="button" class="route-res-btn' +
+      (chosenRes === k ? " on" : "") +
+      '" data-act="routeRes:' +
+      k +
+      '"><img src="assets/terrain-' +
+      i +
+      '.webp" alt=""><span><b>' +
+      resName(k) +
+      (prod ? " ★" : "") +
+      "</b><small>" +
+      (city.resourseCurrent[k] || 0) +
+      "</small></span></button>"
+    );
+  }).join("");
+  const sortedOthers = [...others].sort((a, b) => {
+    const la = linked.has(a.id) ? 1 : 0,
+      lb = linked.has(b.id) ? 1 : 0;
+    if (la !== lb) return lb - la;
+    const fa = a.resourseLevel[chosenRes] || 0,
+      fb = b.resourseLevel[chosenRes] || 0;
+    if (fa !== fb) return fb - fa;
+    return W.distance(city, a) - W.distance(city, b);
+  });
+  const targetCards = sortedOthers
+    .map((c) => {
+      const d = W.distance(city, c);
+      const ok = linked.has(c.id);
+      const on = picked.has(c.id);
+      const tr = W.tile(g, c);
+      const fName = W.NAMES.facilities[chosenIdx][lang === "ru" ? 0 : 1];
+      return (
+        '<div class="route-target' +
+        (on ? " on" : "") +
+        (ok ? " linked" : " unlinked") +
+        '"><button type="button" class="route-target-pick" data-act="routeToggle:' +
+        c.id +
+        '"><span class="route-check">' +
+        (on ? "✓" : "") +
+        '</span><img src="assets/terrain-' +
+        tr +
+        '.webp" alt=""><span class="route-target-meta"><b>' +
+        esc(W.siteName(c, lang)) +
+        " <em>◆" +
+        W.townLevel(c) +
+        "</em></b><small>" +
+        terrainName(tr) +
+        " · " +
+        fName +
+        " " +
+        t("ур. ", "Lv. ") +
+        (c.resourseLevel[chosenRes] || 0) +
+        " (" +
+        (c.resourseCurrent[chosenRes] || 0) +
+        "/" +
+        (c.resourseNeed[chosenRes] || 100) +
+        ")</small><small class=\"route-dist\">" +
+        (ok
+          ? t("Связь активна · ", "Linked · ") + d + t(" кл.", " tiles")
+          : t("Вне радиуса · нужна логистика ", "Out of range · needs logistics ") +
+            Math.max(2, d) +
+            t(" (сейчас ", " (now ") +
+            Math.max(city.resourseLevel.stones, c.resourseLevel.stones) +
+            ")") +
+        "</small></span></button>" +
+        ib("showCity:" + c.id, t("Показать на карте", "Show on map"), "pin") +
+        "</div>"
+      );
+    })
+    .join("");
+  return (
+    '<section class="panel routes-panel">' +
+    header +
+    '<div class="route-step"><h4>1. ' +
+    t("Выберите ресурс", "Choose resource") +
+    '</h4><div class="route-res-grid">' +
+    resPills +
+    '</div></div><div class="route-step"><h4>2. ' +
+    t("Выберите поселения-получатели", "Choose destination settlements") +
+    " (" +
+    picked.size +
+    ')</h4><div class="route-target-grid">' +
+    targetCards +
+    '</div></div><div class="route-footer">' +
+    btn(
+      "routeSave:" + city.id,
+      t("Сохранить маршрут", "Save route"),
+      "check",
+      "primary",
+      picked.size ? "" : "disabled",
+    ) +
+    btn("routeCancel", t("Отмена", "Cancel"), "cross", "soft") +
+    "</div></section>"
+  );
 }
 export function townView(g, ui) {
   const p = W.party(g),
     here = cityAt(g),
     list = W.cities(g),
-    s = list.find((c) => c.id === ui.cityId) || here,
+    s = list.find((c) => c.id === ui.cityId) || here || list[0],
+    isLocal = !!(here && s && here.id === s.id && !W.isShadow(p)),
     cost = W.buildCost(g),
     rec = recruitmentCost(g.heroes, p.id),
-    tab = ui.townTab === "resources" || ui.townTab === "develop" ? ui.townTab : "manage";
+    rawTab = ui.townTab,
+    tab =
+      rawTab === "resources" && isLocal
+        ? "resources"
+        : rawTab === "develop" || rawTab === "routes"
+          ? rawTab
+          : "manage";
+  const routeBadge = s?.route?.targets?.length
+    ? " · " + s.route.targets.length
+    : "";
   return (
-    '<main class="content-wrap town-window"><header class="town-head"><h2>' + t("Поселения", "Settlements") + "</h2>" +
+    '<main class="content-wrap town-window"><header class="town-head"><h2>' +
+    esc(s ? W.siteName(s, lang) : t("Поселения", "Settlements")) +
+    "</h2>" +
     btn("townTab:manage", t("Управление", "Management"), "castle", tab === "manage" ? "primary" : "soft") +
-    btn("townTab:resources", t("Ресурсы", "Resources"), "bag", tab === "resources" ? "primary" : "soft") +
+    btn(
+      "townTab:resources",
+      t("Ресурсы", "Resources"),
+      "bag",
+      tab === "resources" ? "primary" : "soft",
+      isLocal
+        ? ""
+        : 'disabled title="' +
+          esc(
+            t(
+              "Погрузка доступна, когда отряд стоит в этом поселении",
+              "Cargo loading requires a company in this settlement",
+            ),
+          ) +
+          '"',
+    ) +
     btn("townTab:develop", t("Развитие", "Development"), "hammer", tab === "develop" ? "primary" : "soft") +
-    ib("nav:map", t("К карте", "Back to map"), "cross") + "</header>" +
-    (tab === "resources" ? cargoPanel(g, here) :
-     tab === "develop" ? developPanel(g, s || list[0], list) :
-    '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
-    icon("castle") +
-    "<h2>" +
-    t("На этой клетке", "At this location") +
-    "</h2></div><p>" +
-    esc(here ? W.siteName(here, lang) : terrainName(W.tile(g, p))) +
-    "</p>" +
-    townOrders(g, ui, here, list, cost, rec) +
-    '</section><section class="panel"><div class="section-title">' +
-    icon("map") +
-    "<h2>" +
-    t("Ваши поселения", "Your settlements") +
-    "</h2></div>" +
-    (list.length
-      ? (list.length > 1
-          ? '<select aria-label="' +
-            t("Поселение", "Settlement") +
-            '" data-change="city">' +
-            options(
-              list.map((c) => [c.id, W.siteName(c, lang)]),
-              (s || list[0]).id,
-            ) +
-            "</select>"
-          : "") + cityDetail(g, s || list[0])
-      : '<div class="empty-scene"><div>' +
-        icon("tent", 45) +
-        "</div><h3>" +
-        t("Первое поселение", "Your first settlement") +
-        "</h3><p>" +
-        t(
-          "Основать поселение можно на свободной клетке. Равнина даст еду, лес — древесину, горы — руду для кузницы.",
-          "Found a settlement on an empty tile. Plains provide food, forests yield wood, and mountains produce ore for the smithy.",
-        ) +
-        "</p></div>") +
-    "</section></div>") + "</main>"
+    btn(
+      "townTab:routes",
+      t("Маршруты", "Routes") + routeBadge,
+      "map",
+      tab === "routes" ? "primary" : "soft",
+    ) +
+    ib("nav:map", t("К карте", "Back to map"), "cross") +
+    "</header>" +
+    (tab === "resources"
+      ? cargoPanel(g, s)
+      : tab === "develop"
+        ? developPanel(g, s, list)
+        : tab === "routes"
+          ? routesPanel(g, ui, s, list)
+          : '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
+            icon("castle") +
+            "<h2>" +
+            t("На этой клетке", "At this location") +
+            "</h2></div><p>" +
+            esc(s ? W.siteName(s, lang) : terrainName(W.tile(g, p))) +
+            (s && !isLocal
+              ? ' <small class="remote-tag">' +
+                t("· удалённое управление", "· remote management") +
+                "</small>"
+              : "") +
+            "</p>" +
+            townOrders(g, ui, s, isLocal, list, cost, rec) +
+            '</section><section class="panel"><div class="section-title">' +
+            icon("map") +
+            "<h2>" +
+            t("Ваши поселения", "Your settlements") +
+            "</h2></div>" +
+            (list.length
+              ? (list.length > 1
+                  ? '<select aria-label="' +
+                    t("Поселение", "Settlement") +
+                    '" data-change="city">' +
+                    options(
+                      list.map((c) => [c.id, W.siteName(c, lang)]),
+                      s.id,
+                    ) +
+                    "</select>"
+                  : "") + cityDetail(g, s)
+              : '<div class="empty-scene"><div>' +
+                icon("tent", 45) +
+                "</div><h3>" +
+                t("Первое поселение", "Your first settlement") +
+                "</h3><p>" +
+                t(
+                  "Основать поселение можно на свободной клетке. Равнина даст еду, лес — древесину, горы — руду для кузницы.",
+                  "Found a settlement on an empty tile. Plains provide food, forests yield wood, and mountains produce ore for the smithy.",
+                ) +
+                "</p></div>") +
+            "</section></div>") +
+    "</main>"
   );
 }
 
@@ -1647,10 +2047,13 @@ function cargoPanel(g, city) {
 function supplyRows(k, rows) {
   const labels = {
     harvest: t("Добыча", "Harvest"),
+    surplus: t("Автосбор отряда", "Company auto-harvest"),
     delivery: t("Отряд", "Delivery"),
     load: t("Погрузка", "Loading"),
     roads: t("Обмен (логистика)", "Logistics exchange"),
+    route: t("Маршрут поставок", "Supply route"),
     capital: t("Перенаправление ресурсов", "Redirected supplies"),
+    recruit: t("Удалённый найм", "Remote recruit"),
     meals: t("Питание", "Meals"),
   };
   return rows
@@ -1796,34 +2199,66 @@ export function cityDetail(g, c) {
   const avgStr = avgYield >= 10
     ? String(Math.round(avgYield))
     : Number(avgYield.toFixed(1)).toLocaleString(lang);
+  const metro = c.metropolis ? W.metropolisFactors(g, c) : null;
+  const metroSummary =
+    metro && metro.radius > 0
+      ? W.RES.filter((k) => metro.factors[k] > 0)
+          .map(
+            (k) =>
+              resName(k) +
+              " ×" +
+              (metro.factors[k] / 5).toLocaleString(lang, { maximumFractionDigits: 1 }),
+          )
+          .join(" · ")
+      : "";
   return (
     '<div class="city-title"><h3>' +
     esc(W.siteName(c, lang)) +
+    (metro && metro.radius > 0
+      ? ' <span class="capital-mark">★ ' + t("Столица", "Capital") + "</span>"
+      : "") +
     "</h3></div>" +
     labelLine(t("Уровень поселения", "Settlement level"), W.townLevel(c)) +
     labelLine(t("Жители", "Inhabitants"), c.humans) +
     labelLine(t("Гарнизон + укрепления","Garrison + fortifications"), (W.defence(g,c)-level.gems) + " + " + level.gems + " = " + W.defence(g,c)) +
     labelLine(t("Ополчение на постах","Militia on duty"), post * 10 + t(" чел. · сила "," people · strength ") + post) +
-    labelLine(
-      t("Добыча в день", "Daily production"),
-      resName(key) + " · 0–" + maxYield + t(" (в ср. ~", " (avg ~") + avgStr + ")",
-    ) +
-    '<small class="city-yield-note">' +
-    t("Биом: ", "Biome: ") +
-    terrainName(tr) +
-    " (×" +
-    richStr +
-    ") · " +
-    t("случайно от 0 до жит. × коэф. (", "random 0 to pop × factor (") +
-    c.humans +
-    " × " +
-    richStr +
-    ")</small>" +
+    (metro && metro.radius > 0
+      ? labelLine(
+          t("Добыча Столицы (рад. " + metro.radius + ")", "Capital harvest (rad. " + metro.radius + ")"),
+          metro.tileCount + t(" кл.", " tiles"),
+        ) +
+        '<small class="city-yield-note">' +
+        metroSummary +
+        "</small>"
+      : labelLine(
+          t("Добыча в день", "Daily production"),
+          resName(key) + " · 0–" + maxYield + t(" (в ср. ~", " (avg ~") + avgStr + ")",
+        ) +
+        '<small class="city-yield-note">' +
+        t("Биом: ", "Biome: ") +
+        terrainName(tr) +
+        " (×" +
+        richStr +
+        ") · " +
+        t("случайно от 0 до жит. × коэф. (", "random 0 to pop × factor (") +
+        c.humans +
+        " × " +
+        richStr +
+        ")</small>") +
     labelLine(t("Дальность обзора", "Vision range"), W.cityVision(c)) +
     '<div class="city-policy">' + (cheap && costly
       ? '<span>' + t("Улучшения · скидка 50% · ","Upgrades · half price · ") + resName(cheap) + '</span><span>' + t("Двойная цена · ","Double cost · ") + resName(costly) + '</span>'
       : t("Улучшения по обычным ценам", "Standard upgrade costs")) + "</div>" +
     J.network(g, c) +
+    (c.route?.resource && c.route.targets?.length
+      ? labelLine(
+          t("Маршрут", "Route"),
+          resName(c.route.resource) +
+            " → " +
+            c.route.targets.length +
+            t(" пос.", " town(s)"),
+        )
+      : "") +
     labelLine(
       t("Прирост населения (при еде)", "Population growth (when fed)"),
       "+" + (c.growth + level.wood),
@@ -3589,6 +4024,26 @@ export function guide(page = "basics") {
       txt(
         "Со вторым городом открывается «Сеть поселений». Склад копит припасы без улучшений. Режим «Перенаправить ресурсы» (Центр снабжения) ставит развитие остальных городов на паузу: выбранный город забирает все материалы и три четверти еды с равнин по прямым связям логистики. Удобно включать точечно для быстрого рывка одного города и потом отключать.",
         "The second town unlocks the settlement network. Hubs stockpile goods without upgrading. «Redirect supplies» (Supply focus) pauses upgrades in other towns while pulling all materials and three quarters of food from plains along direct logistics links. Best used selectively to boost one town, then turned off.",
+      ) +
+      "</details>" +
+      '<details class="prospects"><summary>' +
+      t("Автосбор, Маршруты, Столица и Руины", "Auto-harvest, Routes, Capital & Ruins") +
+      "</summary>" +
+      txt(
+        "Автосбор излишка часов: если отряд заканчивает день в вашем свободном поселении и на рассвете его запас часов превышает лимит 32 ч, весь избыток сверх 32 ч автоматически собирает местный ресурс напрямую на склад поселения, не трогая 32 ч отряда и его груз.",
+        "Surplus-hours auto-harvest: when a company ends the day in one of your unbesieged settlements and dawn recovery exceeds the 32 h cap, every hour above 32 h automatically gathers the local resource straight into the town’s stockpile without touching the 32 h cap or existing cargo.",
+      ) +
+      txt(
+        "Маршруты (продвинутая логистика): во вкладке «Маршруты» любого поселения можно выбрать один ресурс и направить его в одно или несколько связанных поселений (например, всю руду в кузницы). Город-отправитель не тратит этот ресурс на собственные улучшения, а общая сеть не распыляет его обратно.",
+        "Routes (advanced logistics): in any settlement’s «Routes» tab you can pick one resource and send it directly to one or more linked towns (e.g. all ore straight to your smithies). The sender skips local upgrades for that resource and equal-share pooling will not redistribute it.",
+      ) +
+      txt(
+        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток вокруг в радиусе +1 клетка за каждые 100 уровней (на 200 ур. — радиус 2). Клетки, занятые другими городами, не учитываются.",
+        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free surrounding tiles within +1 tile radius per 100 levels (radius 2 at Lv. 200). Tiles occupied by other towns are excluded.",
+      ) +
+      txt(
+        "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",
+        "Ancient & Grand ruins: new worlds spawn ruins on rich biome clusters (×3 and ×5). Standing on a ruins tile lets a company restore 3 (Lv. 8/6/6) or 5 (Lv. 20/16/12) linked settlements at once. Kingdoms settling on the tile overwrite the ruins.",
       ) +
       "</details>";
   if (page === "realms") body =

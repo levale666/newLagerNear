@@ -894,10 +894,12 @@ export function kingdomsTurn(g, api) {
     g.kingdoms = g.kingdoms.filter((k) => aliveIds.has(k.id));
   };
 
-  // Helper: place an AI city on pos (destroying player watchtower if present!)
+  // Helper: place an AI city on pos (destroying player watchtower or ruins if present!)
   const foundAICity = (pos, factionId) => {
     const existing = siteAt(g, pos);
-    if (existing?.type === "tower") {
+    if (existing?.type === "ruins") {
+      g.sites = g.sites.filter((o) => o !== existing);
+    } else if (existing?.type === "tower") {
       g.sites = g.sites.filter((o) => o !== existing);
       const k = kingdomById(g, factionId);
       note(
@@ -956,7 +958,7 @@ export function kingdomsTurn(g, api) {
       const k = idx(pt.x, pt.y, g);
       if (g.terrain[k] !== 0 || g.rich[k] < 8) return false;
       const s = siteAt(g, pt);
-      if (s && s.type !== "tower") return false;
+      if (s && s.type !== "tower" && s.type !== "ruins") return false;
       if (surfaceParties.some((q) => distance(q, pt) <= 3)) return false;
       if (surfaceMobs.some((e) => distance(e, pt) <= 3)) return false;
       if (activeArmies.some((a) => distance(a, pt) <= 3)) return false;
@@ -1088,7 +1090,7 @@ export function kingdomsTurn(g, api) {
       if (tested.has(ci)) return;
       tested.add(ci);
       const s = siteMap.get(ci);
-      if (s && s.type !== "tower") return;
+      if (s && s.type !== "tower" && s.type !== "ruins") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
       if ((fullSanctity || k.favor >= 100) && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))

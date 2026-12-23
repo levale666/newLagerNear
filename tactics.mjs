@@ -391,9 +391,19 @@ export function rescue(g) {
   const all = W.captured(g);
   if (all) {
     const prev = readSlot("previous");
+    const rescueCity = W.cities(g).find((c) => !W.canRemoteRecruit(g, c.id));
     return '<div class="rescue"><b>' + t("Пелена победила. Все отряды захвачены.", "The Veil wins. All companies are captured.") +
-      '</b><div class="file-actions">' + (prev && !W.captured(prev) ?
-        btn("rewind", t("Вернуться к дню ", "Return to day ") + prev.day,"undo","primary") :
+      '</b><div class="file-actions">' +
+      (rescueCity
+        ? btn(
+            "inspectCity:" + rescueCity.id,
+            t("Нанять рекрута в ", "Recruit in ") + W.siteName(rescueCity, lang),
+            "people",
+            "primary",
+          )
+        : "") +
+      (prev && !W.captured(prev) ?
+        btn("rewind", t("Вернуться к дню ", "Return to day ") + prev.day,"undo", rescueCity ? "soft" : "primary") :
         t("Копии до поражения нет.", "No earlier checkpoint available.")) +
       btn("reset",t("Начать заново","Restart"),"flag","soft") + "</div></div>";
   }

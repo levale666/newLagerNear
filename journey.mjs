@@ -249,13 +249,15 @@ export function advice(g) {
         );
       return end(title + " · " + reason);
     }
-    if (err)
+    if (err) {
+      const anyTown = cities(g)[0];
       return goal(
         title,
         W.refusal(err)[lang],
-        "nav:town",
-        t("Поселения", "Settlements"),
+        here ? "localTown" : anyTown ? "inspectCity:" + anyTown.id : "buildMenu:1",
+        t("Поселение", "Settlement"),
       );
+    }
     return goal(title, why, "world:" + key, hr(cost));
   }
   const go = (title, why, test) => {
@@ -923,14 +925,15 @@ export function advice(g) {
         (q) => !distance(q, dest),
       );
     }
+    const anyTown = towns[0];
     return goal(
       t("Победите любую стаю монстров", "Defeat any monster pack"),
       t(
         "На видимой карте пока нет стай — развивайте города или завершите день, чтобы дождаться появления врага.",
         "No packs are visible right now — develop towns or end the day until a monster pack appears.",
       ),
-      "nav:town",
-      t("Поселения", "Towns"),
+      anyTown ? "inspectCity:" + anyTown.id : "world:end",
+      anyTown ? t("К поселению", "Open town") : t("Завершить день", "End day"),
     );
   }
   if (phase === 2) {
@@ -1436,7 +1439,7 @@ export function roadmap(g, plan) {
             "Обычно города делят запасы поровну. «Перенаправить ресурсы» стягивает всё в один город для рывка, но останавливает улучшения и подачу еды в остальные — включайте точечно и потом отключайте. Склад просто копит ресурсы.",
             "Normally towns share supplies evenly. «Redirect supplies» pulls everything into one town for a quick boost, pausing upgrades and food supply to others — use it selectively, then disable. Hubs just stockpile supplies.",
           ),
-          "nav:town",
+          "inspectCity:" + cities(g)[0].id,
           j.capital && j.hub,
         )
       : "") +
@@ -1447,7 +1450,7 @@ export function roadmap(g, plan) {
             "В поселении откройте «Семья». Выберите совместимую пару с плодовитостью. Наследник получит таланты родителей.",
             "Open Family in a town. Pick two compatible fertile parents. The heir inherits their talents.",
           ),
-          "nav:town",
+          "inspectCity:" + cities(g)[0].id,
           j.makeChild,
         )
       : "") +

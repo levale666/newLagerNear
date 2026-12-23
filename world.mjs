@@ -67,11 +67,12 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14e";
+export const VERSION = "0.15";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
 export const MAX_WORLDS = 8;
+export const METROPOLIS_MIN_LEVEL = 200;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
 export const NAMES = {
   terrain: [
@@ -533,6 +534,14 @@ export function renameArmy(g, armyId, name) {
 export function siteName(s, lang) {
   if (!s) return "";
   if (s.type === "city") return s.name[lang];
+  if (s.type === "ruins")
+    return s.kind === 5
+      ? lang === "ru"
+        ? "Великие руины"
+        : "Grand ruins"
+      : lang === "ru"
+        ? "Древние руины"
+        : "Ancient ruins";
   if (s.type === "tower")
     return (lang === "ru" ? "Дозорная башня" : "Watchtower") + (s.level >= 2 ? " II" : " I");
   if (s.type === "exit") return lang === "ru" ? "Врата исхода" : "Waygate";
@@ -1069,6 +1078,126 @@ export function compassHint(from, to) {
     hints.map((v) => v[1]).join(", ") + " (" + distance(from, to) + " tiles)",
   );
 }
+export function generateRuins(g) {
+  if (!g || !Array.isArray(g.sites) || !Array.isArray(g.terrain) || !Array.isArray(g.rich))
+    return [];
+  const sz = g.size || SIZE;
+  const occupied = new Set();
+  for (const s of g.sites) occupied.add(idx(s.x, s.y, g));
+  for (const p of g.parties || []) if (!p.plane) occupied.add(idx(p.x, p.y, g));
+
+  const anchors = [];
+  for (let y = 2; y <= sz - 1; y++) {
+    for (let x = 2; x <= sz - 1; x++) {
+      const k = idx(x, y, g);
+      if (g.terrain[k] === 0 && g.rich[k] >= 9 && !occupied.has(k)) {
+        anchors.push({ x, y, r: g.rich[k] });
+      }
+    }
+  }
+  // Fisher-Yates shuffle using world PRNG
+  for (let i = anchors.length - 1; i > 0; i--) {
+    const j = Math.floor(random(g) * (i + 1));
+    [anchors[i], anchors[j]] = [anchors[j], anchors[i]];
+  }
+
+  const reserved = new Set(occupied);
+  const placed = [];
+
+  const findSatellite = (ax, ay, terrainType, minRich, minD, maxD, localUsed) => {
+    let best = null;
+    let bestScore = -1;
+    const minY = Math.max(1, ay - maxD),
+      maxY = Math.min(sz, ay + maxD);
+    const minX = Math.max(1, ax - maxD),
+      maxX = Math.min(sz, ax + maxD);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const d = Math.abs(x - ax) + Math.abs(y - ay);
+        if (d < minD || d > maxD) continue;
+        const k = idx(x, y, g);
+        if (reserved.has(k) || localUsed.has(k)) continue;
+        if (g.terrain[k] !== terrainType || g.rich[k] < minRich) continue;
+        const score = g.rich[k] * 100 - d;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x, y, terrain: terrainType };
+        }
+      }
+    }
+    return best;
+  };
+
+  // 1) Try to place 1 Grand Ruins (x5): Plains + Hills + Forest (1.8+, dist 3-5) + Mountains + Lake (1.6+, dist 6-11)
+  for (const a of anchors) {
+    const ak = idx(a.x, a.y, g);
+    if (reserved.has(ak)) continue;
+    const localUsed = new Set([ak]);
+    const hills = findSatellite(a.x, a.y, 1, 9, 3, 5, localUsed);
+    if (!hills) continue;
+    localUsed.add(idx(hills.x, hills.y, g));
+    const forest = findSatellite(a.x, a.y, 2, 9, 3, 5, localUsed);
+    if (!forest) continue;
+    localUsed.add(idx(forest.x, forest.y, g));
+    const mountains = findSatellite(a.x, a.y, 4, 8, 6, 11, localUsed);
+    if (!mountains) continue;
+    localUsed.add(idx(mountains.x, mountains.y, g));
+    const water = findSatellite(a.x, a.y, 5, 8, 6, 11, localUsed);
+    if (!water) continue;
+    localUsed.add(idx(water.x, water.y, g));
+    const ruin = {
+      id: g.nextSite++,
+      type: "ruins",
+      kind: 5,
+      x: a.x,
+      y: a.y,
+      sites: [
+        { x: a.x, y: a.y, terrain: 0, level: 20 },
+        { x: hills.x, y: hills.y, terrain: 1, level: 16 },
+        { x: forest.x, y: forest.y, terrain: 2, level: 16 },
+        { x: mountains.x, y: mountains.y, terrain: 4, level: 12 },
+        { x: water.x, y: water.y, terrain: 5, level: 12 },
+      ],
+    };
+    g.sites.push(ruin);
+    placed.push(ruin);
+    for (const k of localUsed) reserved.add(k);
+    break;
+  }
+
+  // 2) Try to place up to 3 Small Ruins (x3): Plains + Hills + Forest (1.8+, dist 3-5)
+  let smallCount = 0;
+  for (const a of anchors) {
+    if (smallCount >= 3) break;
+    const ak = idx(a.x, a.y, g);
+    if (reserved.has(ak)) continue;
+    if (placed.some((r) => distance(r, a) < 12)) continue;
+    const localUsed = new Set([ak]);
+    const hills = findSatellite(a.x, a.y, 1, 9, 3, 5, localUsed);
+    if (!hills) continue;
+    localUsed.add(idx(hills.x, hills.y, g));
+    const forest = findSatellite(a.x, a.y, 2, 9, 3, 5, localUsed);
+    if (!forest) continue;
+    localUsed.add(idx(forest.x, forest.y, g));
+    const ruin = {
+      id: g.nextSite++,
+      type: "ruins",
+      kind: 3,
+      x: a.x,
+      y: a.y,
+      sites: [
+        { x: a.x, y: a.y, terrain: 0, level: 8 },
+        { x: hills.x, y: hills.y, terrain: 1, level: 6 },
+        { x: forest.x, y: forest.y, terrain: 2, level: 6 },
+      ],
+    };
+    g.sites.push(ruin);
+    placed.push(ruin);
+    for (const k of localUsed) reserved.add(k);
+    smallCount++;
+  }
+  return placed;
+}
 export function ensureExit(g) {
   if (!g || !Array.isArray(g.sites)) return null;
   let s = g.sites.find((o) => o.type === "exit");
@@ -1147,6 +1276,7 @@ export function newGame(
   for (let i = 0; i < 10; i++)
     addHero(g, p, { groupId: i < 5 ? 1 : 0, partyPosition: i < 5 ? i + 1 : 0 });
   ensureExit(g);
+  generateRuins(g);
   reveal(g, p);
   note(
     g,
@@ -1385,6 +1515,18 @@ const FAIL = {
     "Штурм города доступен только отдельным отрядом — выберите отряд внутри армии.",
     "City assault is single-company only — select a company inside the army.",
   ),
+  metropolisLevel: pair(
+    "Для статуса Столицы нужен уровень поселения не ниже 200.",
+    "Capital status requires a settlement level of at least 200.",
+  ),
+  besieged: pair(
+    "Поселение осаждено врагом.",
+    "This settlement is besieged by enemies.",
+  ),
+  noRuins: pair(
+    "На этой клетке нет руин для восстановления.",
+    "There are no ruins to restore on this tile.",
+  ),
 };
 export const refusal = (key) => ({ ok: false, key, ...FAIL[key] });
 const done = (g, ru, en, extra = {}) => ({
@@ -1574,6 +1716,12 @@ export function can(g, action, target) {
       break;
     case "build":
       if (s && s.type !== "tower") return "site";
+      if (g.enemies.some((e) => !e.plane && distance(e, p) === 1)) return "near";
+      hours = Math.min(24, buildCost(g));
+      maxFatigue = 23;
+      break;
+    case "restoreRuins":
+      if (s?.type !== "ruins") return "noRuins";
       if (g.enemies.some((e) => !e.plane && distance(e, p) === 1)) return "near";
       hours = Math.min(24, buildCost(g));
       maxFatigue = 23;
@@ -1911,9 +2059,90 @@ function createKingdomCity(g, pos, factionId) {
     capital: false,
   };
   needs(g, s);
+  g.sites = g.sites.filter((o) => !(o.type === "ruins" && o.x === pos.x && o.y === pos.y));
   g.sites.push(s);
   reveal(g, s, cityVision(s));
   return s;
+}
+function restoreRuins(g, p) {
+  const ruin = siteAt(g, p);
+  if (ruin?.type !== "ruins") return refusal("noRuins");
+  spend(p, buildCost(g, p));
+  g.sites = g.sites.filter((o) => o !== ruin);
+  const created = [];
+  const offendedIds = new Set();
+  const offended = [];
+  for (const pt of ruin.sites || []) {
+    if (!valid(pt.x, pt.y, g)) continue;
+    const existing = siteAt(g, pt);
+    if (existing?.type === "city") continue;
+    g.sites = g.sites.filter(
+      (o) => !((o.type === "tower" || o.type === "ruins") && o.x === pt.x && o.y === pt.y),
+    );
+    const id = g.nextSite++;
+    const nameSeed = { seed: g.seed ^ Math.imul(id, 2654435761) };
+    const lv = Math.max(0, Math.trunc(pt.level || 0));
+    const s = {
+      id,
+      type: "city",
+      x: pt.x,
+      y: pt.y,
+      name: townName(g, (length) => Math.floor(random(nameSeed) * length)),
+      humans: roll(g, 3, 8),
+      growth: 3,
+      resourseLevel: Object.fromEntries(RES.map((k) => [k, lv])),
+      resourseCurrent: bag(),
+      altar: 0,
+      hub: false,
+      capital: false,
+      metropolis: false,
+    };
+    needs(g, s);
+    g.sites.push(s);
+    reveal(g, s, cityVision(s));
+    created.push(s);
+    for (const k of g.kingdoms || []) {
+      if (
+        !offendedIds.has(k.id) &&
+        factionCities(g, k.id).some((c) => distance(c, s) <= BORDER_RANGE)
+      ) {
+        changeFavor(k, -25);
+        offendedIds.add(k.id);
+        offended.push(k);
+      }
+    }
+  }
+  const foe = spawnEnemy(g, p, 3);
+  const namesRu = created.map((c) => c.name.ru).join(", ");
+  const namesEn = created.map((c) => c.name.en).join(", ");
+  const borderRu = offended.length
+    ? " Нарушена граница: " +
+      offended.map((k) => k.name.ru + " (−25% реп.)").join(", ") +
+      "."
+    : "";
+  const borderEn = offended.length
+    ? " Border encroached: " +
+      offended.map((k) => k.name.en + " (−25% standing)").join(", ") +
+      "."
+    : "";
+  return done(
+    g,
+    "Руины восстановлены (" +
+      created.length +
+      " пос.): " +
+      namesRu +
+      "." +
+      borderRu +
+      (foe ? " Восстановление привлекло монстров." : ""),
+    "Ruins restored (" +
+      created.length +
+      " towns): " +
+      namesEn +
+      "." +
+      borderEn +
+      (foe ? " Restoration drew monsters." : ""),
+    { kind: "build", restoredCount: created.length },
+  );
 }
 function build(g, p) {
   spend(p, buildCost(g, p));
@@ -2914,6 +3143,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   }
   pruneArmies(g);
   ensureExit(g);
+  generateRuins(g);
   return done(
     g,
     "Отряды перешли в новый Мир " +
@@ -3328,6 +3558,8 @@ export function act(g, key) {
     }
     case "build":
       return build(g, p);
+    case "restoreRuins":
+      return restoreRuins(g, p);
     case "tower": {
       for (const [k, v] of Object.entries(TOWER_COST[0])) p.res[k] -= v;
       spend(p, TOWER_HOURS[0]);
@@ -3504,6 +3736,177 @@ export const townStage = (c) => {
   const lv = townLevel(c);
   return lv >= 500 ? 5 : lv >= 200 ? 4 : lv >= 100 ? 3 : lv >= 50 ? 2 : lv >= 10 ? 1 : 0;
 };
+export const metropolisRadius = (c) =>
+  c?.metropolis && townLevel(c) >= METROPOLIS_MIN_LEVEL
+    ? Math.floor(townLevel(c) / 100)
+    : 0;
+export function metropolisFactors(g, c, occupiedCityTiles = null) {
+  const r = metropolisRadius(c);
+  const factors = bag();
+  if (!c || r <= 0) {
+    if (c && valid(c.x, c.y, g)) {
+      factors[RES[tile(g, c)]] = g.rich[idx(c.x, c.y, g)] || 0;
+    }
+    return { radius: 0, factors, tileCount: c ? 1 : 0 };
+  }
+  const cityTiles = occupiedCityTiles || new Set(allCities(g).map((o) => idx(o.x, o.y, g)));
+  const ownKey = idx(c.x, c.y, g);
+  let tileCount = 0;
+  const minY = Math.max(1, c.y - r),
+    maxY = Math.min(g.size, c.y + r);
+  const minX = Math.max(1, c.x - r),
+    maxX = Math.min(g.size, c.x + r);
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const k = idx(x, y, g);
+      if (k !== ownKey && cityTiles.has(k)) continue;
+      factors[RES[g.terrain[k]]] += g.rich[k] || 0;
+      tileCount++;
+    }
+  }
+  return { radius: r, factors, tileCount };
+}
+export function toggleCityCapital(g, cityId) {
+  if (!g || g.battle) return refusal("active");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  if (s.hub) return refusal("incompatible");
+  const next = !s.capital;
+  for (const c of cities(g)) c.capital = false;
+  s.capital = next;
+  const firstRedirect = next && !g.redirectTipSeen;
+  if (firstRedirect) g.redirectTipSeen = true;
+  return done(
+    g,
+    next
+      ? "Ресурсы перенаправлены в " + s.name.ru + "."
+      : "Перенаправление ресурсов отключено.",
+    next
+      ? "Supplies redirected to " + s.name.en + "."
+      : "Supply redirection disabled.",
+    { kind: "build", firstRedirect },
+  );
+}
+export function toggleCityHub(g, cityId) {
+  if (!g || g.battle) return refusal("active");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  if (s.capital) return refusal("incompatible");
+  s.hub = !s.hub;
+  return done(
+    g,
+    s.hub
+      ? s.name.ru + " стало складом ресурсов."
+      : s.name.ru + " снова развивается.",
+    s.hub
+      ? s.name.en + " designated as a resource hub."
+      : s.name.en + " upgrades resumed.",
+  );
+}
+export function toggleCityMetropolis(g, cityId) {
+  if (!g || g.battle) return refusal("active");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  const next = !s.metropolis;
+  if (next && townLevel(s) < METROPOLIS_MIN_LEVEL)
+    return refusal("metropolisLevel");
+  for (const c of cities(g)) c.metropolis = false;
+  s.metropolis = next;
+  const r = metropolisRadius(s);
+  return done(
+    g,
+    next
+      ? s.name.ru + " провозглашено Столицей (радиус сбора " + r + " кл.)."
+      : "Статус Столицы снят с " + s.name.ru + ".",
+    next
+      ? s.name.en + " proclaimed Capital (harvest radius " + r + " tiles)."
+      : "Capital status removed from " + s.name.en + ".",
+    { kind: "build" },
+  );
+}
+export function remoteRecruitCost(g, city) {
+  const gold = Math.max(1, (g?.heroes?.length || 0)) * 1000;
+  const res = Object.fromEntries(
+    RES.map((k) => [k, Math.floor((city?.resourseCurrent?.[k] || 0) * 0.1)]),
+  );
+  return { gold, res, people: 1 };
+}
+export function canRemoteRecruit(g, cityId) {
+  if (!g || g.battle) return "active";
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return "city";
+  if (isCityBesieged(g, s)) return "besieged";
+  if (s.humans < 10) return "recruitMinPop";
+  const cost = remoteRecruitCost(g, s);
+  if ((g.gold || 0) < cost.gold) return "gold";
+  return null;
+}
+export function remoteRecruit(g, cityId) {
+  const err = canRemoteRecruit(g, cityId);
+  if (err) return refusal(err);
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  const cost = remoteRecruitCost(g, s);
+  g.gold -= cost.gold;
+  for (const k of RES) {
+    if (cost.res[k] > 0) {
+      s.resourseCurrent[k] = Math.max(0, s.resourseCurrent[k] - cost.res[k]);
+      recordSupply(g, s, k, -cost.res[k], "recruit");
+    }
+  }
+  s.humans = Math.max(1, s.humans - cost.people);
+  const np = newParty(g, { x: s.x, y: s.y });
+  addHero(g, np, { groupId: 1, partyPosition: 1 });
+  reveal(g, np);
+  g.selected = np.id;
+  g.selectedArmy = null;
+  return done(
+    g,
+    s.name.ru +
+      " · Нанят новый рекрут (" +
+      partyName(np, "ru") +
+      ") · −" +
+      cost.gold +
+      " золота, −10% запасов, −1 жит.",
+    s.name.en +
+      " · Recruited a new hero (" +
+      partyName(np, "en") +
+      ") · −" +
+      cost.gold +
+      " gold, −10% stockpiles, −1 pop.",
+    { partyId: np.id },
+  );
+}
+export function setCityRoute(g, cityId, resource, targets) {
+  if (!g || g.battle) return refusal("active");
+  const s = cities(g).find((c) => c.id === Number(cityId));
+  if (!s) return refusal("city");
+  if (!resource || !Array.isArray(targets) || !targets.length) {
+    delete s.route;
+    return done(
+      g,
+      s.name.ru + " · Маршрут поставок удалён.",
+      s.name.en + " · Supply route removed.",
+    );
+  }
+  if (!RES.includes(resource)) return refusal("stage");
+  const ownIds = new Set(cities(g).filter((c) => c.id !== s.id).map((c) => c.id));
+  const clean = [...new Set(targets.map(Number).filter((id) => ownIds.has(id)))];
+  if (!clean.length) {
+    delete s.route;
+    return done(
+      g,
+      s.name.ru + " · Маршрут поставок удалён.",
+      s.name.en + " · Supply route removed.",
+    );
+  }
+  s.route = { resource, targets: clean };
+  const rName = NAMES.res[RES.indexOf(resource)];
+  return done(
+    g,
+    s.name.ru + " · Маршрут: " + rName[0] + " → " + clean.length + " пос.",
+    s.name.en + " · Route: " + rName[1] + " → " + clean.length + " town(s).",
+  );
+}
 export function goldUpgradeCost(city, key) {
   const lv = city?.resourseLevel?.[key] || 0;
   return (lv + 1) * 1000;
@@ -3800,6 +4203,12 @@ export function abandonCity(g, cityId) {
   const wasAnchor = g.crisis?.cityId === s.id;
   g.sites = g.sites.filter((x) => x !== s);
   g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
+  for (const c of cities(g)) {
+    if (c.route?.targets) {
+      c.route.targets = c.route.targets.filter((id) => id !== s.id);
+      if (!c.route.targets.length) delete c.route;
+    }
+  }
   revealAll(g);
   if (wasAnchor) failCrisis(g, s.name);
   return done(
@@ -3861,8 +4270,20 @@ function dawnCities(g, cityList, report, ctx) {
       : null;
 
   // Phase 1: Harvest
+  const allCityTiles = new Set(cityList.filter((s) => s.humans > 0).map((s) => idx(s.x, s.y, g)));
   for (const s of activeCities) {
     const isPlayer = !(s.factionId > 0);
+    if (isPlayer && s.metropolis && townLevel(s) >= METROPOLIS_MIN_LEVEL) {
+      const { factors } = metropolisFactors(g, s, allCityTiles);
+      for (const k of RES) {
+        if (!factors[k]) continue;
+        const yieldToday = Math.floor((roll(g, 0, s.humans) * factors[k]) / 5);
+        recordSupply(g, s, k, yieldToday, "harvest");
+        s.resourseCurrent[k] += yieldToday;
+        report.output.push({ id: s.id, key: k, amount: yieldToday });
+      }
+      continue;
+    }
     const t = tile(g, s);
     const yieldToday = Math.floor(
       (roll(g, 0, s.humans) * g.rich[idx(s.x, s.y, g)]) / 5,
@@ -3870,6 +4291,19 @@ function dawnCities(g, cityList, report, ctx) {
     if (isPlayer) recordSupply(g, s, RES[t], yieldToday, "harvest");
     s.resourseCurrent[RES[t]] += yieldToday;
     if (isPlayer) report.output.push({ id: s.id, key: RES[t], amount: yieldToday });
+  }
+
+  // Precompute active custom route connections for player cities
+  const playerActive = activeByFaction.get(0) || [];
+  const activeRouteTargets = new Map();
+  for (const s of playerActive) {
+    if (!s.route?.resource || !s.route?.targets?.length) continue;
+    const links = new Set(roadLinks(g, s, playerActive).map((c) => c.id));
+    const validTargets = s.route.targets
+      .map((id) => playerActive.find((c) => c.id === id))
+      .filter((c) => c && c.id !== s.id && links.has(c.id))
+      .sort((a, b) => a.id - b.id);
+    if (validTargets.length) activeRouteTargets.set(s.id, validTargets);
   }
 
   // Phase 2: Upgrades
@@ -3880,14 +4314,13 @@ function dawnCities(g, cityList, report, ctx) {
       ? !s.hub && (!ctx.playerCapital || s.capital)
       : true;
     if (!canUpgrade) continue;
+    const routedOutRes = isPlayer && activeRouteTargets.has(s.id) ? s.route.resource : null;
     const stock = s.resourseCurrent,
       lv = s.resourseLevel;
     s.policy ??= cityPolicy(s);
-    for (
-      let k = upgradeOrder.find((k) => stock[k] >= s.resourseNeed[k]);
-      k;
-      k = upgradeOrder.find((k) => stock[k] >= s.resourseNeed[k])
-    ) {
+    const nextUp = () =>
+      upgradeOrder.find((k) => k !== routedOutRes && stock[k] >= s.resourseNeed[k]);
+    for (let k = nextUp(); k; k = nextUp()) {
       const price = s.resourseNeed[k];
       if (isPlayer) {
         const costs = (report.spent[s.id] ??= {});
@@ -3927,7 +4360,30 @@ function dawnCities(g, cityList, report, ctx) {
     }
   }
 
-  // Phase 3: Logistics exchange (order-independent, excluding besieged towns)
+  // Phase 3a: Custom resource routes for player cities
+  const routedPairs = new Set();
+  for (const s of [...playerActive].sort((a, b) => a.id - b.id)) {
+    const targets = activeRouteTargets.get(s.id);
+    if (!targets?.length) continue;
+    const k = s.route.resource;
+    const raw = s.resourseCurrent[k] || 0;
+    const send = k === "food" && tile(g, s) === 0 ? Math.floor(raw * 0.75) : raw;
+    routedPairs.add(s.id + ":" + k);
+    for (const c of targets) routedPairs.add(c.id + ":" + k);
+    if (send <= 0) continue;
+    const base = Math.floor(send / targets.length);
+    const rem = send % targets.length;
+    recordSupply(g, s, k, -send, "route");
+    s.resourseCurrent[k] -= send;
+    for (let i = 0; i < targets.length; i++) {
+      const share = base + (i < rem ? 1 : 0);
+      if (share <= 0) continue;
+      recordSupply(g, targets[i], k, share, "route");
+      targets[i].resourseCurrent[k] += share;
+    }
+  }
+
+  // Phase 3b: Logistics exchange (order-independent, excluding besieged towns & routed pairs)
   for (const [fid, pool] of activeByFaction.entries()) {
     const isPlayer = fid === 0;
     if (isPlayer && ctx.playerCapital) {
@@ -3935,6 +4391,7 @@ function dawnCities(g, cityList, report, ctx) {
         const links = roadLinks(g, activeCapital, pool);
         for (const c of links) {
           for (const k of RES) {
+            if (routedPairs.has(c.id + ":" + k)) continue;
             const n =
               k === "food"
                 ? tile(g, c) === 0
@@ -3958,14 +4415,19 @@ function dawnCities(g, cityList, report, ctx) {
     );
     for (const s of sorted) {
       const road = s.resourseLevel.stones;
-      const links = roadLinks(g, s, pool).filter(
+      const baseLinks = roadLinks(g, s, pool).filter(
         (c) =>
           road > c.resourseLevel.stones ||
           (road === c.resourseLevel.stones && s.id < c.id),
       );
-      if (!links.length) continue;
+      if (!baseLinks.length) continue;
       const stock = s.resourseCurrent;
       for (const k of RES) {
+        if (isPlayer && routedPairs.has(s.id + ":" + k)) continue;
+        const links = isPlayer
+          ? baseLinks.filter((c) => !routedPairs.has(c.id + ":" + k))
+          : baseLinks;
+        if (!links.length) continue;
         const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
         const part = Math.floor(all / (links.length + 1));
         for (const c of links) {
@@ -4010,6 +4472,14 @@ function dawnCities(g, cityList, report, ctx) {
     const wasAnchor = g.crisis?.cityId === s.id;
     g.sites = g.sites.filter((x) => x !== s);
     g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
+    if (isPlayer) {
+      for (const c of cities(g)) {
+        if (c.route?.targets) {
+          c.route.targets = c.route.targets.filter((id) => id !== s.id);
+          if (!c.route.targets.length) delete c.route;
+        }
+      }
+    }
     if (isPlayer || g.seen[idx(s.x, s.y, g)]) {
       note(
         g,
@@ -4526,6 +4996,7 @@ function endDay(g) {
   }
   delete g.scry;
   delete g.exitPing;
+  const surplusGather = [];
   for (const p of g.parties) {
     p.acted = false;
     p.move += 24;
@@ -4533,8 +5004,10 @@ function endDay(g) {
     report.recovery.push({ id: p.id, hours: h });
     p.move -= h;
     p.fatigue -= h;
-    restore(g, p, h + Math.max(0, p.move - 32));
+    const surplus = Math.max(0, p.move - 32);
+    restore(g, p, h + surplus);
     p.move = Math.min(p.move, 32);
+    if (surplus > 0) surplusGather.push({ p, surplus });
   }
   const citiesByFaction = new Map();
   const cityList = allCities(g);
@@ -4555,6 +5028,20 @@ function endDay(g) {
     surfaceEnemies: g.enemies.filter((e) => !e.plane),
     activeArmies: (g.armies || []).filter((a) => a.level > 0),
   };
+  // Surplus hours (>32) of companies resting in player settlements convert directly into city supplies
+  for (const { p, surplus } of surplusGather) {
+    if (p.plane || blockingEnemy(g, p)) continue;
+    const c = siteAt(g, p);
+    if (!c || c.type !== "city" || c.factionId > 0 || isCityBesieged(g, c, cityCtx)) continue;
+    const team = crew(g, p.id);
+    if (!team.some(heroAlive)) continue;
+    const k = RES[tile(g, c)];
+    const amt = Math.floor((surplus * team.length * 10) / 12);
+    if (amt <= 0) continue;
+    c.resourseCurrent[k] += amt;
+    recordSupply(g, c, k, amt, "surplus");
+    (report.surplus ??= []).push({ cityId: c.id, partyId: p.id, key: k, amount: amt, hours: surplus });
+  }
   dawnCities(g, cityList, report, cityCtx);
   revealAll(g);
   forgeMorning(g, report);

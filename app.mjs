@@ -734,8 +734,8 @@ function act(key, confirmed = false) {
     delivered = key === "deliver" ? W.RES.filter((k) => W.party(g).res[k]) : [];
   const r = W.act(g, key);
   if (!showResult(r)) return;
-  if (key === "build") ui.cityId = W.siteAt(g)?.id;
-  if (["build", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
+  if (key === "build" || key === "restoreRuins") ui.cityId = W.siteAt(g)?.id;
+  if (["build", "restoreRuins", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
   if (r.jump || r.collapsed) {
     disposeMap();
     setCell(W.party(g), true);
@@ -2229,6 +2229,107 @@ function action(value) {
     }
     case "townTab":
       ui.townTab = arg;
+      if (arg !== "routes") ui.routeDraft = null;
+      render();
+      return;
+    case "cityCapital": {
+      const cid = Number(arg);
+      const r = W.toggleCityCapital(g, cid);
+      if (showResult(r)) {
+        ui.cityId = cid;
+        stepTutorial("capital");
+        persist();
+        render();
+        if (r.firstRedirect) modal("redirectTip");
+      }
+      return;
+    }
+    case "cityHub": {
+      const cid = Number(arg);
+      if (showResult(W.toggleCityHub(g, cid))) {
+        ui.cityId = cid;
+        stepTutorial("hub");
+        persist();
+        render();
+      }
+      return;
+    }
+    case "cityMetropolis": {
+      const cid = Number(arg);
+      if (showResult(W.toggleCityMetropolis(g, cid))) {
+        ui.cityId = cid;
+        persist();
+        render();
+      }
+      return;
+    }
+    case "remoteRecruit": {
+      const cid = Number(arg);
+      const r = W.remoteRecruit(g, cid);
+      if (showResult(r)) {
+        ui.cityId = cid;
+        ui.heroId = null;
+        persist();
+        render();
+      }
+      return;
+    }
+    case "routeNew": {
+      const cid = Number(arg);
+      const c = W.cities(g).find((q) => q.id === cid);
+      if (!c) return;
+      ui.routeDraft = { cityId: cid, resource: W.RES[W.tile(g, c)], targets: [] };
+      render();
+      return;
+    }
+    case "routeEdit": {
+      const cid = Number(arg);
+      const c = W.cities(g).find((q) => q.id === cid);
+      if (!c) return;
+      ui.routeDraft = {
+        cityId: cid,
+        resource: c.route?.resource || W.RES[W.tile(g, c)],
+        targets: [...(c.route?.targets || [])],
+      };
+      render();
+      return;
+    }
+    case "routeRes":
+      if (ui.routeDraft && W.RES.includes(arg)) {
+        ui.routeDraft.resource = arg;
+        render();
+      }
+      return;
+    case "routeToggle": {
+      const tid = Number(arg);
+      if (!ui.routeDraft) return;
+      const idxT = ui.routeDraft.targets.indexOf(tid);
+      if (idxT >= 0) ui.routeDraft.targets.splice(idxT, 1);
+      else ui.routeDraft.targets.push(tid);
+      render();
+      return;
+    }
+    case "routeSave": {
+      const cid = Number(arg);
+      if (!ui.routeDraft || ui.routeDraft.cityId !== cid) return;
+      if (showResult(W.setCityRoute(g, cid, ui.routeDraft.resource, ui.routeDraft.targets))) {
+        ui.routeDraft = null;
+        persist();
+        render();
+      }
+      return;
+    }
+    case "routeClear": {
+      const cid = Number(arg);
+      if (showResult(W.setCityRoute(g, cid, null, []))) {
+        ui.routeDraft = null;
+        persist();
+        render();
+      }
+      return;
+    }
+    case "routeCancel":
+      ui.routeDraft = null;
       render();
       return;
     case "goldUpgrade": {
@@ -2720,6 +2821,7 @@ function action(value) {
     }
     case "localTown":
       ui.townTab = "manage";
+      ui.routeDraft = null;
       ui.cityId = cityAt(g)?.id;
       navigation("town");
       return;
@@ -2922,7 +3024,9 @@ function action(value) {
     }
     case "inspectCity":
       ui.cityId = Number(arg);
-      modal("inspectCity");
+      ui.townTab = "manage";
+      ui.routeDraft = null;
+      navigation("town");
       return;
     case "hero":
       ui.heroId = Number(arg);
@@ -3460,6 +3564,7 @@ document.addEventListener("change", (e) => {
   }
   if (k === "city") {
     ui.cityId = n;
+    ui.routeDraft = null;
     render();
     return;
   }
