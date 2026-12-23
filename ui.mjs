@@ -1,4 +1,4 @@
-export let lang = "ru";
+export let lang = "en";
 export function setLang(value) {
   lang = value === "en" ? "en" : "ru";
   if (typeof document !== "undefined") document.documentElement.lang = lang;

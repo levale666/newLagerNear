@@ -1761,6 +1761,9 @@
   flex: none;
 }
 @media (max-width: 900px) {
+  .map-pane:has(.heroes-backdrop) {
+    z-index: 45;
+  }
   .heroes-backdrop {
     position: fixed;
     inset: 52px 0 0 0;
@@ -4716,4 +4719,36 @@
   text-align:center;
   padding:22px !important;
   color:#90a7c2;
+}
+
+/* v0.14e: First-battle interactive Leader tutorial */
+.battle-tut {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:8px 14px;
+  background:linear-gradient(135deg,#1d2e47f5,#111d30f5);
+  border-top:1px solid #f0c26499;
+  border-bottom:1px solid #f0c26455;
+  color:#e7effa;
+  font-size:calc(0.9rem * var(--type, 1));
+  line-height:1.35;
+}
+.battle-tut b {
+  display:block;
+  color:#ffe09c;
+  margin-bottom:2px;
+}
+.battle-tut p {
+  margin:0;
+}
+.battle-tut button {
+  flex:none;
+  white-space:nowrap;
+}
+.battle-buttons .tut-highlight,
+.arena .combat-card.tut-highlight .combatant {
+  box-shadow:0 0 0 2px #f5c542, 0 0 18px #f5c542aa !important;
+  border-color:#ffe08a !important;
 }

@@ -241,9 +241,10 @@ export function storageInfo() {
 }
 export function readLanguage() {
   try {
-    return localStorage.getItem(keys.lang) === "en" ? "en" : "ru";
+    const v = localStorage.getItem(keys.lang);
+    return v === "ru" || v === "en" ? v : "en";
   } catch {
-    return "ru";
+    return "en";
   }
 }
 export function writeLanguage(v) {

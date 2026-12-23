@@ -864,10 +864,25 @@ async function doCombat(a, id) {
   const sequence = battle.sequence,
     cards = layout(".combatant");
   const before = new Map(battle.units.map((q) => [q.id, q.currentHp]));
+  const actorBefore = B.currentUnit(battle);
   const r = B.takeAction(battle, a, id, () => W.random(g));
   if (!showResult(r)) {
     scheduleCombat();
     return;
+  }
+  if (
+    g.leaderTut &&
+    !g.leaderTut.done &&
+    a !== "auto" &&
+    actorBefore?.groupId === 1 &&
+    actorBefore.partyPosition === 5
+  ) {
+    if (a === "wait") g.leaderTut.seenWait = true;
+    else if (a === "swap") g.leaderTut.seenSwap = true;
+    else if (a === "bandage") {
+      g.leaderTut.seenBandage = true;
+      g.leaderTut.done = true;
+    }
   }
   persist();
   const control = (animating = new AbortController());
@@ -990,6 +1005,7 @@ function finishBattle() {
     g.restHintPending = false;
     ui.showRestHint = true;
   }
+  if (g.leaderTut?.seenBattle) g.leaderTut.done = true;
   ui.view = "map";
   setCell(p, true);
   persist();
@@ -1970,6 +1986,9 @@ function pointToGoal() {
       target !== "world:" + W.siteAt(g)?.type)
   ) {
     navigation("magic");
+  } else if (target?.startsWith("gotoTarget:")) {
+    action(target);
+    return;
   } else if (target === "map:fit") {
     atlasAction("fit");
     return;
@@ -3250,10 +3269,18 @@ function action(value) {
           return;
         }
       }
+      if (g.leaderTut && !g.leaderTut.done) g.leaderTut.seenBattle = true;
       persist();
       navigation("battle");
       return;
     }
+    case "dismissLeaderTut":
+      if (g.leaderTut) {
+        g.leaderTut.done = true;
+        persist();
+        render();
+      }
+      return;
     case "inspectUnit":
       ui.inspectedId = Number(arg);
       modal("unit");

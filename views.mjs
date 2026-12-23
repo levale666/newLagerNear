@@ -218,13 +218,40 @@ export function shell(g, ui, body) {
       : "") +
     '</div><div class="day-actions">' +
     ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
-    btn(
-      "world:end",
-      t("Завершить день", "End day") + (unused ? ' <span class="unused-count" title="'+t("Другие отряды с часами","Other companies with time left")+'">⚑ '+unused+'</span>' : ""),
-      "sun",
-      "day-btn",
-      battle || W.captured(g) ? "disabled" : "",
-    ) +
+    (() => {
+      const nextH = army
+        ? Math.min(...W.armyParties(g, army).map((q) => W.tomorrowHours(q)))
+        : W.tomorrowHours(p);
+      const dayTip =
+        nextH > 0
+          ? t("Завтра у отряда: ", "Tomorrow for this company: ") +
+            nextH +
+            " " +
+            t("ч", "h") +
+            " (" +
+            shownMove +
+            " + 24 − " +
+            shownFatigue +
+            t(" уст., макс. 32)", " fat., max 32)")
+          : t(
+              "Завтра: 0 ч — усталость или долг времени ещё списываются",
+              "Tomorrow: 0 h — fatigue or time debt still clearing",
+            );
+      return btn(
+        "world:end",
+        t("Завершить день", "End day") +
+          (unused
+            ? ' <span class="unused-count" title="' +
+              t("Другие отряды с часами", "Other companies with time left") +
+              '">⚑ ' +
+              unused +
+              "</span>"
+            : ""),
+        "sun",
+        "day-btn",
+        (battle || W.captured(g) ? "disabled " : "") + 'title="' + esc(dayTip) + '"',
+      );
+    })() +
     "</div></div>" +
     body +
     "</div>"
@@ -3501,8 +3528,8 @@ export function guide(page = "basics") {
       ).join("") +
       "</div>" +
       txt(
-        "Цена перехода между соседними клетками равна сумме стоимости клетки выхода и клетки входа (например, равнина → равнина: 1 + 1 = 2 ч). Поселения и проложенные дороги вдвое снижают стоимость своих клеток, минимум до часа. Для движения вдоль реки постройте поселение-мост на речной клетке.",
-        "Moving between adjacent tiles costs the sum of both tiles (e.g. plains → plains = 1 + 1 = 2 h). Settlements and paved roads halve their tile cost, with a one-hour minimum. To move along a river, build a settlement on the starting river tile as a bridge.",
+        "Цена перехода между соседними клетками равна сумме стоимости клетки выхода и клетки входа (например, равнина → равнина: 1 + 1 = 2 ч). Поселения и проложенные дороги вдвое снижают стоимость своих клеток, минимум до часа. Для перехода между двумя речными клетками хотя бы на одной из них нужно поселение.",
+        "Moving between adjacent tiles costs the sum of both tiles (e.g. plains → plains = 1 + 1 = 2 h). Settlements and paved roads halve their tile cost, with a one-hour minimum. To move between two river tiles, at least one of them must have a town.",
       );
   if (page === "squad")
     body =
@@ -3520,13 +3547,13 @@ export function guide(page = "basics") {
       ) +
       txt(
         "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",
-        "Family lets you pair heroes from different companies in town. Choose an unrelated man and woman of the same generation. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
+        "Family lets you pair heroes from different companies in town. Choose a man and woman of the same generation who are not close relatives. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
       ) + randomTalents();
   if (page === "settle")
     body =
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Пассивную оборону города дают укрепления и сумма уровней живых героев внутри — герои 0-го уровня дают 0 к обороне, но могут перехватить врага в бою. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Чем меньше героев в отряде, тем меньше груза он носит и тем больше часов занимает основание поселения. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
+        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. Passive town defence equals fortifications plus the sum of living hero levels inside — level 0 heroes add 0 passive defence, though they can still intercept foes in combat. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Smaller companies carry less cargo and require more hours to found a settlement. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
       ) +
       '<details class="prospects" open><summary>' +
       t("Все шесть ресурсов и их польза", "All six resources and their uses") +
@@ -3568,7 +3595,7 @@ export function guide(page = "basics") {
     txt("Выберите чужой город и нажмите «Граница королевства». Строительство внутри контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города этого королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
         "Select a foreign town and choose Kingdom border. Building inside the outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
     txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Выполнение приказа даёт +20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
-        "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Civilian casualties and razing towns carry separate penalties.") +
+        "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Взятки доступны до +100% (избыток последней взятки сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Bribes are available below +100% (excess from the final bribe carries over), while orders and pilgrimages can raise standing further.") +
     txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Взятки работают по тому же курсу и снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), но только пока у королевства нет долга и его личная репутация ниже +100%. Гегемон взяток не принимает. Недоверие и Святость остаются в своём мире.",

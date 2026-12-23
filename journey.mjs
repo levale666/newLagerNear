@@ -809,7 +809,9 @@ export function advice(g) {
         const step =
           t("До уровня ", "For level ") +
           (level + 1) +
-          t(" в городе ", " in town ") +
+          t(" в городе «", " in ") +
+          named(source) +
+          t("» ", " ") +
           stock +
           "/" +
           cost +
@@ -901,42 +903,91 @@ export function advice(g) {
       );
     }
     if (enemy) return foe(enemy);
+    const fogEdge = route(
+      g,
+      (q) =>
+        !enemyAt(g, q) &&
+        dirs.some(
+          ([dx, dy]) =>
+            W.valid(q.x + dx, q.y + dy, g) && !g.seen[idx(q.x + dx, q.y + dy, g)],
+        ),
+    );
+    if (fogEdge.length) {
+      const dest = fogEdge.at(-1);
+      return go(
+        t("Разведайте туман в поисках стаи", "Scout the fog for a monster pack"),
+        t(
+          "На открытой карте нет стай монстров. Откройте край тумана или развивайте поселения, пока не встретите врага за кровь монстров.",
+          "No monster pack is in sight. Scout the fog edge or develop towns until a pack appears for monster blood.",
+        ),
+        (q) => !distance(q, dest),
+      );
+    }
     return goal(
-      t("Победите любую армию монстров", "Defeat any monster army"),
-      t("Достаточно одной победы над любой стаей — отряд получит кровь монстров для старта волны 1/3.", "One victory over any pack grants monster blood to start Wave 1/3."),
-      "map:fit",
-      t("Обзор", "Overview"),
+      t("Победите любую стаю монстров", "Defeat any monster pack"),
+      t(
+        "На видимой карте пока нет стай — развивайте города или завершите день, чтобы дождаться появления врага.",
+        "No packs are visible right now — develop towns or end the day until a monster pack appears.",
+      ),
+      "nav:town",
+      t("Поселения", "Towns"),
     );
   }
   if (phase === 2) {
     const boss = W.activeBoss(g);
-    if (boss)
+    const anchor = g.crisis ? towns.find((q) => q.id === g.crisis.cityId) : null;
+    if (boss) {
+      if (W.isVisible(g, boss))
+        return goal(
+          t("Уничтожьте Стража врат", "Defeat the Rift Guardian"),
+          t("Страж замечен (сила ", "Guardian spotted (strength ") +
+            boss.level +
+            t(") — перехватите его на пути к ", ") — intercept it before it reaches ") +
+            (anchor ? named(anchor) : t("городу-очагу", "the anchor city")) +
+            ".",
+          "gotoTarget:" + boss.id,
+          t("К Стражу", "To Guardian"),
+        );
       return goal(
         t("Уничтожьте Стража врат", "Defeat the Rift Guardian"),
-        t("Пока Страж жив, порталы-спаунеры нельзя закрыть. Страж идёт строго к городу-очагу.", "Portals cannot be destroyed while the Guardian lives. It marches straight for the anchor city."),
+        t(
+          "Пока Страж жив, порталы-спаунеры нельзя закрыть. Он идёт строго к городу ",
+          "Portals cannot be destroyed while the Guardian lives. It marches straight for ",
+        ) +
+          (anchor ? named(anchor) : t("очагу", "the anchor city")) +
+          ".",
         "nav:magic",
         t("Пелена", "Veil"),
       );
+    }
+    const remPortals = W.activeSpawners(g).length;
     const sp = nearest(W.activeSpawners(g).filter((q) => W.siteVisible(g, q)));
     if (sp && accessible(sp)) {
       if (distance(p, sp))
         return go(
           t("Дойдите до портала-спаунера", "Reach the portal spawner"),
-          named(sp) + t(" · уничтожьте на месте.", " · destroy on its tile."),
+          named(sp) +
+            t(" · осталось порталов в волне: ", " · portals left in wave: ") +
+            remPortals +
+            ".",
           (q) => !distance(sp, q),
         );
       return work(
         "rift",
         t("Уничтожить портал", "Destroy portal"),
-        t("Уничтожьте портал-спаунер на этой клетке.", "Destroy the portal spawner on this tile."),
+        t("Осталось порталов в волне: ", "Portals left in this wave: ") + remPortals + ".",
         4,
       );
     }
     return goal(
       t("Найдите портал-спаунер", "Locate the portal spawner"),
       t(
-        "Страж повержен, но оставшиеся порталы волны скрыты в тумане. Следуйте навстречу стаям монстров, чтобы найти их источник.",
-        "The Guardian has fallen, but the wave’s remaining portals are hidden in fog. Follow incoming monster packs back to their source.",
+        "Страж повержен. Осталось порталов в волне: " +
+          remPortals +
+          " (счётчик волн обновится после последнего). Идите навстречу стаям монстров.",
+        "The Guardian has fallen. Portals left in this wave: " +
+          remPortals +
+          " (wave counter advances after the last one). Follow incoming monster packs.",
       ),
       "map:fit",
       t("Обзор", "Overview"),
@@ -1278,8 +1329,15 @@ export function roadmap(g, plan) {
       [
         g.stage > 0 || g.closed > 0 || g.finished,
         t(
-          "Начните битву против Пелены и добудьте кровь победой над любой армией.",
-          "Begin the Veil battle and win blood from any monster army.",
+          "Начните битву против Пелены (подготовка, 4 ч).",
+          "Begin the Veil battle (preparation, 4 h).",
+        ),
+      ],
+      [
+        g.parties.some((q) => q.blood > 0) || g.stage === 2 || g.closed > 0 || g.finished,
+        t(
+          "Победите любую стаю монстров, чтобы добыть кровь монстров.",
+          "Defeat any monster pack to obtain monster blood.",
         ),
       ],
       [

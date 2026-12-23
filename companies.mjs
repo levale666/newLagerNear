@@ -1182,6 +1182,52 @@ export function battleView(g, ui) {
   const targets = actor
     ? B.allowedTargets(b, actor.partyPosition === 5 ? "swap" : "attack")
     : [];
+  const tut = (() => {
+    const lt = g.leaderTut;
+    if (over || !turn || ui.auto || !lt || lt.done || actor?.partyPosition !== 5) return null;
+    const woundedAlly = b.units
+      .filter((u) => u.groupId === 1 && u.partyPosition < 5 && u.currentHp > 0 && u.currentHp < u.maxHp)
+      .sort((a, c) => a.currentHp / a.maxHp - c.currentHp / c.maxHp)[0];
+    if (!lt.seenBandage && actor.currentHp < actor.maxHp && B.allowedTargets(b, "bandage").length) {
+      return {
+        highlight: "bandage",
+        title: t("Перевязка (позиция 5)", "Bandage (slot 5)"),
+        text: t(
+          "Нажмите «Перевязка». Она восстанавливает временные HP только на время этого боя — после битвы реальные раны останутся и потребуют отдыха на рассвете. Когда реальные HP кончатся, здоровье может уйти в красный минус, но боец продолжит сражаться, пока вы поддерживаете его перевязкой.",
+          "Press Bandage. It grants temporary HP for this battle only — real wounds remain after combat and require dawn recovery. Once real HP run out, health can drop into red wounds, yet the fighter stays in battle as long as bandages keep them standing.",
+        ),
+      };
+    }
+    if (!lt.seenSwap && woundedAlly) {
+      return {
+        highlight: "unit:" + woundedAlly.id,
+        title: t("Замена раненого бойца", "Swap with a wounded ally"),
+        text: t(
+          "На поле есть раненый боец (" +
+            nm(woundedAlly).split(" ")[0] +
+            "). Нажмите на подсвеченного союзника, чтобы поменять его местами с Лидером и увести на 5-ю позицию для перевязки. Учтите: смена места может временно отключить таланты, зависящие от номера позиции или соседа рядом.",
+          nm(woundedAlly).split(" ")[0] +
+            " is wounded. Click the highlighted ally to swap places with the Leader and move them to slot 5 for bandaging. Note: changing slots can temporarily disable talents tied to a specific position or adjacent allies.",
+        ),
+      };
+    }
+    if (!lt.seenWait && !woundedAlly) {
+      const cmd = H.commandBonus(actor);
+      return {
+        highlight: "wait",
+        title: t("Позиция 5 — Лидер", "Slot 5 — Leader"),
+        text: t(
+          "Лидер не атакует сам: он усиливает весь строй на +" +
+            cmd +
+            "% к стартовому здоровью и базовому урону и подменяет раненых бойцов. Пока все союзники с полным здоровьем, лучше остаться на позиции — нажмите «Пропуск».",
+          "The Leader does not attack directly: they boost the whole formation by +" +
+            cmd +
+            "% starting HP and base damage and swap in for wounded fighters. While everyone is at full HP, stay put — press Wait.",
+        ),
+      };
+    }
+    return null;
+  })();
   const upcoming = b.order
     .slice(b.cursor)
     .map((id) => b.units.find((q) => q.id === id))
@@ -1230,6 +1276,7 @@ export function battleView(g, ui) {
             '" class="combat-card rank-' +
             q.partyPosition +
             (actor?.id === q.id ? " playing" : "") +
+            (tut?.highlight === "unit:" + q.id ? " tut-highlight" : "") +
             '"><button type="button" class="combatant ' +
             (actor?.id === q.id ? "acting " : "") +
             (legal ? "targetable" : "") +
@@ -1308,6 +1355,15 @@ export function battleView(g, ui) {
     '<div class="battle-wounds">' +
     T.woundBar(b.units.filter((q) => q.groupId === 1)) +
     "</div></section>" +
+    (tut
+      ? '<div class="battle-tut"><div><b>' +
+        tut.title +
+        "</b><p>" +
+        tut.text +
+        "</p></div>" +
+        btn("dismissLeaderTut", t("Понятно", "Got it"), "check", "tiny-btn") +
+        "</div>"
+      : "") +
     '<div class="battle-controls">' +
     (over
       ? "<h2>" +
@@ -1324,14 +1380,14 @@ export function battleView(g, ui) {
           "combat:wait",
           t("Пропуск", "Wait"),
           "clock",
-          "soft",
+          "soft" + (tut?.highlight === "wait" ? " tut-highlight" : ""),
           turn ? "" : "disabled",
         ) +
         btn(
           "combat:bandage",
           t("Перевязка", "Bandage"),
           "heart",
-          "soft",
+          "soft" + (tut?.highlight === "bandage" ? " tut-highlight" : ""),
           turn && B.allowedTargets(b, "bandage").length ? "" : "disabled",
         ) +
         btn(

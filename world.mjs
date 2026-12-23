@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.14de";
+export const VERSION = "0.14e";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1123,6 +1123,7 @@ export function newGame(
     pathChoiceSeen: false,
     magicHintShown: false,
     restHintPending: true,
+    leaderTut: { seenWait: false, seenSwap: false, seenBandage: false, seenBattle: false, done: false },
     forge: Gear.fresh(),
     nextParty: 1,
     nextCompany: 1,
@@ -1393,6 +1394,11 @@ const done = (g, ru, en, extra = {}) => ({
 });
 export const usableHours = (p) =>
   p.move <= 0 || p.fatigue > 23 ? p.move - p.fatigue : p.move;
+export function tomorrowHours(p) {
+  const afterAdd = (p?.move || 0) + 24;
+  const rest = Math.max(0, Math.min(afterAdd, p?.fatigue || 0));
+  return Math.min(32, afterAdd - rest);
+}
 export const idle = (g,p) => !p.acted && usableHours(p) > 0 && !blockingEnemy(g,p);
 export const available = (g,p) => usableHours(p) > 0 && !blockingEnemy(g,p);
 function spend(p, h, f = h) {
