@@ -2433,11 +2433,10 @@ export function magicView(g, ui = {}) {
           ? '<span class="vm-pct">' + bossPct + "% " + t("до Сверхбосса", "to Superboss") + "</span>"
           : "",
       ) +
-      metricCard(t("Рубеж Сверхбосса (50%)", "Next Superboss (50%)"), fmt(nextBoss)) +
+      metricCard(t("Новый Сверхбосс при", "Next Superboss at"), fmt(nextBoss)) +
       metricCard(
         t("Сверхбоссы в Изнанке", "Shadow Superbosses"),
         fmt(bossesInShadow.length),
-        t("всего ", "total ") + fmt(g.shadow?.bossesSpawned || 0),
       ) +
       metricCard(
         t("Монстры (мир / Изнанка)", "Monsters (surface / Shadow)"),

@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15bd";
+export const VERSION = "0.15be";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2422,13 +2422,13 @@ function checkShadowSuperboss(g) {
       "Пелена содрогнулась! В Изнанке воплотился Сверхбосс силы " +
         bestVal +
         (g.shadow.nextBossAt > 0
-          ? " · следующий рубеж: " + g.shadow.nextBossAt + "."
+          ? " · следующий при " + g.shadow.nextBossAt + "."
           : "."),
       "The Veil trembles! A Shadow Superboss of strength " +
         bestVal +
         " manifested inside the Veil" +
         (g.shadow.nextBossAt > 0
-          ? " · next threshold: " + g.shadow.nextBossAt + "."
+          ? " · next at " + g.shadow.nextBossAt + "."
           : "."),
       "veil",
     );
