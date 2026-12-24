@@ -2740,7 +2740,18 @@ export function magicView(g, ui = {}) {
   let magicBody = "";
   if (vTab === "magic") {
     const dc = W.DARK_COSTS;
-    const inOwnCity = !W.isShadow(p) && !!atCity && !W.blockingEnemy(g, p);
+    const activeA = W.activeArmy(g);
+    const activeList = activeA ? W.armyParties(g, activeA) : null;
+    const inOwnCity =
+      !(activeList ? activeList.some(W.isShadow) : W.isShadow(p)) &&
+      !!atCity &&
+      !(activeList ? activeList.some((q) => W.blockingEnemy(g, q)) : W.blockingEnemy(g, p));
+    const actorRu = activeA
+      ? "армия «" + esc(W.armyName(activeA, "ru", g)) + "» (" + activeList.length + " отр.)"
+      : "отряд «" + esc(W.partyName(p, "ru")) + "»";
+    const actorEn = activeA
+      ? 'army "' + esc(W.armyName(activeA, "en", g)) + '" (' + activeList.length + " companies)"
+      : 'company "' + esc(W.partyName(p, "en")) + '"';
     const otherCities = W.cities(g).filter((c) => !atCity || c.id !== atCity.id);
     const maxRaise = inOwnCity ? Math.floor(Math.max(0, atCity.humans - 1) / 10) : 0;
     const raiseVal = Math.max(
@@ -2766,28 +2777,28 @@ export function magicView(g, ui = {}) {
       "<span>" +
       (inOwnCity
         ? t(
-            "Активный отряд «" +
-              esc(W.partyName(p, "ru")) +
-              "» в городе «" +
+            "Активная цель: " +
+              actorRu +
+              " в городе «" +
               esc(W.siteName(atCity, "ru")) +
               "» (жителей: " +
               atCity.humans +
               ") — заклинания Пелены готовы.",
-            'Active company "' +
-              esc(W.partyName(p, "en")) +
-              '" is in "' +
+            "Active target: " +
+              actorEn +
+              ' in "' +
               esc(W.siteName(atCity, "en")) +
               '" (pop: ' +
               atCity.humans +
               ") — Veil spells ready.",
           )
         : t(
-            "Для колдовства Пелены заведите выбранный отряд («" +
-              esc(W.partyName(p, "ru")) +
-              "») в одно из своих поселений.",
-            'Bring the selected company ("' +
-              esc(W.partyName(p, "en")) +
-              '") into one of your settlements to cast Veil spells.',
+            "Для колдовства Пелены заведите выбранный отряд или армию (" +
+              actorRu +
+              ") в одно из своих поселений.",
+            "Bring the selected company or army (" +
+              actorEn +
+              ") into one of your settlements to cast Veil spells.",
           )) +
       "</span></div>" +
       '<div class="dm-grid">' +
@@ -2803,8 +2814,8 @@ export function magicView(g, ui = {}) {
       dc.shadowPath.rep +
       "%</span></div><p>" +
       t(
-        "Случайная телепортация отряда из города в отдалённую часть карты (не ближе 10 клеток от ваших городов).",
-        "Teleports the company from town to a random distant land tile (at least 10 tiles from your cities).",
+        "Случайная телепортация отряда или всей армии из города в отдалённую часть карты (не ближе 10 клеток от ваших городов).",
+        "Teleports the company or entire army from town to a random distant land tile (at least 10 tiles from your cities).",
       ) +
       "</p>" +
       btn(
@@ -2817,7 +2828,7 @@ export function magicView(g, ui = {}) {
       "</section>" +
       // 2. Enter Veil
       (() => {
-        const hasSurfaceBackup = W.hasOtherFreeSurfaceParty(g, p);
+        const hasSurfaceBackup = W.hasOtherFreeSurfaceParty(g, activeList || p);
         return (
           '<section class="dm-card"><div class="dm-card-head"><h3>' +
           icon("portal", 18) +

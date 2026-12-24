@@ -1912,6 +1912,66 @@ function drawDialog() {
         "</div>";
       break;
     }
+    case "confirmArmySpell": {
+      const req = ui.pendingArmySpell;
+      const army = W.activeArmy(g);
+      const members = army ? W.armyParties(g, army) : null;
+      if (!req || !army || !members?.length) {
+        close();
+        return;
+      }
+      const dc = W.DARK_COSTS;
+      const spellTitle =
+        req.kind === "shadowPath"
+          ? t("Путь теней", "Shadow Path")
+          : req.kind === "enterVeil"
+            ? t("Уйти в Пелену", "Enter the Veil")
+            : t("Перемещение в другой город", "Teleport to city");
+      const costInfo =
+        req.kind === "shadowPath"
+          ? dc.shadowPath
+          : req.kind === "enterVeil"
+            ? dc.enterVeil
+            : dc.teleportCity;
+      const destCity =
+        req.kind === "teleportCity"
+          ? W.cities(g).find((c) => c.id === Number(req.cityId))
+          : null;
+      title = t("Перемещение всей армии", "Relocate entire army");
+      body =
+        "<p><b>" +
+        esc(W.armyName(army, lang, g)) +
+        "</b> (" +
+        members.length +
+        " " +
+        t("отр.", "companies") +
+        ") · " +
+        spellTitle +
+        (destCity ? " → <b>" + esc(W.siteName(destCity, lang)) + "</b>" : "") +
+        "</p><p>" +
+        t(
+          "Вы уверены, что хотите переместить всю армию? Затраты заклинания разовые: " +
+            costInfo.essence +
+            " Эссенции и +" +
+            costInfo.rep +
+            "% к недоверию.",
+          "Are you sure you want to move the entire army? Spell cost is paid once: " +
+            costInfo.essence +
+            " Essence and +" +
+            costInfo.rep +
+            "% distrust.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn(
+          "confirmArmySpell",
+          t("Переместить всю армию", "Move entire army"),
+          "spark",
+          "primary",
+        ) +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "result": {
       const r = ui.result;
       title =
@@ -2570,6 +2630,11 @@ function action(value) {
         modal("cityWaygate");
         return;
       }
+      if ((arg === "shadowPath" || arg === "enterVeil") && W.activeArmy(g)) {
+        ui.pendingArmySpell = { kind: arg };
+        modal("confirmArmySpell");
+        return;
+      }
       let r = null;
       if (arg === "shadowPath") r = W.castShadowPath(g);
       else if (arg === "enterVeil") r = W.castEnterVeilCity(g);
@@ -2589,8 +2654,30 @@ function action(value) {
       return;
     }
     case "darkTeleport": {
+      if (W.activeArmy(g)) {
+        ui.pendingArmySpell = { kind: "teleportCity", cityId: Number(arg) };
+        modal("confirmArmySpell");
+        return;
+      }
       const r = W.castTeleportCity(g, Number(arg));
       if (showResult(r)) {
+        setCell(W.party(g), true);
+        persist();
+        navigation("map");
+      }
+      return;
+    }
+    case "confirmArmySpell": {
+      const req = ui.pendingArmySpell;
+      ui.pendingArmySpell = null;
+      close();
+      if (!req) return;
+      let r = null;
+      if (req.kind === "shadowPath") r = W.castShadowPath(g);
+      else if (req.kind === "enterVeil") r = W.castEnterVeilCity(g);
+      else if (req.kind === "teleportCity") r = W.castTeleportCity(g, req.cityId);
+      if (showResult(r)) {
+        if (req.kind === "enterVeil") ui.peekPlane = null;
         setCell(W.party(g), true);
         persist();
         navigation("map");

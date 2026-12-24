@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ag";
+export const VERSION = "0.15ah";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -6001,18 +6001,21 @@ export function bribeReputation(g, id) {
 function cityMagicCheck(g, essenceCost) {
   ensureDarkState(g);
   if (g.battle) return { err: refusal("active") };
-  const p = party(g);
-  if (!p || isShadow(p)) return { err: refusal("shadow") };
-  if (blockingEnemy(g, p)) return { err: refusal("occupied") };
+  const army = activeArmy(g);
+  const members = army ? armyParties(g, army) : null;
+  const p = members ? members[0] : party(g);
+  if (!p || (members ? members.some(isShadow) : isShadow(p))) return { err: refusal("shadow") };
+  if (members ? members.some((q) => blockingEnemy(g, q)) : blockingEnemy(g, p))
+    return { err: refusal("occupied") };
   const s = siteAt(g, p);
   if (!s || s.type !== "city" || s.factionId > 0)
     return { err: refusal(s?.type === "city" ? "foreignCity" : "city") };
   if ((g.darkEssence || 0) < essenceCost) return { err: refusal("essence") };
-  return { p, city: s };
+  return { p, city: s, army, members };
 }
 
 export function castShadowPath(g) {
-  const { err, p } = cityMagicCheck(g, DARK_COSTS.shadowPath.essence);
+  const { err, p, army, members } = cityMagicCheck(g, DARK_COSTS.shadowPath.essence);
   if (err) return err;
   const ownCities = cities(g);
   const okSpot = (pt) =>
@@ -6038,14 +6041,27 @@ export function castShadowPath(g) {
   if (!dest) return refusal("noSpot");
   g.darkEssence -= DARK_COSTS.shadowPath.essence;
   adjustReputation(g, DARK_COSTS.shadowPath.rep);
-  leaveArmy(g, p.id, true);
-  p.x = dest.x;
-  p.y = dest.y;
+  if (members) {
+    for (const q of members) {
+      q.x = dest.x;
+      q.y = dest.y;
+    }
+  } else {
+    leaveArmy(g, p.id, true);
+    p.x = dest.x;
+    p.y = dest.y;
+  }
   reveal(g, p);
+  const labelRu = army
+    ? armyName(army, "ru", g) + " (" + members.length + " отр.)"
+    : partyName(p, "ru");
+  const labelEn = army
+    ? armyName(army, "en", g) + " (" + members.length + " companies)"
+    : partyName(p, "en");
   return done(
     g,
     "Путь теней перенёс " +
-      partyName(p, "ru") +
+      labelRu +
       " в (" +
       dest.x +
       ", " +
@@ -6054,7 +6070,7 @@ export function castShadowPath(g) {
       DARK_COSTS.shadowPath.essence +
       ".",
     "Shadow Path teleported " +
-      partyName(p, "en") +
+      labelEn +
       " to (" +
       dest.x +
       ", " +
@@ -6066,35 +6082,48 @@ export function castShadowPath(g) {
   );
 }
 
-export function hasOtherFreeSurfaceParty(g, p = party(g)) {
-  if (!g || !p) return false;
+export function hasOtherFreeSurfaceParty(g, exclude = party(g)) {
+  if (!g || !exclude) return false;
+  const skip = Array.isArray(exclude)
+    ? new Set(exclude.map((q) => q.id))
+    : new Set([exclude.id]);
   return g.parties.some(
     (q) =>
       !q.plane &&
-      q.id !== p.id &&
+      !skip.has(q.id) &&
       !blockingEnemy(g, q) &&
       crew(g, q.id).some(heroAlive),
   );
 }
 
 export function castEnterVeilCity(g) {
-  const { err, p } = cityMagicCheck(g, DARK_COSTS.enterVeil.essence);
+  const { err, p, army, members } = cityMagicCheck(g, DARK_COSTS.enterVeil.essence);
   if (err) return err;
-  if (!hasOtherFreeSurfaceParty(g, p)) return refusal("lastSurfaceParty");
+  if (!hasOtherFreeSurfaceParty(g, members || p)) return refusal("lastSurfaceParty");
   g.darkEssence -= DARK_COSTS.enterVeil.essence;
   adjustReputation(g, DARK_COSTS.enterVeil.rep);
-  leaveArmy(g, p.id, true);
-  p.plane = 1;
+  if (members) {
+    for (const q of members) q.plane = 1;
+  } else {
+    leaveArmy(g, p.id, true);
+    p.plane = 1;
+  }
   ensureShadowState(g);
   const stepRes = cleanseStep(g, p);
+  const labelRu = army
+    ? armyName(army, "ru", g) + " (" + members.length + " отр.) ушла"
+    : partyName(p, "ru") + " ушёл";
+  const labelEn = army
+    ? armyName(army, "en", g) + " (" + members.length + " companies)"
+    : partyName(p, "en");
   return done(
     g,
-    partyName(p, "ru") +
-      " ушёл за Пелену из города (Эссенция −" +
+    labelRu +
+      " за Пелену из города (Эссенция −" +
       DARK_COSTS.enterVeil.essence +
       ")." +
       (stepRes.cleared > 0 ? " Очищено: " + stepRes.cleared + "." : ""),
-    partyName(p, "en") +
+    labelEn +
       " entered the Shadow World from the city (Essence −" +
       DARK_COSTS.enterVeil.essence +
       ")." +
@@ -6104,25 +6133,38 @@ export function castEnterVeilCity(g) {
 }
 
 export function castTeleportCity(g, cityId) {
-  const { err, p, city } = cityMagicCheck(g, DARK_COSTS.teleportCity.essence);
+  const { err, p, city, army, members } = cityMagicCheck(g, DARK_COSTS.teleportCity.essence);
   if (err) return err;
   const target = cities(g).find((c) => c.id === Number(cityId));
   if (!target || target.id === city.id) return refusal("city");
   g.darkEssence -= DARK_COSTS.teleportCity.essence;
   adjustReputation(g, DARK_COSTS.teleportCity.rep);
-  leaveArmy(g, p.id, true);
-  p.x = target.x;
-  p.y = target.y;
+  if (members) {
+    for (const q of members) {
+      q.x = target.x;
+      q.y = target.y;
+    }
+  } else {
+    leaveArmy(g, p.id, true);
+    p.x = target.x;
+    p.y = target.y;
+  }
   reveal(g, p);
+  const labelRu = army
+    ? armyName(army, "ru", g) + " (" + members.length + " отр.) переместилась"
+    : partyName(p, "ru") + " переместился";
+  const labelEn = army
+    ? armyName(army, "en", g) + " (" + members.length + " companies)"
+    : partyName(p, "en");
   return done(
     g,
-    partyName(p, "ru") +
-      " переместился в " +
+    labelRu +
+      " в " +
       target.name.ru +
       " · Эссенция −" +
       DARK_COSTS.teleportCity.essence +
       ".",
-    partyName(p, "en") +
+    labelEn +
       " teleported to " +
       target.name.en +
       " · Essence −" +
