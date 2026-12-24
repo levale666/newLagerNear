@@ -5,6 +5,7 @@ import {
   roadLinks,
   townStage,
   townLevel,
+  effectiveFacilityLevel,
   metropolisRadius,
   cityVision,
   towerVision,
@@ -1417,7 +1418,7 @@ export function mountMap(canvas, g, events) {
       }
       ctx.restore();
       for (const s of routes.towns) {
-        const r = s.resourseLevel.stones;
+        const r = effectiveFacilityLevel(g, s, "stones");
         if (r < 2) continue;
         ctx.beginPath();
         for (let [a, b] of [
@@ -2018,7 +2019,7 @@ export function mountMap(canvas, g, events) {
         labels.push([
           x,
           y + (groups.length ? 0 : z * 0.4),
-          t("Логистика ", "Logistics ") + v.resourseLevel.stones,
+          t("Логистика ", "Logistics ") + effectiveFacilityLevel(g, v, "stones"),
           "#ffe2a0",
           "#132534",
         ]);

@@ -2100,6 +2100,14 @@ export function kingdomsTurn(g, api) {
           );
           if (targetCity.humans <= 0) {
             if (a.level > 0) a.victories = (a.victories || 0) + 1;
+            if ((targetCity.factionId || 0) === 0 && targetCity.governors?.length && api.evacuateGovernors) {
+              const captorAlive = a.level > 0;
+              if (captorAlive) {
+                a.x = targetCity.x;
+                a.y = targetCity.y;
+              }
+              api.evacuateGovernors(g, targetCity, captorAlive);
+            }
             g.sites = g.sites.filter((s) => s !== targetCity);
             releaseCityDefense(g, targetCity);
             note(
@@ -2162,6 +2170,14 @@ export function kingdomsTurn(g, api) {
           }
           if (targetCity.humans <= 0) {
             if (a.level > 0) a.victories = (a.victories || 0) + 1;
+            if ((targetCity.factionId || 0) === 0 && targetCity.governors?.length && api.evacuateGovernors) {
+              const captorAlive = a.level > 0;
+              if (captorAlive) {
+                a.x = targetCity.x;
+                a.y = targetCity.y;
+              }
+              api.evacuateGovernors(g, targetCity, captorAlive);
+            }
             g.sites = g.sites.filter((s) => s !== targetCity);
             releaseCityDefense(g, targetCity);
             if ((targetCity.factionId || 0) === 0 || g.seen[idx(targetCity.x, targetCity.y, g)]) {

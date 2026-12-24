@@ -1601,8 +1601,8 @@ export function development(g, c) {
 }
 
 export function network(g, s) {
-  const r = s.resourseLevel.stones,
-    food = Math.max(0, Math.floor(s.humans / 10) - s.resourseLevel.food);
+  const r = W.effectiveFacilityLevel(g, s, "stones"),
+    food = Math.max(0, Math.floor(s.humans / 10) - W.effectiveFacilityLevel(g, s, "food"));
   const stocks = s.resourseCurrent;
   const status = threatened(g, s)
     ? t("Осада. Жители не работают.", "Under siege. Production paused.")

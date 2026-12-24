@@ -4919,3 +4919,155 @@
   padding:5px 11px;
   min-width:74px;
 }
+
+/* v0.15bb: City Governors & 3-part Defence breakdown */
+.def-pill-btn {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid #8eb1da44;
+  background:#112339cc;
+  color:#e8f1fb;
+  font:inherit;
+  cursor:pointer;
+  transition:border-color 0.12s ease, background 0.12s ease;
+}
+.def-pill-btn:hover {
+  border-color:#e8c068aa;
+  background:#1b3556;
+  color:#fff3d0;
+}
+.gov-plus {
+  color:#7de3b0;
+  font-weight:700;
+}
+.def-breakdown {
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.def-total-box {
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:8px;
+}
+.def-total-box > div {
+  padding:9px 11px;
+  border-radius:9px;
+  background:#0c1b30;
+  border:1px solid #2a4566;
+  text-align:center;
+}
+.def-total-box > div.is-total {
+  border-color:#e5b96388;
+  background:#1e2636;
+}
+.def-total-box small {
+  display:block;
+  color:#9bb3cd;
+  font-size:0.78em;
+}
+.def-total-box b {
+  font-size:1.18em;
+  color:#f5ebd4;
+}
+.def-section {
+  background:#0a1627;
+  border:1px solid #223854;
+  border-radius:10px;
+  padding:10px 12px;
+}
+.def-section h4 {
+  margin:0 0 6px;
+  font-size:0.94em;
+  color:#f0d79c;
+}
+.def-list {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  font-size:0.9em;
+  color:#d2e2f4;
+}
+.def-list-row {
+  display:flex;
+  justify-content:space-between;
+  gap:10px;
+}
+.gov-summary-bar {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  padding:10px 14px;
+  border-radius:10px;
+  background:#0c1b30;
+  border:1px solid #2b4768;
+  margin-bottom:12px;
+  font-size:0.92em;
+  color:#cfe0f2;
+}
+.gov-summary-bar b {
+  color:#ffdf9c;
+}
+.gov-section-title {
+  margin:12px 0 8px;
+  font-size:0.95em;
+  color:#f0d79c;
+}
+.gov-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(310px, 1fr));
+  gap:8px;
+}
+.gov-card {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:9px 11px;
+  border-radius:10px;
+  background:#0e1f36;
+  border:1px solid #294464;
+}
+.gov-card.is-assigned {
+  border-color:#4ade8055;
+  background:linear-gradient(145deg, #10263b, #0c1b2e);
+}
+.gov-card-info {
+  flex:1;
+  min-width:0;
+}
+.gov-card-info b {
+  display:block;
+  color:#f5ead0;
+  font-size:0.96em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.gov-card-info small {
+  display:block;
+  color:#9fb6d0;
+  font-size:0.8em;
+  line-height:1.35;
+}
+.gov-card-info small.gov-warn {
+  color:#f6c370;
+}
+.gov-card-act {
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:4px;
+}
+.gov-lock-pill {
+  padding:4px 8px;
+  border-radius:7px;
+  background:#1c2940;
+  border:1px solid #48648755;
+  color:#a8bfd8;
+  font-size:0.8em;
+  white-space:nowrap;
+}

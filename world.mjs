@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ba";
+export const VERSION = "0.15bb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1324,7 +1324,8 @@ export function moveCost(g, a, b) {
 function restore(g, p, hours) {
   if (p?.plane === 1) return;
   if (enemyAt(g, p) && !hasVeilFriend(g, p)) return;
-  const mult = 1 + (siteAt(g, p)?.resourseLevel?.herbs || 0);
+  const s = siteAt(g, p);
+  const mult = 1 + (s?.type === "city" ? effectiveFacilityLevel(g, s, "herbs") : 0);
   const team = crew(g, p.id);
   for (const h of team) {
     if (Gear.hasDemonEffect(h, 4)) continue; // Cannibal curse blocks rest & herb healing
@@ -1527,6 +1528,22 @@ const FAIL = {
   armyAssault: pair(
     "Штурм города доступен только отдельным отрядом — выберите отряд внутри армии.",
     "City assault is single-company only — select a company inside the army.",
+  ),
+  governorFull: pair(
+    "Все слоты управленцев этого поселения заняты.",
+    "All governor slots in this settlement are occupied.",
+  ),
+  governorLocked: pair(
+    "Управленец ещё не завершил срок службы в этом поселении.",
+    "This governor has not yet finished their term in this settlement.",
+  ),
+  governorHere: pair(
+    "Приведите выбранный отряд в это поселение, чтобы назначить или забрать управленца.",
+    "Bring the selected company into this settlement to assign or recall a governor.",
+  ),
+  governorLastParty: pair(
+    "Нельзя перевести последнего героя из последнего свободного отряда на поверхности.",
+    "Cannot assign the last hero of your last free company on the surface.",
   ),
   metropolisLevel: pair(
     "Для статуса Столицы нужен уровень поселения не ниже 200.",
@@ -4012,6 +4029,7 @@ export function upgradeCityWithGold(g, cityId, key) {
   s.policy ??= cityPolicy(s);
   s.resourseLevel[key] = (s.resourseLevel[key] || 0) + 1;
   s.resourseNeed[key] = (s.resourseLevel[key] + 1) * 100 * s.policy[key];
+  grantGovernorsCityXp(g, s, townLevel(s));
   revealHumanSeen(g);
   const idxRes = RES.indexOf(key);
   const n = NAMES.facilities[idxRes];
@@ -4246,15 +4264,253 @@ export function tradeValue(g, p = party(g), s = siteAt(g, p)) {
   return earned;
 }
 export const roadNeed = (a, b) => Math.max(2, distance(a, b));
+export const governorsOf = (c) => (Array.isArray(c?.governors) ? c.governors : []);
+export function governorSlots(c) {
+  const lv = townLevel(c);
+  return lv >= 200 ? 3 : lv >= 100 ? 2 : 1;
+}
+export const governorLevelSum = (c) =>
+  governorsOf(c).reduce((sumLv, h) => sumLv + Math.max(0, h?.level || 0), 0);
+export function governorTermDays(hero) {
+  return Math.max(10, Math.max(0, hero?.level || 0));
+}
+export function effectiveFacilityLevel(g, c, key) {
+  const base = c?.resourseLevel?.[key] || 0;
+  if (!c || c.type !== "city" || c.factionId > 0) return base;
+  if (RES[tile(g, c)] !== key) return base;
+  return base + governorLevelSum(c);
+}
+export function cityGrowthPerDay(g, c) {
+  if (!c || c.type !== "city") return 0;
+  const isPlayer = !(c.factionId > 0);
+  const effWood = isPlayer ? effectiveFacilityLevel(g, c, "wood") : (c.resourseLevel?.wood || 0);
+  const govLv = isPlayer ? governorLevelSum(c) : 0;
+  return (c.growth || 0) + effWood + govLv;
+}
+export function cityDefenceBreakdown(g, c) {
+  if (!c || c.type !== "city") {
+    return { troops: 0, governors: 0, walls: 0, baseWalls: 0, govWalls: 0, total: 0, troopHeroes: [], governorHeroes: [] };
+  }
+  const isPlayer = !(c.factionId > 0);
+  const troopHeroes = isPlayer ? garrison(g, c).filter(heroAlive) : [];
+  const troops = isPlayer
+    ? troopHeroes.reduce((n, h) => n + Math.max(0, h.level || 0), 0)
+    : cityGarrisonPower(g, c);
+  const governorHeroes = isPlayer ? governorsOf(c) : [];
+  const governors = isPlayer ? governorLevelSum(c) : 0;
+  const baseWalls = c.resourseLevel?.gems || 0;
+  const walls = isPlayer ? effectiveFacilityLevel(g, c, "gems") : baseWalls;
+  const govWalls = walls - baseWalls;
+  return {
+    troops,
+    governors,
+    walls,
+    baseWalls,
+    govWalls,
+    total: troops + governors + walls,
+    troopHeroes,
+    governorHeroes,
+  };
+}
+function grantGovernorsCityXp(g, c, newTownLv) {
+  const govs = governorsOf(c);
+  if (!govs.length) return;
+  const xp = Math.floor(Math.max(0, newTownLv) / 10);
+  if (xp <= 0) return;
+  for (const h of govs) {
+    const gained = gainExperience(h, xp, () => random(g));
+    if (gained > 0) {
+      syncHealth([h]);
+      note(
+        g,
+        "Управленец " + h.name + " " + h.surname + " (" + c.name.ru + ") достиг " + h.level + "-го уровня.",
+        "Governor " + h.name + " " + h.surname + " (" + c.name.en + ") reached level " + h.level + ".",
+        "build",
+      );
+    }
+  }
+}
+export function evacuateGovernors(g, c, capturedByFoe = false) {
+  const govs = governorsOf(c);
+  if (!govs.length) return null;
+  const np = newParty(g, { x: c.x, y: c.y });
+  for (const h of govs) {
+    delete h.governorCityId;
+    delete h.governorSince;
+    delete h.governorUnlockDay;
+    h.partyId = np.id;
+    h.groupId = 0;
+    h.partyPosition = 0;
+    if (capturedByFoe) {
+      syncHealth([h]);
+      h.health.damage = Math.max(h.health.damage || 0, Math.max(1, h.maxHp || 100 * h.health.mainStat));
+      h.currentHp = 0;
+    }
+    g.heroes.push(h);
+  }
+  c.governors = [];
+  fillRanks(g, np.id);
+  syncHealth(crew(g, np.id));
+  if (capturedByFoe) {
+    for (const h of crew(g, np.id)) {
+      h.health.damage = Math.max(h.health.damage || 0, Math.max(1, h.maxHp || 100 * h.health.mainStat));
+      h.currentHp = 0;
+    }
+    note(
+      g,
+      "Управленцы из павшего города «" + c.name.ru + "» (" + govs.length + ") попали в плен на руинах.",
+      "Governors from fallen \"" + c.name.en + "\" (" + govs.length + ") were captured in the ruins.",
+      "siege",
+    );
+  } else {
+    note(
+      g,
+      "Управленцы из «" + c.name.ru + "» (" + govs.length + ") собрались в отряд " + partyName(np, "ru") + ".",
+      "Governors from \"" + c.name.en + "\" (" + govs.length + ") formed " + partyName(np, "en") + ".",
+      "build",
+    );
+  }
+  return np;
+}
+export function assignGovernor(g, cityId, heroId) {
+  if (!g || unfinishedBattle(g)) return refusal("active");
+  const c = cities(g).find((s) => s.id === Number(cityId));
+  if (!c) return refusal("city");
+  const p = party(g);
+  if (!p || isShadow(p) || distance(p, c) !== 0) return refusal("governorHere");
+  if (blockingEnemy(g, p)) return refusal("occupied");
+  const h = g.heroes.find((x) => x.id === Number(heroId));
+  if (!h) return refusal("stage");
+  const hp = g.parties.find((q) => q.id === h.partyId);
+  if (!hp || isShadow(hp) || distance(hp, c) !== 0) return refusal("governorHere");
+  if (blockingEnemy(g, hp)) return refusal("occupied");
+  const govs = (c.governors ??= []);
+  if (govs.length >= governorSlots(c)) return refusal("governorFull");
+  const teamBefore = crew(g, hp.id);
+  const willDisband = teamBefore.length <= 1;
+  if (willDisband && !hasOtherFreeSurfaceParty(g, hp)) {
+    return refusal("governorLastParty");
+  }
+  // Unequip real gear safely to Forge Storage before retiring to city post
+  let unequipped = 0;
+  for (const slot of ["weapon", "armour"]) {
+    if (h[slot]?.id) {
+      g.forge.store.push(h[slot]);
+      h[slot] = { level: 0, equipmentClass: slot === "weapon" ? h[slot].equipmentClass : 0 };
+      unequipped++;
+    }
+  }
+  g.heroes = g.heroes.filter((x) => x !== h);
+  h.groupId = 0;
+  h.partyPosition = 0;
+  h.governorCityId = c.id;
+  h.governorSince = g.day;
+  const term = governorTermDays(h);
+  h.governorUnlockDay = g.day + term;
+  govs.push(h);
+  let disbandedName = null;
+  if (willDisband) {
+    // Auto-deposit any carried cargo into this city before disbanding the empty company
+    for (const k of RES) {
+      const amt = hp.res?.[k] || 0;
+      if (amt > 0) {
+        c.resourseCurrent[k] = (c.resourseCurrent[k] || 0) + amt;
+        recordSupply(g, c, k, amt, "delivery");
+        hp.res[k] = 0;
+      }
+    }
+    disbandedName = { ru: partyName(hp, "ru"), en: partyName(hp, "en") };
+    g.parties = g.parties.filter((q) => q.id !== hp.id);
+    if (Array.isArray(g.playerArmies)) {
+      for (const a of g.playerArmies) {
+        a.members = a.members.filter((id) => id !== hp.id);
+      }
+      pruneArmies(g);
+    }
+    if (g.selected === hp.id) {
+      const next =
+        g.parties.find((q) => !q.plane && distance(q, c) === 0) ||
+        g.parties.find((q) => !q.plane && !blockingEnemy(g, q)) ||
+        g.parties[0];
+      g.selected = next ? next.id : g.selected;
+      const na = next ? armyOf(g, next.id) : null;
+      g.selectedArmy = na ? na.id : null;
+    }
+  } else {
+    fillRanks(g, hp.id);
+    syncHealth(crew(g, hp.id));
+  }
+  revealHumanSeen(g);
+  return done(
+    g,
+    h.name +
+      " " +
+      h.surname +
+      " (ур. " +
+      h.level +
+      ") назначен управленцем в «" +
+      c.name.ru +
+      "» на " +
+      term +
+      " дн." +
+      (unequipped ? " Снаряжение отправлено на склад." : "") +
+      (disbandedName ? " Пустой отряд «" + disbandedName.ru + "» распущен." : ""),
+    h.name +
+      " " +
+      h.surname +
+      " (Lv. " +
+      h.level +
+      ") assigned as governor in \"" +
+      c.name.en +
+      "\" for " +
+      term +
+      " days." +
+      (unequipped ? " Equipped gear moved to Storage." : "") +
+      (disbandedName ? " Empty company \"" + disbandedName.en + "\" disbanded." : ""),
+    { kind: "build", disbanded: !!disbandedName, unequipped },
+  );
+}
+export function recallGovernor(g, cityId, heroId) {
+  if (!g || unfinishedBattle(g)) return refusal("active");
+  const c = cities(g).find((s) => s.id === Number(cityId));
+  if (!c) return refusal("city");
+  const p = party(g);
+  if (!p || isShadow(p) || distance(p, c) !== 0) return refusal("governorHere");
+  if (blockingEnemy(g, p)) return refusal("occupied");
+  const govs = governorsOf(c);
+  const ix = govs.findIndex((x) => x.id === Number(heroId));
+  if (ix < 0) return refusal("stage");
+  const h = govs[ix];
+  if (g.day < (h.governorUnlockDay || 0)) return refusal("governorLocked");
+  govs.splice(ix, 1);
+  if (!govs.length) delete c.governors;
+  delete h.governorCityId;
+  delete h.governorSince;
+  delete h.governorUnlockDay;
+  h.partyId = p.id;
+  h.groupId = 0;
+  h.partyPosition = 0;
+  g.heroes.push(h);
+  fillRanks(g, p.id);
+  syncHealth(crew(g, p.id));
+  return done(
+    g,
+    h.name + " " + h.surname + " вернулся в отряд «" + partyName(p, "ru") + "».",
+    h.name + " " + h.surname + " returned to \"" + partyName(p, "en") + "\".",
+    { kind: "build" },
+  );
+}
+
 export function roadLinks(g, s, pool = null) {
   const list = pool || factionCities(g, s.factionId || 0);
   const out = [];
-  const stones = s.resourseLevel.stones;
+  const stones = effectiveFacilityLevel(g, s, "stones");
   for (const c of list) {
     if (c === s) continue;
     const d = Math.abs(s.x - c.x) + Math.abs(s.y - c.y);
     const need = d > 2 ? d : 2;
-    if ((stones >= c.resourseLevel.stones ? stones : c.resourseLevel.stones) >= need)
+    const otherStones = effectiveFacilityLevel(g, c, "stones");
+    if ((stones >= otherStones ? stones : otherStones) >= need)
       out.push(c);
   }
   return out;
@@ -4289,6 +4545,7 @@ export function abandonCity(g, cityId) {
     }
   }
   const wasAnchor = g.crisis?.cityId === s.id;
+  evacuateGovernors(g, s, false);
   g.sites = g.sites.filter((x) => x !== s);
   g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
   for (const c of cities(g)) {
@@ -4461,6 +4718,7 @@ function dawnCities(g, cityList, report, ctx) {
       lv[k]++;
       s.resourseNeed[k] = (lv[k] + 1) * 100 * s.policy[k];
       if (isPlayer) {
+        grantGovernorsCityXp(g, s, townLevel(s));
         const n = NAMES.facilities[RES.indexOf(k)];
         note(
           g,
@@ -4541,7 +4799,7 @@ function dawnCities(g, cityList, report, ctx) {
     }
     // Sort deterministically by logistics level desc, then id asc so list order never affects sharing
     const sorted = [...pool].sort(
-      (a, b) => b.resourseLevel.stones - a.resourseLevel.stones || a.id - b.id,
+      (a, b) => effectiveFacilityLevel(g, b, "stones") - effectiveFacilityLevel(g, a, "stones") || a.id - b.id,
     );
     const baseLinks = [], unrouted = [];
     for (const s of sorted) {
@@ -4581,7 +4839,8 @@ function dawnCities(g, cityList, report, ctx) {
     const isPlayer = !(s.factionId > 0);
     const stock = s.resourseCurrent,
       lv = s.resourseLevel;
-    const consumption = Math.max(0, Math.floor(s.humans / 10) - lv.food);
+    const effFood = isPlayer ? effectiveFacilityLevel(g, s, "food") : lv.food;
+    const consumption = Math.max(0, Math.floor(s.humans / 10) - effFood);
     if (isPlayer) recordSupply(g, s, "food", -Math.min(stock.food, consumption), "meals");
     stock.food -= consumption;
     const plagued = g.parties.some(
@@ -4591,7 +4850,7 @@ function dawnCities(g, cityList, report, ctx) {
         q.y === s.y &&
         crew(g, q.id).some((h) => Gear.hasDemonEffect(h, 5)),
     );
-    if (stock.food > 0 && !plagued) s.humans += s.growth + lv.wood;
+    if (stock.food > 0 && !plagued) s.humans += cityGrowthPerDay(g, s);
     if (stock.food < 0) {
       s.humans = Math.max(0, s.humans - roll(g, 1, 3));
       stock.food = 0;
@@ -4605,6 +4864,7 @@ function dawnCities(g, cityList, report, ctx) {
   for (const s of emptied) {
     const isPlayer = !(s.factionId > 0);
     const wasAnchor = g.crisis?.cityId === s.id;
+    if (isPlayer) evacuateGovernors(g, s, false);
     g.sites = g.sites.filter((x) => x !== s);
     g.militia = (g.militia || []).filter((m) => m.cityId !== s.id);
     if (isPlayer) {
@@ -4664,8 +4924,7 @@ export function guardianFell(g, e) {
 export function garrison(g, c) {
   return g.parties.filter(p => !p.plane && distance(p, c) === 0).flatMap(p => crew(g, p.id));
 }
-export const defence = (g, c) => c.resourseLevel.gems +
-  garrison(g, c).filter(heroAlive).reduce((n, h) => n + h.level, 0);
+export const defence = (g, c) => cityDefenceBreakdown(g, c).total;
 
 function recallMilitia(g) {
   g.militia = g.militia.filter(m => {
@@ -4711,13 +4970,14 @@ function musterMilitia(g) {
   g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
   for (const c of towns) {
     const fid = c.factionId || 0;
-    if (!c.resourseLevel.ore || (!fid && g.parties.some(p => !p.plane && distance(p, c) === 0)) ||
+    const effOre = fid ? c.resourseLevel.ore : effectiveFacilityLevel(g, c, "ore");
+    if (!effOre || (!fid && g.parties.some(p => !p.plane && distance(p, c) === 0)) ||
         g.enemies.some(e => !e.plane && distance(e, c) <= 1) ||
         (g.armies || []).some(a => a.level > 0 && distance(a, c) <= 1 && isAtWar(g, a.factionId, fid))) continue;
     const guards = g.militia.filter(m => m.cityId === c.id);
     const deployed = guards.reduce((n, m) => n + m.level, 0);
     // Every point represents ten people. All four posts share the town's budget.
-    let budget = Math.min(c.resourseLevel.ore, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
+    let budget = Math.min(effOre, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
     if (budget <= 0) continue;
     const posts = [];
     const approaches = [
@@ -4877,6 +5137,15 @@ function invaders(g) {
     if (c.humans <= 0) {
       const lostName = c.name;
       const wasAnchor = g.crisis?.cityId === c.id;
+      if (isPlayerCity && governorsOf(c).length) {
+        const captorAlive = !e.gone && e.level > 0 && !e.boss;
+        if (captorAlive) {
+          e.x = c.x;
+          e.y = c.y;
+          e.hold = true;
+        }
+        evacuateGovernors(g, c, captorAlive);
+      }
       g.sites = g.sites.filter((s) => s !== c);
       if (!isPlayerCity) releaseCityDefense(g, c);
       if (isPlayerCity || g.seen[idx(c.x, c.y, g)]) {
@@ -5211,6 +5480,7 @@ function endDay(g) {
       guardianFell,
       gainExperience,
       garrison,
+      evacuateGovernors,
     });
   }
   checkEpochTransitions(g);

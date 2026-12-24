@@ -42,6 +42,9 @@ function packSite(s) {
   if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
     o.route = { resource: s.route.resource, targets: [...s.route.targets] };
   }
+  if (Array.isArray(s.governors) && s.governors.length) {
+    o.governors = s.governors;
+  }
   o.rl = RES.map((k) => s.resourseLevel?.[k] ?? 0);
   o.rc = RES.map((k) => s.resourseCurrent?.[k] ?? 0);
   o.rn = RES.map((k) => s.resourseNeed?.[k] ?? 100);
@@ -70,6 +73,9 @@ function unpackSite(s) {
   };
   if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
     out.route = { resource: s.route.resource, targets: [...s.route.targets] };
+  }
+  if (Array.isArray(s.governors) && s.governors.length) {
+    out.governors = s.governors;
   }
   if (s.factionId > 0) out.factionId = s.factionId;
   out.policy = cityPolicy(out);
@@ -461,6 +467,8 @@ function validImport(g) {
     if (!named(c.name) || !number(c.humans) || !number(c.growth) || !number(c.altar) ||
         !bag(c.resourseLevel) || !bag(c.resourseCurrent) || !bag(c.resourseNeed) ||
         RES.some(k=>c.resourseNeed[k] <= 0)) return false;
+    if (c.governors !== undefined && (!Array.isArray(c.governors) || !entities(c.governors) ||
+        !c.governors.every(h => unit(h) && h.groupId === 0))) return false;
     c.policy = cityPolicy(c);
     if (c.capital) c.hub = false;
   }

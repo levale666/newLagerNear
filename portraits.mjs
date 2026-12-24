@@ -63,6 +63,10 @@ export function restorePortraits(g) {
       return false;
   }
   if (!g.heroes.every(h => portraits[h.sex]?.includes(h.portrait))) return false;
+  for (const s of g.sites || []) {
+    if (Array.isArray(s.governors) && !s.governors.every(h => portraits[h.sex]?.includes(h.portrait)))
+      return false;
+  }
   for (const unit of g.battle?.units ?? []) {
     if (unit.groupId !== 1) continue;
     const hero = g.heroes.find(h => h.id === unit.id);

@@ -25,6 +25,7 @@ import {
   armourName,
   roleName,
   recruitmentCost,
+  xpForLevel,
 } from "./hero.mjs";
 
 const navs = () => [
@@ -385,14 +386,37 @@ export function tutorial(g) {
         ) +
         "</div>";
 }
-function cityOverview(g,c) {
-  const fort = c.resourseLevel.gems, guard = W.defence(g,c)-fort;
-  const detail = t("Гарнизон + укрепления","Garrison + fortifications");
-  const reason = J.townBlock(g,c);
-  return '<div class="town-stock"><span>' + icon("people",16) + c.humans +
-    t(" · рост +"," · growth +") + (c.growth + c.resourseLevel.wood) + t(" с едой"," with food") +
-    '</span><span title="'+detail+'">' + icon("shield",16) + (guard+fort) + " ("+guard+" + "+fort+")</span></div>" +
-    J.development(g,c) + (reason ? '<div class="risk">'+reason+'</div>' : "");
+function cityOverview(g, c) {
+  const def = W.cityDefenceBreakdown(g, c);
+  const detail = t(
+    "Оборона: Отряды + Управленцы + Укрепления (нажмите для подробностей)",
+    "Defence: Companies + Governors + Fortifications (click for details)",
+  );
+  const reason = J.townBlock(g, c);
+  return (
+    '<div class="town-stock"><span>' +
+    icon("people", 16) +
+    c.humans +
+    t(" · рост +", " · growth +") +
+    W.cityGrowthPerDay(g, c) +
+    t(" с едой", " with food") +
+    '</span><button type="button" class="def-pill-btn" data-act="cityDefense:' +
+    c.id +
+    '" title="' +
+    esc(detail) +
+    '">' +
+    icon("shield", 16) +
+    def.total +
+    " (" +
+    def.troops +
+    " + " +
+    def.governors +
+    " + " +
+    def.walls +
+    ")</button></div>" +
+    J.development(g, c) +
+    (reason ? '<div class="risk">' + reason + "</div>" : "")
+  );
 }
 function scryResult(g) {
   const p = W.party(g);
@@ -1246,7 +1270,7 @@ export function mapView(g, ui, overlay = "", plan) {
               " ×" +
               g.rich[W.idx(sel.x, sel.y, g)] / 5 +
               t(" · логистика ", " · logistics ") +
-              s.resourseLevel.stones +
+              W.effectiveFacilityLevel(g, s, "stones") +
               t(" · обзор ", " · vision ") +
               W.cityVision(s)
             : s?.type === "ruins"
@@ -1551,7 +1575,35 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
           "Завести нового героя с талантами родителей · в городе ",
           "Raise a new hero with parents' talents · in town ",
         ) + W.garrison(g, target).length,
-      );
+      ) +
+      (() => {
+        const govs = W.governorsOf(target);
+        const maxSlots = W.governorSlots(target);
+        const sumLv = W.governorLevelSum(target);
+        const keyRes = W.RES[W.tile(g, target)];
+        const fName = W.NAMES.facilities[W.RES.indexOf(keyRes)][lang === "ru" ? 0 : 1];
+        return card(
+          "governors:" + target.id,
+          t("Управленцы", "Governors"),
+          "star",
+          sumLv > 0
+            ? "+" +
+                sumLv +
+                " " +
+                fName +
+                " · +" +
+                sumLv +
+                t(" рост · +", " growth · +") +
+                sumLv +
+                t(" обор.", " def")
+            : t(
+                "Назначить героев из отряда · бонус к постройке, росту и обороне",
+                "Assign heroes from company · boosts facility, growth & defence",
+              ),
+          govs.length + " / " + maxSlots,
+          !!g.battle,
+        );
+      })();
   } else {
     const rCost = W.remoteRecruitCost(g, target);
     const rErr = W.canRemoteRecruit(g, target.id);
@@ -1561,15 +1613,34 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
           "Создаст новый отряд с 1 героем в этом поселении · −10% запасов · −1 жит.",
           "Creates a new company with 1 hero at this town · −10% stocks · −1 pop",
         );
-    primary = card(
-      "remoteRecruit:" + target.id,
-      t("Нанять рекрута", "Recruit a hero"),
-      "people",
-      rDesc,
-      rCost.gold.toLocaleString(lang) + " " + t("з.", "g"),
-      !!rErr,
-      W.captured(g) && !rErr ? "priority" : "",
-    );
+    const govs = W.governorsOf(target);
+    const maxSlots = W.governorSlots(target);
+    const sumLv = W.governorLevelSum(target);
+    primary =
+      card(
+        "remoteRecruit:" + target.id,
+        t("Нанять рекрута", "Recruit a hero"),
+        "people",
+        rDesc,
+        rCost.gold.toLocaleString(lang) + " " + t("з.", "g"),
+        !!rErr,
+        W.captured(g) && !rErr ? "priority" : "",
+      ) +
+      card(
+        "governors:" + target.id,
+        t("Управленцы", "Governors"),
+        "star",
+        sumLv > 0
+          ? t("Суммарный уровень: +", "Total level: +") +
+              sumLv +
+              t(" · для назначения нужен отряд в городе", " · bring a company here to assign/recall")
+          : t(
+              "Для назначения управленцев приведите отряд в это поселение",
+              "Bring a company into this settlement to assign governors",
+            ),
+        govs.length + " / " + maxSlots,
+        false,
+      );
   }
   const lv = W.townLevel(target);
   const metroR = W.METROPOLIS_MAX_RADIUS;
@@ -1687,7 +1758,7 @@ function routesPanel(g, ui, city, list) {
     esc(W.siteName(city, lang)) +
     " · " +
     t("Логистика ", "Logistics ") +
-    city.resourseLevel.stones +
+    W.effectiveFacilityLevel(g, city, "stones") +
     "</h3><small>" +
     t(
       "Отметьте ресурс и города-получатели — изменения сохраняются сразу. Отправитель не тратит выбранный ресурс на свои улучшения и не распыляет его по общей сети.",
@@ -1796,7 +1867,10 @@ function routesPanel(g, ui, city, list) {
           : t("Вне радиуса · нужна логистика ", "Out of range · needs logistics ") +
             Math.max(2, d) +
             t(" (сейчас ", " (now ") +
-            Math.max(city.resourseLevel.stones, c.resourseLevel.stones) +
+            Math.max(
+              W.effectiveFacilityLevel(g, city, "stones"),
+              W.effectiveFacilityLevel(g, c, "stones"),
+            ) +
             ")") +
         "</small></span></button>" +
         ib("showCity:" + c.id, t("Показать на карте", "Show on map"), "pin") +
@@ -2108,7 +2182,9 @@ export function cityDetail(g, c) {
   const facility = (k) => {
     const i = W.RES.indexOf(k),
       stock = c.resourseCurrent[k],
-      need = c.resourseNeed[k];
+      need = c.resourseNeed[k],
+      effLv = W.effectiveFacilityLevel(g, c, k),
+      govAdd = effLv - level[k];
     const hint =
       stock >= need && !J.townBlock(g, c)
         ? t("Сейчас запасов хватает", "Enough in stock now")
@@ -2117,7 +2193,9 @@ export function cityDetail(g, c) {
       '<div class="supply-track">' +
       labelLine(
         W.NAMES.facilities[i][lang === "ru" ? 0 : 1],
-        t("ур. ", "Lv. ") + level[k],
+        t("ур. ", "Lv. ") +
+          level[k] +
+          (govAdd > 0 ? ' <span class="gov-plus">+' + govAdd + "</span>" : ""),
       ) +
       meter(stock, need) +
       "<small>" +
@@ -2131,6 +2209,8 @@ export function cityDetail(g, c) {
       "</small></div>"
     );
   };
+  const def = W.cityDefenceBreakdown(g, c);
+  const govs = W.governorsOf(c);
   const policy = c.policy || W.cityPolicy(c);
   const cheap = W.RES.find(k => policy[k] === 0.5), costly = W.RES.find(k => policy[k] === 2);
   const post = g.militia.filter(m=>m.cityId === c.id).reduce((n,m)=>n+m.level,0);
@@ -2163,7 +2243,27 @@ export function cityDetail(g, c) {
     "</h3></div>" +
     labelLine(t("Уровень поселения", "Settlement level"), W.townLevel(c)) +
     labelLine(t("Жители", "Inhabitants"), c.humans) +
-    labelLine(t("Гарнизон + укрепления","Garrison + fortifications"), (W.defence(g,c)-level.gems) + " + " + level.gems + " = " + W.defence(g,c)) +
+    '<div class="line"><span>' +
+    t("Оборона (отряды + упр. + стены)", "Defence (co. + gov. + walls)") +
+    '</span><button type="button" class="def-pill-btn" data-act="cityDefense:' +
+    c.id +
+    '" title="' +
+    esc(t("Нажмите для подробного расчёта обороны", "Click for full defence breakdown")) +
+    '"><b>' +
+    def.total +
+    " (" +
+    def.troops +
+    " + " +
+    def.governors +
+    " + " +
+    def.walls +
+    ")</b></button></div>" +
+    (govs.length
+      ? labelLine(
+          t("Управленцы", "Governors"),
+          govs.length + " / " + W.governorSlots(c) + " (+" + W.governorLevelSum(c) + " " + t("ур.", "Lv.") + ")",
+        )
+      : "") +
     labelLine(t("Ополчение на постах","Militia on duty"), post * 10 + t(" чел. · сила "," people · strength ") + post) +
     (metro && metro.radius > 0
       ? labelLine(
@@ -2204,7 +2304,7 @@ export function cityDetail(g, c) {
       : "") +
     labelLine(
       t("Прирост населения (при еде)", "Population growth (when fed)"),
-      "+" + (c.growth + level.wood),
+      "+" + W.cityGrowthPerDay(g, c),
     ) +
     (c.capital
       ? labelLine(t("Режим", "Mode"), t("Центр снабжения", "Supply focus"))
@@ -4179,6 +4279,10 @@ export function guide(page = "basics") {
         "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",
         "Ancient & Grand ruins: new worlds spawn ruins on rich biome clusters (×3 and ×5). Standing on a ruins tile lets a company restore 3 (Lv. 8/6/6) or 5 (Lv. 20/16/12) linked settlements at once. Kingdoms settling on the tile overwrite the ruins.",
       ) +
+      txt(
+        "Управленцы: в поселение можно назначить героев из стоящего в нём отряда (1 слот до 100 ур. города, 2 слота до 200 ур., 3 слота от 200 ур.). Уровень управленцев прибавляется к ключевой постройке биома (не повышая базовый уровень города и цены улучшений), к приросту населения и к обороне города. При каждом повышении уровня города каждый управленец получает ⌊уровень города / 10⌋ опыта. Снаряжение автоматически снимается на склад; забрать управленца обратно в отряд можно не раньше чем через max(10, уровень) дней. Управленцы остаются в своём мире при переходах, а при падении города не погибают, а собираются в отряд (или попадают в плен, если город разрушен врагом).",
+        "Governors: heroes from a company standing in your settlement can be assigned as governors (1 slot below town Lv. 100, 2 slots below 200, 3 slots at 200+). Their levels add to the town’s key biome facility (without raising base town level or upgrade costs), population growth, and city defence. Each time the town gains a level, every governor earns ⌊town level / 10⌋ XP. Equipped gear moves to Storage automatically, and a governor can only be recalled to a company here after max(10, level) days. Governors stay in their world on jumps and never die when a town falls — they form a company on the ruins (or are captured if razed by foes).",
+      ) +
       "</details>";
   if (page === "realms") body =
     txt("Нажмите «Границы» на панели карты или у любого чужого города, чтобы увидеть границы всех королевств сразу. Строительство внутри чужого контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
@@ -4588,6 +4692,316 @@ export function epochEventDialog(g, ev) {
     (extra ? '<p class="ee-extra">' + esc(extra) + "</p>" : "") +
     '<div class="dialog-actions confirm-actions">' +
     actions +
+    "</div></div>"
+  );
+}
+
+export function cityDefenseDialog(g, cityId) {
+  const c = (g.sites || []).find((s) => s.type === "city" && s.id === Number(cityId));
+  if (!c) return "";
+  const d = W.cityDefenceBreakdown(g, c);
+  const byParty = new Map();
+  for (const h of d.troopHeroes) {
+    const arr = byParty.get(h.partyId) || [];
+    arr.push(h);
+    byParty.set(h.partyId, arr);
+  }
+  const troopRows = [...byParty.entries()]
+    .map(([pid, list]) => {
+      const p = g.parties.find((q) => q.id === pid);
+      const sumLv = list.reduce((a, h) => a + Math.max(0, h.level || 0), 0);
+      return (
+        '<div class="def-list-row"><span>' +
+        esc(p ? W.partyName(p, lang) : "#" + pid) +
+        " (" +
+        list.length +
+        " " +
+        t("жив.", "alive") +
+        ")</span><b>+" +
+        sumLv +
+        "</b></div>"
+      );
+    })
+    .join("");
+  const govRows = d.governorHeroes
+    .map(
+      (h) =>
+        '<div class="def-list-row"><span>' +
+        esc(heroName(h, lang)) +
+        "</span><b>+" +
+        (h.level || 0) +
+        "</b></div>",
+    )
+    .join("");
+  return (
+    '<div class="def-breakdown">' +
+    '<div class="def-total-box">' +
+    "<div><small>" +
+    t("Отряды", "Companies") +
+    "</small><b>" +
+    d.troops +
+    "</b></div>" +
+    "<div><small>" +
+    t("Управленцы", "Governors") +
+    "</small><b>" +
+    d.governors +
+    "</b></div>" +
+    "<div><small>" +
+    t("Укрепления", "Fortifications") +
+    "</small><b>" +
+    d.walls +
+    "</b></div>" +
+    '<div class="is-total"><small>' +
+    t("Итого", "Total") +
+    "</small><b>" +
+    d.total +
+    "</b></div></div>" +
+    '<section class="def-section"><h4>' +
+    t("1. Отряды в городе (живые герои)", "1. Companies in town (living heroes)") +
+    '</h4><div class="def-list">' +
+    (troopRows ||
+      '<small>' + t("В городе нет живых героев отрядов.", "No living company heroes in this town.") + "</small>") +
+    "</div></section>" +
+    '<section class="def-section"><h4>' +
+    t("2. Управленцы поселения", "2. Settlement governors") +
+    '</h4><div class="def-list">' +
+    (govRows ||
+      '<small>' + t("Управленцы не назначены.", "No governors assigned.") + "</small>") +
+    "</div></section>" +
+    '<section class="def-section"><h4>' +
+    t("3. Укрепления (Самоцветы)", "3. Fortifications (Gems)") +
+    '</h4><div class="def-list">' +
+    '<div class="def-list-row"><span>' +
+    t("Базовый уровень обороны", "Base fortification level") +
+    "</span><b>+" +
+    d.baseWalls +
+    "</b></div>" +
+    (d.govWalls > 0
+      ? '<div class="def-list-row"><span>' +
+        t("Бонус управленцев (биом Река)", "Governor bonus (River biome)") +
+        '</span><b class="gov-plus">+' +
+        d.govWalls +
+        "</b></div>"
+      : "") +
+    "</div></section>" +
+    '<div class="dialog-actions confirm-actions">' +
+    btn("close", t("Закрыть", "Close"), "", "soft") +
+    "</div></div>"
+  );
+}
+
+export function governorsDialog(g, cityId) {
+  const c = W.cities(g).find((s) => s.id === Number(cityId));
+  if (!c) return "";
+  const p = W.party(g);
+  const local = !!(p && !W.isShadow(p) && W.distance(p, c) === 0 && !W.blockingEnemy(g, p));
+  const govs = W.governorsOf(c);
+  const maxSlots = W.governorSlots(c);
+  const sumLv = W.governorLevelSum(c);
+  const lv = W.townLevel(c);
+  const keyRes = W.RES[W.tile(g, c)];
+  const keyIdx = W.RES.indexOf(keyRes);
+  const fName = W.NAMES.facilities[keyIdx][lang === "ru" ? 0 : 1];
+  const xpPerUp = Math.floor(lv / 10);
+
+  const summary =
+    '<div class="gov-summary-bar">' +
+    "<span>" +
+    t("Слоты: ", "Slots: ") +
+    "<b>" +
+    govs.length +
+    " / " +
+    maxSlots +
+    "</b> <small>(" +
+    t("<100 → 1 · 100+ → 2 · 200+ → 3", "<100 → 1 · 100+ → 2 · 200+ → 3") +
+    ")</small></span>" +
+    "<span>" +
+    t("Бонусы: ", "Bonuses: ") +
+    "<b>+" +
+    sumLv +
+    " " +
+    esc(fName) +
+    " · +" +
+    sumLv +
+    t(" рост · +", " growth · +") +
+    sumLv +
+    t(" обор.", " def") +
+    "</b></span>" +
+    "<span>" +
+    t("Опыт за ап города: ", "XP per town Lv: ") +
+    "<b>+" +
+    xpPerUp +
+    "</b></span>" +
+    "</div>";
+
+  const assignedCards = govs.length
+    ? '<div class="gov-grid">' +
+      govs
+        .map((h) => {
+          const need = xpForLevel(h);
+          const leftDays = Math.max(0, (h.governorUnlockDay || 0) - g.day);
+          const canRecall = local && leftDays === 0 && !g.battle;
+          return (
+            '<div class="gov-card is-assigned">' +
+            portrait(h) +
+            '<div class="gov-card-info"><b>' +
+            esc(heroName(h, lang)) +
+            " · " +
+            t("ур. ", "Lv. ") +
+            (h.level || 0) +
+            "</b><small>" +
+            "+" +
+            (h.level || 0) +
+            " " +
+            esc(fName) +
+            " · +" +
+            (h.level || 0) +
+            t(" рост · +", " growth · +") +
+            (h.level || 0) +
+            t(" обор.", " def") +
+            "</small><small>" +
+            t("Опыт: ", "XP: ") +
+            (h.currentExp || 0) +
+            " / " +
+            need +
+            "</small></div>" +
+            '<div class="gov-card-act">' +
+            (leftDays > 0
+              ? '<span class="gov-lock-pill" title="' +
+                esc(
+                  t(
+                    "Можно забрать в отряд с дня " + h.governorUnlockDay,
+                    "Can be recalled from day " + h.governorUnlockDay,
+                  ),
+                ) +
+                '">' +
+                t("Ещё ", "Left ") +
+                leftDays +
+                t(" дн.", " d") +
+                "</span>"
+              : local
+                ? btn(
+                    "recallGovernor:" + c.id + ":" + h.id,
+                    t("В отряд", "Recall"),
+                    "undo",
+                    "soft",
+                    canRecall ? "" : "disabled",
+                  )
+                : '<span class="gov-lock-pill">' +
+                  t("Готов к выводу", "Ready to recall") +
+                  "</span>") +
+            "</div></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    : '<p class="dm-empty">' +
+      t("В этом поселении пока нет управленцев.", "No governors assigned to this settlement yet.") +
+      "</p>";
+
+  let assignSection = "";
+  if (local) {
+    const localParties = g.parties
+      .filter((q) => !W.isShadow(q) && W.distance(q, c) === 0 && !W.blockingEnemy(g, q))
+      .sort((a, b) => (a.id === p.id ? -1 : b.id === p.id ? 1 : a.id - b.id));
+    const candidates = [];
+    for (const q of localParties) {
+      const team = W.crew(g, q.id)
+        .slice()
+        .sort((a, b) => (b.level || 0) - (a.level || 0) || a.id - b.id);
+      for (const h of team) candidates.push({ h, q, teamLen: team.length });
+    }
+    const slotsFree = govs.length < maxSlots;
+    assignSection =
+      '<h4 class="gov-section-title">' +
+      t("Назначить героя из отрядов в городе", "Assign a hero from companies in town") +
+      "</h4>" +
+      (!slotsFree
+        ? '<p class="dm-empty">' +
+          t(
+            "Все слоты заняты. Повысьте уровень города до 100 (2 слота) или 200 (3 слота).",
+            "All slots occupied. Raise town level to 100 (2 slots) or 200 (3 slots).",
+          ) +
+          "</p>"
+        : '<div class="gov-grid">' +
+          candidates
+            .map(({ h, q, teamLen }) => {
+              const term = W.governorTermDays(h);
+              const hasGear = !!(h.weapon?.id || h.armour?.id);
+              const willDisband = teamLen <= 1;
+              const blockedLast = willDisband && !W.hasOtherFreeSurfaceParty(g, q);
+              const notes = [];
+              if (hasGear)
+                notes.push(t("вещи → на склад", "gear → Storage"));
+              if (willDisband)
+                notes.push(
+                  blockedLast
+                    ? t("последний отряд!", "last company!")
+                    : t("отряд распустится", "company disbands"),
+                );
+              return (
+                '<div class="gov-card">' +
+                portrait(h) +
+                '<div class="gov-card-info"><b>' +
+                esc(heroName(h, lang)) +
+                " · " +
+                t("ур. ", "Lv. ") +
+                (h.level || 0) +
+                "</b><small>" +
+                esc(W.partyName(q, lang)) +
+                " · +" +
+                (h.level || 0) +
+                " " +
+                esc(fName) +
+                " / " +
+                t("рост", "growth") +
+                " / " +
+                t("обор.", "def") +
+                " · " +
+                t("срок ", "term ") +
+                term +
+                t(" дн.", " d") +
+                "</small>" +
+                (notes.length
+                  ? '<small class="gov-warn">' + esc(notes.join(" · ")) + "</small>"
+                  : "") +
+                '</div><div class="gov-card-act">' +
+                btn(
+                  "assignGovernor:" + c.id + ":" + h.id,
+                  t("Назначить", "Assign"),
+                  "star",
+                  "primary",
+                  blockedLast || g.battle ? "disabled" : "",
+                ) +
+                "</div></div>"
+              );
+            })
+            .join("") +
+          "</div>");
+  } else {
+    assignSection =
+      '<p class="dm-empty">' +
+      t(
+        "Приведите отряд в это поселение, чтобы назначать управленцев или забирать их обратно по истечении срока.",
+        "Bring a company into this settlement to assign governors or recall them once their term ends.",
+      ) +
+      "</p>";
+  }
+
+  return (
+    '<div class="gov-dialog">' +
+    summary +
+    '<h4 class="gov-section-title">' +
+    t("Назначенные управленцы", "Assigned governors") +
+    " (" +
+    govs.length +
+    " / " +
+    maxSlots +
+    ")</h4>" +
+    assignedCards +
+    assignSection +
+    '<div class="dialog-actions confirm-actions">' +
+    btn("close", t("Закрыть", "Close"), "", "soft") +
     "</div></div>"
   );
 }

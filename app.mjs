@@ -26,6 +26,7 @@ import {
   magicView,
   kingdomsView,
   kingdomDossierDialog, warTable, bribeButton, bribeListDialog,
+  cityDefenseDialog, governorsDialog,
   restoreVeilDialog, epochEventDialog,
   guide,
   cityAt,
@@ -1104,6 +1105,29 @@ function drawDialog() {
       title = t("Дары королевствам", "Gifts to kingdoms");
       body = bribeListDialog(g, ui);
       break;
+    case "cityDefense": {
+      const cid = ui.defenseCityId;
+      const c = (g.sites || []).find((s) => s.type === "city" && s.id === cid);
+      if (!c) {
+        close();
+        return;
+      }
+      title = t("Оборона · ", "Defence · ") + W.siteName(c, lang);
+      body = cityDefenseDialog(g, c.id);
+      break;
+    }
+    case "governors": {
+      const cid = ui.governorCityId;
+      const c = W.cities(g).find((s) => s.id === cid);
+      if (!c) {
+        close();
+        return;
+      }
+      wide = true;
+      title = t("Управленцы · ", "Governors · ") + W.siteName(c, lang);
+      body = governorsDialog(g, c.id);
+      break;
+    }
     case "confirmImport": {
       const save = pendingSave.current;
       title = t("Загрузить поход?", "Load expedition?");
@@ -1906,6 +1930,18 @@ function drawDialog() {
             ) +
             "</p>"
           : "") +
+        (W.governorsOf(c).length
+          ? "<p>" +
+            t(
+              "В поселении есть управленцы (" +
+                W.governorsOf(c).length +
+                ") — они соберутся в отдельный отряд на этой клетке.",
+              "This town has governors (" +
+                W.governorsOf(c).length +
+                ") — they will form a separate company on this tile.",
+            ) +
+            "</p>"
+          : "") +
         '<div class="dialog-actions confirm-actions">' +
         btn("confirmAbandonCity:" + c.id, t("Покинуть поселение", "Abandon settlement"), "cross", "danger") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +
@@ -2415,6 +2451,32 @@ function action(value) {
     case "bribeList":
       modal(key);
       return;
+    case "cityDefense":
+      ui.defenseCityId = Number(arg);
+      modal("cityDefense");
+      return;
+    case "governors":
+      ui.governorCityId = Number(arg);
+      modal("governors");
+      return;
+    case "assignGovernor": {
+      const r = W.assignGovernor(g, Number(arg), Number(extra));
+      if (showResult(r)) {
+        persist();
+        render();
+        if (ui.modal === "governors") drawDialog();
+      }
+      return;
+    }
+    case "recallGovernor": {
+      const r = W.recallGovernor(g, Number(arg), Number(extra));
+      if (showResult(r)) {
+        persist();
+        render();
+        if (ui.modal === "governors") drawDialog();
+      }
+      return;
+    }
     case "border":
       ui.border = !ui.border;
       for (const el of screen.querySelectorAll('[data-act^="border:"]'))

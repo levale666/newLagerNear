@@ -120,8 +120,17 @@ export const orderByStats = (a, b) =>
   Number(!!b.demonic) - Number(!!a.demonic) ||
   compareStats(a, b) ||
   b.id - a.id;
-export const smiths = g => g.sites.filter(c => c.type === "city" && !(c.factionId > 0) && c.resourseLevel.ore > 0);
-export const maximum = g => smiths(g).reduce((n, c) => Math.max(n, c.resourseLevel.ore), 0);
+function effectiveOre(g, c) {
+  let lv = c?.resourseLevel?.ore || 0;
+  if (!c || c.factionId > 0 || !Array.isArray(c.governors) || !c.governors.length) return lv;
+  const n = g?.size || 100;
+  if (g?.terrain?.[(c.y - 1) * n + (c.x - 1)] === 4) {
+    for (const h of c.governors) lv += Math.max(0, h?.level || 0);
+  }
+  return lv;
+}
+export const smiths = g => g.sites.filter(c => c.type === "city" && !(c.factionId > 0) && effectiveOre(g, c) > 0);
+export const maximum = g => smiths(g).reduce((n, c) => Math.max(n, effectiveOre(g, c)), 0);
 export const inTown = g => {
   const p = g.parties.find(q => q.id === g.selected);
   return !g.battle && !!p && !p.plane && g.sites.some(c => c.type === "city" && !(c.factionId > 0) && c.x === p.x && c.y === p.y);
@@ -134,7 +143,7 @@ export function kingdomPower(g) {
   const list = smiths(g)
     .map(c => ({
       c,
-      level: c.resourseLevel.ore,
+      level: effectiveOre(g, c),
       blocked:
         g.enemies.some(e => !e.plane && Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= 1) ||
         hostileArmies.some(a => Math.abs(a.x - c.x) + Math.abs(a.y - c.y) <= 1),
