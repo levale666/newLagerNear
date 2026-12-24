@@ -4986,3 +4986,95 @@ function governorsContent(g, c) {
     assignSection
   );
 }
+
+export function confirmAssignGovernorDialog(g, cityId, heroId) {
+  const c = W.cities(g).find((s) => s.id === Number(cityId));
+  const h = g.heroes.find((x) => x.id === Number(heroId));
+  if (!c || !h) return "";
+  const q = g.parties.find((p) => p.id === h.partyId);
+  const teamLen = q ? W.crew(g, q.id).length : 0;
+  const willDisband = teamLen <= 1;
+  const hasCargo = q ? W.sum(q.res) > 0 : false;
+  const hasWeapon = !!h.weapon?.id;
+  const hasArmour = !!h.armour?.id;
+  const lv = h.level || 0;
+  const term = W.governorTermDays(h);
+  const unlockDay = g.day + term;
+  const keyRes = W.RES[W.tile(g, c)];
+  const fName = W.NAMES.facilities[W.RES.indexOf(keyRes)][lang === "ru" ? 0 : 1];
+  const xpPerUp = Math.floor(W.townLevel(c) / 10);
+
+  const gains = [
+    "<b>+" + lv + "</b> " + esc(fName) + " <small>(" + t("без повышения базового уровня и цены улучшений", "without raising base town Lv. or upgrade costs") + ")</small>",
+    "<b>+" + lv + "</b> " + t("к ежедневному приросту населения", "to daily population growth"),
+    "<b>+" + lv + "</b> " + t("к обороне поселения", "to settlement defence"),
+    "<b>+" + xpPerUp + "</b> " + t("опыта управленцу за каждый новый уровень города", "XP to the governor per town level gained"),
+  ];
+  const terms = [
+    t(
+      "Герой покинет отряд «" + esc(q ? W.partyName(q, "ru") : "") + "» и будет <b>заблокирован в городе на " + term + " дн.</b> (до дня " + unlockDay + ") — забрать раньше нельзя.",
+      "The hero leaves \"" + esc(q ? W.partyName(q, "en") : "") + "\" and is <b>locked in this town for " + term + " days</b> (until day " + unlockDay + ") — cannot be recalled earlier.",
+    ),
+    t(
+      "При переходе в другой мир управленец <b>останется в этом городе</b> (в этом мире).",
+      "On jumping to another world, the governor <b>stays in this town</b> (in this world).",
+    ),
+  ];
+  if (hasWeapon || hasArmour) {
+    const parts = [
+      hasWeapon ? t("оружие", "weapon") : "",
+      hasArmour ? t("броня", "armour") : "",
+    ].filter(Boolean);
+    terms.push(
+      t(
+        "Надетая экипировка (" + parts.join(" и ") + ") будет <b>снята на склад Кузницы</b>.",
+        "Equipped gear (" + parts.join(" & ") + ") will be <b>moved to Forge Storage</b>.",
+      ),
+    );
+  }
+  if (willDisband) {
+    terms.push(
+      t(
+        "Это последний герой в отряде — <b>отряд будет распущен</b>" +
+          (hasCargo ? " (весь груз перейдёт на склад города)." : "."),
+        "This is the last hero in the company — <b>the company will be disbanded</b>" +
+          (hasCargo ? " (all cargo will be deposited in the town)." : "."),
+      ),
+    );
+  }
+
+  return (
+    '<div class="gov-confirm">' +
+    '<div class="gov-confirm-head">' +
+    portrait(h) +
+    "<div><b>" +
+    esc(heroName(h, lang)) +
+    " · " +
+    t("ур. ", "Lv. ") +
+    lv +
+    "</b><small>" +
+    esc(W.siteName(c, lang)) +
+    " · " +
+    terrainName(W.tile(g, c)) +
+    "</small></div></div>" +
+    '<section class="gov-confirm-box is-gain"><h4>' +
+    t("Что получит поселение", "What the settlement gains") +
+    "</h4><ul>" +
+    gains.map((s) => "<li>" + s + "</li>").join("") +
+    "</ul></section>" +
+    '<section class="gov-confirm-box is-warn"><h4>' +
+    t("Условия и ограничения", "Terms & trade-offs") +
+    "</h4><ul>" +
+    terms.map((s) => "<li>" + s + "</li>").join("") +
+    "</ul></section>" +
+    '<div class="dialog-actions confirm-actions">' +
+    btn(
+      "confirmAssignGovernor:" + c.id + ":" + h.id,
+      t("Подтвердить назначение", "Confirm assignment"),
+      "star",
+      "primary",
+    ) +
+    btn("close", t("Отмена", "Cancel"), "", "soft") +
+    "</div></div>"
+  );
+}

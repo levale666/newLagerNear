@@ -26,7 +26,7 @@ import {
   magicView,
   kingdomsView,
   kingdomDossierDialog, warTable, bribeButton, bribeListDialog,
-  cityDefenseDialog, governorsDialog,
+  cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
   restoreVeilDialog, epochEventDialog,
   guide,
   cityAt,
@@ -1126,6 +1126,18 @@ function drawDialog() {
       wide = true;
       title = t("Управленцы · ", "Governors · ") + W.siteName(c, lang);
       body = governorsDialog(g, c.id);
+      break;
+    }
+    case "confirmAssignGovernor": {
+      const req = ui.pendingGovernor;
+      const c = req && W.cities(g).find((s) => s.id === req.cityId);
+      const h = req && g.heroes.find((x) => x.id === req.heroId);
+      if (!c || !h) {
+        close();
+        return;
+      }
+      title = t("Назначить управленцем?", "Assign as governor?");
+      body = confirmAssignGovernorDialog(g, c.id, h.id);
       break;
     }
     case "confirmImport": {
@@ -2460,11 +2472,20 @@ function action(value) {
       modal("governors");
       return;
     case "assignGovernor": {
-      const r = W.assignGovernor(g, Number(arg), Number(extra));
+      ui.pendingGovernor = { cityId: Number(arg), heroId: Number(extra) };
+      modal("confirmAssignGovernor");
+      return;
+    }
+    case "confirmAssignGovernor": {
+      const cid = Number(arg) || ui.pendingGovernor?.cityId;
+      const hid = Number(extra) || ui.pendingGovernor?.heroId;
+      ui.pendingGovernor = null;
+      close();
+      if (!cid || !hid) return;
+      const r = W.assignGovernor(g, cid, hid);
       if (showResult(r)) {
         persist();
         render();
-        if (ui.modal === "governors") drawDialog();
       }
       return;
     }
