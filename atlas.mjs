@@ -1362,6 +1362,43 @@ export function mountMap(canvas, g, events) {
         ctx.stroke(o.path);
       }
       ctx.restore();
+      if (z <= 46) {
+        ctx.save();
+        const fontSize = clamp(Math.round(11.5 * factor), 10, 14);
+        ctx.font = "700 " + fontSize + 'px "Source Sans 3", sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const placed = [];
+        for (const o of outline) {
+          if (!o.seenCount || !o.name) continue;
+          const lx = sx(o.cx), ly = sy(o.cy);
+          if (lx < -80 || lx > w + 80 || ly < -30 || ly > h + 30) continue;
+          const label = o.name[lang] || o.name.ru || "";
+          if (!label) continue;
+          const tw = ctx.measureText(label).width + 14;
+          const th = fontSize + 8;
+          let py = ly;
+          for (const dy of [0, -th - 3, th + 3, -(th + 3) * 2, (th + 3) * 2]) {
+            const cy = ly + dy;
+            if (!placed.some((p) => Math.abs(p.x - lx) < (tw + p.w) / 2 + 4 && Math.abs(p.y - cy) < th + 2)) {
+              py = cy;
+              break;
+            }
+          }
+          placed.push({ x: lx, y: py, w: tw });
+          const war = isAtWar(g, o.id, 0);
+          ctx.fillStyle = "rgba(8, 17, 31, 0.86)";
+          ctx.strokeStyle = war ? "#ff5b77" : o.color;
+          ctx.lineWidth = war ? 2 : 1.4;
+          ctx.beginPath();
+          ctx.roundRect(lx - tw / 2, py - th / 2, tw, th, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = war ? "#ffd0d8" : "#f5ebd4";
+          ctx.fillText(label, lx, py + 0.5);
+        }
+        ctx.restore();
+      }
     } else outline = null;
     if (!inShadow && events.roads?.()) {
       ctx.save();

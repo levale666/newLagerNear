@@ -16,6 +16,11 @@ import {
 import * as Gear from "./gear.mjs";
 import { townName, townNameRegistry } from "./town-names.mjs";
 import {
+  KINGDOM_NAMES,
+  PALETTE,
+  pickKingdomName,
+  pickKingdomColor,
+  rebalanceKingdomColors,
   ensureKingdomState,
   kingdomById,
   factionCities,
@@ -43,6 +48,11 @@ import {
   kingdomsTurn,
 } from "./kingdoms.mjs";
 export {
+  KINGDOM_NAMES,
+  PALETTE,
+  pickKingdomName,
+  pickKingdomColor,
+  rebalanceKingdomColors,
   ensureKingdomState,
   kingdomById,
   factionCities,
@@ -67,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ah";
+export const VERSION = "0.15ba";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1235,6 +1245,8 @@ export function newGame(
     crisis: null,
     shadow: null,
     kingdoms: [],
+    usedKingdomNames: [],
+    paletteVersion: 2,
     nextKingdom: 1,
     armies: [],
     nextArmy: 1,
@@ -1489,8 +1501,8 @@ const FAIL = {
     "Kingdom distrust is already at zero — gold can only reduce distrust.",
   ),
   hegemon: pair(
-    "Империя-гегемон не принимает взяток.",
-    "The Hegemon Empire refuses all bribes.",
+    "Империя-гегемон не принимает даров.",
+    "The Hegemon Empire refuses all gifts.",
   ),
   pilgrimageSite: pair(
     "Приведите отряд в столицу одного из 3 крупнейших королевств (в мире с вами).",
@@ -2857,6 +2869,8 @@ function snapshotCurrentWorld(g) {
     shadow: g.shadow ? structuredClone(g.shadow) : null,
     reputation: g.reputation || 0,
     kingdoms: structuredClone(g.kingdoms || []),
+    usedKingdomNames: [...(g.usedKingdomNames || [])],
+    paletteVersion: g.paletteVersion ?? 2,
     armies: structuredClone(g.armies || []),
     nextKingdom: g.nextKingdom || 1,
     nextArmy: g.nextArmy || 1,
@@ -2897,6 +2911,10 @@ function restoreWorldSnapshot(g, snap) {
   g.shadow = snap.shadow ? structuredClone(snap.shadow) : null;
   g.reputation = Number.isSafeInteger(snap.reputation) ? snap.reputation : 0;
   g.kingdoms = structuredClone(snap.kingdoms || []);
+  g.usedKingdomNames = Array.isArray(snap.usedKingdomNames)
+    ? [...snap.usedKingdomNames]
+    : g.kingdoms.map((k) => k?.name?.en).filter(Boolean);
+  g.paletteVersion = Number.isInteger(snap.paletteVersion) ? snap.paletteVersion : 1;
   g.armies = structuredClone(snap.armies || []);
   g.nextKingdom = Math.max(g.nextKingdom || 1, snap.nextKingdom || 1);
   g.nextArmy = Math.max(g.nextArmy || 1, snap.nextArmy || 1);
@@ -2914,6 +2932,7 @@ function restoreWorldSnapshot(g, snap) {
   if (snap.scry) g.scry = { ...snap.scry };
   else delete g.scry;
   ensureExit(g);
+  rebalanceKingdomColors(g);
 }
 function failCrisis(g, lostCityName) {
   g.sites = g.sites.filter((s) => s.type !== "rift" && s.type !== "seal");
@@ -3171,6 +3190,8 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.shadow = null;
   g.reputation = 0;
   g.kingdoms = [];
+  g.usedKingdomNames = [];
+  g.paletteVersion = 2;
   g.armies = [];
   g.epoch = 0;
   g.epochDays = [0, null, null, null];

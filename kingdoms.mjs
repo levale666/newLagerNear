@@ -1,74 +1,267 @@
 // Age of Kingdoms: independent settlements, dynamic wars, soft protectorates,
 // kingdom armies, heraldic flags, and the full-screen political map.
 
-const KINGDOM_NAMES = [
-  ["Флиниган", "Flinigan"],
-  ["Вальден", "Walden"],
-  ["Кейрн", "Kairn"],
-  ["Остер", "Oster"],
-  ["Бранден", "Branden"],
-  ["Морейн", "Moraine"],
-  ["Торвальд", "Torvald"],
-  ["Вестмар", "Westmar"],
-  ["Альдер", "Alder"],
-  ["Ровен", "Rowen"],
-  ["Греймор", "Greymore"],
-  ["Корвин", "Corvin"],
-  ["Сторм", "Storm"],
-  ["Дарен", "Daren"],
-  ["Харт", "Hart"],
-  ["Сольвей", "Solvay"],
-  ["Кальдер", "Calder"],
-  ["Тарн", "Tarn"],
-  ["Веймар", "Weimar"],
-  ["Лорен", "Loren"],
-  ["Хальстен", "Halsten"],
-  ["Берген", "Bergen"],
-  ["Эштон", "Ashton"],
-  ["Морден", "Morden"],
-  ["Дорн", "Dorn"],
-  ["Кастель", "Castel"],
-  ["Верден", "Verden"],
-  ["Ривен", "Riven"],
-  ["Сорен", "Soren"],
-  ["Гаррик", "Garrick"],
-  ["Норден", "Norden"],
-  ["Фалькон", "Falcon"],
-  ["Арден", "Arden"],
-  ["Бретон", "Breton"],
-  ["Линден", "Linden"],
-  ["Марвен", "Marven"],
-  ["Орен", "Oren"],
-  ["Сейбл", "Sable"],
-  ["Тейлор", "Taylor"],
-  ["Вандер", "Vander"],
-  ["Ульрих", "Ulrich"],
-  ["Хейвен", "Haven"],
-  ["Зольден", "Zolden"],
-  ["Крейг", "Craig"],
-  ["Балмор", "Balmor"],
-  ["Даск", "Dusk"],
-  ["Ирвин", "Irwin"],
-  ["Кельвин", "Kelvin"],
-  ["Люцерн", "Lucerne"],
-  ["Меридан", "Meridan"],
-  ["Новак", "Novak"],
-  ["Орлов", "Orlov"],
-  ["Прайс", "Price"],
-  ["Равен", "Raven"],
-  ["Сталь", "Stahl"],
-  ["Томас", "Thomas"],
-  ["Фаррен", "Farren"],
-  ["Шторм", "Shtorm"],
-  ["Эйден", "Aiden"],
-  ["Ярвик", "Yarvik"],
+export const KINGDOM_NAMES = [
+  ["Флиниган", "Flinigan"], ["Вальден", "Walden"], ["Кейрн", "Kairn"], ["Остер", "Oster"],
+  ["Бранден", "Branden"], ["Морейн", "Moraine"], ["Торвальд", "Torvald"], ["Вестмар", "Westmar"],
+  ["Альдер", "Alder"], ["Ровен", "Rowen"], ["Греймор", "Greymore"], ["Корвин", "Corvin"],
+  ["Сторм", "Storm"], ["Дарен", "Daren"], ["Харт", "Hart"], ["Сольвей", "Solvay"],
+  ["Кальдер", "Calder"], ["Тарн", "Tarn"], ["Веймар", "Weimar"], ["Лорен", "Loren"],
+  ["Хальстен", "Halsten"], ["Берген", "Bergen"], ["Эштон", "Ashton"], ["Морден", "Morden"],
+  ["Дорн", "Dorn"], ["Кастель", "Castel"], ["Верден", "Verden"], ["Ривен", "Riven"],
+  ["Сорен", "Soren"], ["Гаррик", "Garrick"], ["Норден", "Norden"], ["Фалькон", "Falcon"],
+  ["Арден", "Arden"], ["Бретон", "Breton"], ["Линден", "Linden"], ["Марвен", "Marven"],
+  ["Орен", "Oren"], ["Сейбл", "Sable"], ["Тейлор", "Taylor"], ["Вандер", "Vander"],
+  ["Ульрих", "Ulrich"], ["Хейвен", "Haven"], ["Зольден", "Zolden"], ["Крейг", "Craig"],
+  ["Балмор", "Balmor"], ["Даск", "Dusk"], ["Ирвин", "Irwin"], ["Кельвин", "Kelvin"],
+  ["Люцерн", "Lucerne"], ["Меридан", "Meridan"], ["Новак", "Novak"], ["Орлов", "Orlov"],
+  ["Прайс", "Price"], ["Равен", "Raven"], ["Сталь", "Stahl"], ["Томас", "Thomas"],
+  ["Фаррен", "Farren"], ["Шторм", "Shtorm"], ["Эйден", "Aiden"], ["Ярвик", "Yarvik"],
+  ["Авалон", "Avalon"], ["Аверин", "Averin"], ["Агнар", "Agnar"], ["Адрик", "Adric"],
+  ["Айвен", "Iven"], ["Аларик", "Alaric"], ["Албан", "Alban"], ["Альбион", "Albion"],
+  ["Альвар", "Alvar"], ["Альдор", "Aldor"], ["Альмар", "Almar"], ["Альтен", "Alten"],
+  ["Амбер", "Amber"], ["Амброз", "Ambrose"], ["Анвин", "Anwin"], ["Андер", "Ander"],
+  ["Андор", "Andor"], ["Анжу", "Anjou"], ["Ансельм", "Anselm"], ["Антор", "Antor"],
+  ["Арвальд", "Arvald"], ["Аргон", "Argon"], ["Арлан", "Arlan"], ["Арлон", "Arlon"],
+  ["Армор", "Armor"], ["Арнольд", "Arnold"], ["Артур", "Arthur"], ["Аскан", "Askan"],
+  ["Астор", "Astor"], ["Астрид", "Astrid"], ["Атлан", "Atlan"], ["Аурен", "Auren"],
+  ["Баден", "Baden"], ["Байрон", "Byron"], ["Балдер", "Balder"], ["Балтон", "Balton"],
+  ["Бангор", "Bangor"], ["Барден", "Barden"], ["Барнет", "Barnet"], ["Барон", "Baron"],
+  ["Бастиан", "Bastian"], ["Белград", "Belgrad"], ["Белмонт", "Belmont"], ["Белфорт", "Belfort"],
+  ["Бервик", "Berwick"], ["Бернар", "Bernar"], ["Бертон", "Berton"], ["Биркен", "Birken"],
+  ["Блейн", "Blaine"], ["Болдуин", "Baldwin"], ["Болтон", "Bolton"], ["Бордер", "Border"],
+  ["Борин", "Borin"], ["Борланд", "Borland"], ["Босвел", "Boswell"], ["Бравен", "Braven"],
+  ["Бранд", "Brand"], ["Бреден", "Breden"], ["Бремен", "Bremen"], ["Брент", "Brent"],
+  ["Бриггс", "Briggs"], ["Бридон", "Bridon"], ["Брион", "Brion"], ["Броган", "Brogan"],
+  ["Брок", "Brock"], ["Брон", "Bron"], ["Бруно", "Bruno"], ["Брюгге", "Bruges"],
+  ["Валент", "Valent"], ["Валери", "Valery"], ["Валмор", "Valmor"], ["Валтор", "Valtor"],
+  ["Варвик", "Warwick"], ["Варден", "Warden"], ["Варин", "Varin"], ["Варна", "Varna"],
+  ["Вега", "Vega"], ["Велен", "Velen"], ["Велмар", "Velmar"], ["Велтон", "Velton"],
+  ["Венед", "Vened"], ["Вермонт", "Vermont"], ["Вернон", "Vernon"], ["Верон", "Veron"],
+  ["Вестер", "Wester"], ["Виборг", "Viborg"], ["Виктор", "Victor"], ["Вильден", "Wilden"],
+  ["Виндер", "Winder"], ["Винзор", "Windsor"], ["Вирен", "Viren"], ["Вискар", "Viskar"],
+  ["Волден", "Wolden"], ["Волмар", "Volmar"], ["Ворден", "Worden"], ["Ворен", "Voren"],
+  ["Гавейн", "Gawain"], ["Гален", "Galen"], ["Галлар", "Gallar"], ["Галтон", "Galton"],
+  ["Гамбург", "Hamburg"], ["Ганза", "Hansa"], ["Гарден", "Garden"], ["Гарлен", "Garlen"],
+  ["Гарнет", "Garnet"], ["Гарон", "Garon"], ["Гартон", "Garton"], ["Гастон", "Gaston"],
+  ["Гельдер", "Gelder"], ["Генрих", "Henrik"], ["Гент", "Ghent"], ["Герман", "Herman"],
+  ["Гидеон", "Gideon"], ["Гилберт", "Gilbert"], ["Глазго", "Glasgow"], ["Гленн", "Glenn"],
+  ["Годвин", "Godwin"], ["Голден", "Golden"], ["Гордон", "Gordon"], ["Горен", "Goren"],
+  ["Готард", "Gotthard"], ["Грант", "Grant"], ["Грегор", "Gregor"], ["Грей", "Grey"],
+  ["Грейсон", "Grayson"], ["Грим", "Grim"], ["Гросс", "Gross"], ["Густав", "Gustav"],
+  ["Даллас", "Dallas"], ["Далтон", "Dalton"], ["Дамир", "Damir"], ["Данбар", "Dunbar"],
+  ["Данвер", "Danver"], ["Данкан", "Duncan"], ["Данте", "Dante"], ["Дарвин", "Darwin"],
+  ["Дарион", "Darion"], ["Дарлен", "Darlen"], ["Дармонт", "Darmont"], ["Девон", "Devon"],
+  ["Дельмар", "Delmar"], ["Денвер", "Denver"], ["Дерби", "Derby"], ["Дерик", "Derrick"],
+  ["Джерси", "Jersey"], ["Довер", "Dover"], ["Долмар", "Dolmar"], ["Доминик", "Dominic"],
+  ["Дональд", "Donald"], ["Дорсет", "Dorset"], ["Дортон", "Dorton"], ["Драган", "Dragan"],
+  ["Дрейк", "Drake"], ["Дрезден", "Dresden"], ["Дублин", "Dublin"], ["Дюран", "Duran"],
+  ["Зальц", "Salz"], ["Зандер", "Zander"], ["Зигфрид", "Siegfried"], ["Зоран", "Zoran"],
+  ["Ивейн", "Ywain"], ["Ивор", "Ivor"], ["Идрик", "Idric"], ["Ильмар", "Ilmar"],
+  ["Ингвар", "Ingvar"], ["Ингрид", "Ingrid"], ["Инсбрук", "Innsbruck"], ["Иоганн", "Johann"],
+  ["Истар", "Istar"], ["Йорен", "Yoren"], ["Йорик", "Yorick"], ["Йорк", "York"],
+  ["Кавен", "Caven"], ["Кадир", "Kadir"], ["Казимир", "Casimir"], ["Кайзер", "Kaiser"],
+  ["Кайлен", "Kaelen"], ["Калеб", "Caleb"], ["Каллен", "Callen"], ["Камбер", "Camber"],
+  ["Камелот", "Camelot"], ["Кантон", "Canton"], ["Карден", "Carden"], ["Карлайл", "Carlisle"],
+  ["Карлов", "Karlov"], ["Кармар", "Karmar"], ["Карстен", "Karsten"], ["Картер", "Carter"],
+  ["Каспар", "Kaspar"], ["Кассиан", "Cassian"], ["Кедрин", "Cedrin"], ["Кейден", "Cayden"],
+  ["Келли", "Kelly"], ["Келмор", "Kelmor"], ["Келтон", "Kelton"], ["Кембридж", "Cambridge"],
+  ["Кендалл", "Kendall"], ["Кеннет", "Kenneth"], ["Кент", "Kent"], ["Кервин", "Kerwin"],
+  ["Керн", "Kern"], ["Кестрел", "Kestrel"], ["Киллиан", "Killian"], ["Кингсли", "Kingsley"],
+  ["Киран", "Kieran"], ["Кларенс", "Clarence"], ["Клауд", "Claude"], ["Клермон", "Clermont"],
+  ["Клифтон", "Clifton"], ["Кобленц", "Koblenz"], ["Кобург", "Coburg"], ["Кольмар", "Colmar"],
+  ["Конрад", "Konrad"], ["Корби", "Corby"], ["Корделл", "Cordell"], ["Кордон", "Cordon"],
+  ["Корнел", "Cornel"], ["Корсар", "Corsar"], ["Кортен", "Korten"], ["Краков", "Krakow"],
+  ["Крамер", "Kramer"], ["Кресент", "Crescent"], ["Кристен", "Kristen"], ["Кромвел", "Cromwell"],
+  ["Кронос", "Kronos"], ["Кроули", "Crowley"], ["Курланд", "Kurland"], ["Кэмерон", "Cameron"],
+  ["Лавен", "Laven"], ["Лазарь", "Lazar"], ["Лайон", "Lyon"], ["Ландер", "Lander"],
+  ["Ланкаст", "Lancast"], ["Лансель", "Lancel"], ["Ларсен", "Larsen"], ["Лауренц", "Laurenz"],
+  ["Леандр", "Leander"], ["Леви", "Levi"], ["Лестер", "Lester"], ["Ливер", "Liver"],
+  ["Лидс", "Leeds"], ["Лимар", "Limar"], ["Линкольн", "Lincoln"], ["Лион", "Lion"],
+  ["Логан", "Logan"], ["Локвуд", "Lockwood"], ["Ломар", "Lomar"], ["Лондон", "London"],
+  ["Лордэн", "Lorden"], ["Лотар", "Lothar"], ["Лука", "Luka"], ["Любек", "Lubeck"],
+  ["Людвиг", "Ludwig"], ["Люксем", "Luxem"], ["Магнус", "Magnus"], ["Майнц", "Mainz"],
+  ["Малверн", "Malvern"], ["Малкольм", "Malcolm"], ["Мальборк", "Malbork"], ["Мангейм", "Mannheim"],
+  ["Мандер", "Mander"], ["Марбург", "Marburg"], ["Мардон", "Mardon"], ["Марион", "Marion"],
+  ["Маркус", "Marcus"], ["Марлоу", "Marlowe"], ["Марсель", "Marseille"], ["Мартен", "Marten"],
+  ["Маршал", "Marshal"], ["Матиас", "Mathias"], ["Мелборн", "Melborn"], ["Мелвин", "Melvin"],
+  ["Мерлин", "Merlin"], ["Мерсер", "Mercer"], ["Мертон", "Merton"], ["Милан", "Milan"],
+  ["Милтон", "Milton"], ["Миран", "Miran"], ["Монблан", "Montblan"], ["Монро", "Monroe"],
+  ["Монфор", "Montfort"], ["Моравия", "Moravia"], ["Морган", "Morgan"], ["Морланд", "Morland"],
+  ["Моррис", "Morris"], ["Мортон", "Morton"], ["Мюнстер", "Munster"], ["Наварра", "Navarra"],
+  ["Нанси", "Nancy"], ["Нант", "Nantes"], ["Нарва", "Narva"], ["Нардон", "Nardon"],
+  ["Нассау", "Nassau"], ["Невилл", "Neville"], ["Нельсон", "Nelson"], ["Нестор", "Nestor"],
+  ["Николас", "Nicholas"], ["Нильсен", "Nielsen"], ["Норберт", "Norbert"], ["Норвич", "Norwich"],
+  ["Норман", "Norman"], ["Нортон", "Norton"], ["Норфолк", "Norfolk"], ["Ньюпорт", "Newport"],
+  ["Оберон", "Oberon"], ["Оден", "Oden"], ["Оксфорд", "Oxford"], ["Олаф", "Olaf"],
+  ["Олбан", "Olban"], ["Олден", "Olden"], ["Оливер", "Oliver"], ["Олмер", "Olmer"],
+  ["Олтон", "Olton"], ["Омар", "Omar"], ["Онслоу", "Onslow"], ["Оранж", "Orange"],
+  ["Орвик", "Orvik"], ["Орлан", "Orlan"], ["Орлеан", "Orleans"], ["Ормонд", "Ormond"],
+  ["Осборн", "Osborn"], ["Освальд", "Oswald"], ["Оскар", "Oscar"], ["Осрик", "Osric"],
+  ["Остин", "Austin"], ["Остранд", "Ostrand"], ["Отто", "Otto"], ["Палмер", "Palmer"],
+  ["Паркер", "Parker"], ["Парма", "Parma"], ["Пассау", "Passau"], ["Патрик", "Patrick"],
+  ["Пембрук", "Pembroke"], ["Перси", "Percy"], ["Перт", "Perth"], ["Пикард", "Picard"],
+  ["Плимут", "Plymouth"], ["Портер", "Porter"], ["Прага", "Prague"], ["Престон", "Preston"],
+  ["Прованс", "Provence"], ["Пруссия", "Prussia"], ["Рагнар", "Ragnar"], ["Радмир", "Radmir"],
+  ["Радомир", "Radomir"], ["Райдер", "Ryder"], ["Райлен", "Rylen"], ["Раймонд", "Raymond"],
+  ["Райнер", "Rainer"], ["Ральф", "Ralph"], ["Рамсей", "Ramsay"], ["Рандаль", "Randal"],
+  ["Ратбор", "Ratbor"], ["Реген", "Regen"], ["Регина", "Regina"], ["Редвуд", "Redwood"],
+  ["Редклиф", "Redcliff"], ["Редмонд", "Redmond"], ["Рейвен", "Rayven"], ["Реймс", "Reims"],
+  ["Рейнард", "Reynard"], ["Рейнолд", "Reynold"], ["Рейхен", "Reichen"], ["Рембран", "Rembran"],
+  ["Ренар", "Renar"], ["Ренвик", "Renwick"], ["Рендел", "Rendel"], ["Ренн", "Rennes"],
+  ["Рига", "Riga"], ["Риддик", "Riddick"], ["Ричмонд", "Richmond"], ["Ричард", "Richard"],
+  ["Роберт", "Robert"], ["Роган", "Rogan"], ["Родерик", "Roderick"], ["Роджер", "Roger"],
+  ["Роланд", "Roland"], ["Рольф", "Rolf"], ["Роман", "Roman"], ["Ромео", "Romeo"],
+  ["Рональд", "Ronald"], ["Росвел", "Roswell"], ["Росток", "Rostock"], ["Рочест", "Rochest"],
+  ["Руан", "Rouen"], ["Рубен", "Ruben"], ["Рудольф", "Rudolf"], ["Руперт", "Rupert"],
+  ["Руслан", "Ruslan"], ["Рутгер", "Rutger"], ["Савойя", "Savoy"], ["Саксон", "Saxon"],
+  ["Салерно", "Salerno"], ["Салмон", "Salmon"], ["Саммер", "Summer"], ["Сандер", "Sander"],
+  ["Сандор", "Sandor"], ["Санфорд", "Sanford"], ["Саргон", "Sargon"], ["Сассекс", "Sussex"],
+  ["Свен", "Sven"], ["Северин", "Severin"], ["Седрик", "Cedric"], ["Селвин", "Selwyn"],
+  ["Селдон", "Seldon"], ["Селтик", "Celtic"], ["Сенека", "Seneca"], ["Сигурд", "Sigurd"],
+  ["Сидней", "Sidney"], ["Сиена", "Siena"], ["Сильван", "Sylvan"], ["Симон", "Simon"],
+  ["Синклер", "Sinclair"], ["Скотт", "Scott"], ["Слейтер", "Slater"], ["Солбер", "Solber"],
+  ["Солден", "Solden"], ["Солмар", "Solmar"], ["Сомерс", "Somers"], ["Сорель", "Sorel"],
+  ["Спенсер", "Spencer"], ["Стаффор", "Staffor"], ["Стенли", "Stanley"], ["Стефан", "Stefan"],
+  ["Стирлин", "Stirlin"], ["Стоктон", "Stockton"], ["Стоун", "Stone"], ["Страсб", "Strasb"],
+  ["Стюарт", "Stuart"], ["Суррей", "Surrey"], ["Сэндвич", "Sandwich"], ["Табор", "Tabor"],
+  ["Тайвин", "Tywin"], ["Тайлер", "Tyler"], ["Тайрон", "Tyrone"], ["Талбот", "Talbot"],
+  ["Таллин", "Tallinn"], ["Талмар", "Talmar"], ["Танкред", "Tancred"], ["Тарвик", "Tarvik"],
+  ["Тардис", "Tardis"], ["Тарлен", "Tarlen"], ["Тармонт", "Tarmont"], ["Тартар", "Tartar"],
+  ["Тевтон", "Teuton"], ["Теодор", "Theodor"], ["Теорис", "Theoris"], ["Тироль", "Tyrol"],
+  ["Тобиас", "Tobias"], ["Толедо", "Toledo"], ["Томсон", "Thomson"], ["Торбин", "Torbin"],
+  ["Торгау", "Torgau"], ["Торден", "Torden"], ["Торин", "Thorin"], ["Торн", "Thorn"],
+  ["Торнтон", "Thornton"], ["Торстен", "Torsten"], ["Травис", "Travis"], ["Трент", "Trent"],
+  ["Тревор", "Trevor"], ["Трир", "Trier"], ["Тристан", "Tristan"], ["Тулуза", "Toulouse"],
+  ["Турин", "Turin"], ["Тюдор", "Tudor"], ["Тюринг", "Thuring"], ["Уайт", "White"],
+  ["Уилсон", "Wilson"], ["Уилтон", "Wilton"], ["Уиндем", "Wyndham"], ["Уинстон", "Winston"],
+  ["Уинтер", "Winter"], ["Уиррал", "Wirral"], ["Ульстер", "Ulster"], ["Умбрия", "Umbria"],
+  ["Уолтер", "Walter"], ["Уолтон", "Walton"], ["Уоррен", "Warren"], ["Уотер", "Water"],
+  ["Урбино", "Urbino"], ["Утрехт", "Utrecht"], ["Уэссекс", "Wessex"], ["Фабиан", "Fabian"],
+  ["Фалмер", "Falmer"], ["Фалмут", "Falmouth"], ["Фалтон", "Falton"], ["Фармер", "Farmer"],
+  ["Фарн", "Farn"], ["Феликс", "Felix"], ["Фенвик", "Fenwick"], ["Фентон", "Fenton"],
+  ["Фердина", "Ferdina"], ["Фернан", "Fernan"], ["Феррара", "Ferrara"], ["Филипп", "Philip"],
+  ["Финли", "Finley"], ["Финн", "Finn"], ["Фишер", "Fisher"], ["Фландр", "Flander"],
+  ["Флеминг", "Fleming"], ["Флетчер", "Fletcher"], ["Флинт", "Flint"], ["Флорен", "Floren"],
+  ["Фолкнер", "Faulkner"], ["Фолькер", "Volker"], ["Форд", "Ford"], ["Форман", "Forman"],
+  ["Форстер", "Forster"], ["Фостер", "Foster"], ["Франк", "Frank"], ["Фрейзер", "Fraser"],
+  ["Фрейя", "Freya"], ["Фридрих", "Friedrich"], ["Фризия", "Frisia"], ["Фримонт", "Fremont"],
+  ["Фултон", "Fulton"], ["Хаген", "Hagen"], ["Хадсон", "Hudson"], ["Хайленд", "Highland"],
+  ["Хайнрих", "Heinrich"], ["Халбер", "Halber"], ["Халден", "Halden"], ["Халл", "Hall"],
+  ["Халмар", "Halmar"], ["Хальвор", "Halvor"], ["Хаммер", "Hammer"], ["Ханно", "Hanno"],
+  ["Хантер", "Hunter"], ["Харбор", "Harbor"], ["Харви", "Harvey"], ["Харден", "Harden"],
+  ["Харди", "Hardy"], ["Харлан", "Harlan"], ["Харлоу", "Harlow"], ["Хармон", "Harmon"],
+  ["Харпер", "Harper"], ["Харрис", "Harris"], ["Харроу", "Harrow"], ["Хартфор", "Hartfor"],
+  ["Хастинг", "Hasting"], ["Хедвига", "Hedwig"], ["Хейден", "Hayden"], ["Хейл", "Hale"],
+  ["Хектор", "Hector"], ["Хелль", "Hell"], ["Хелм", "Helm"], ["Хендон", "Hendon"],
+  ["Херберт", "Herbert"], ["Херфорд", "Herford"], ["Хессен", "Hessen"], ["Хильде", "Hilde"],
+  ["Ховард", "Howard"], ["Хоган", "Hogan"], ["Холден", "Holden"], ["Холланд", "Holland"],
+  ["Холмс", "Holmes"], ["Холт", "Holt"], ["Хорват", "Horvat"], ["Хорн", "Horn"],
+  ["Хортон", "Horton"], ["Хьюберт", "Hubert"], ["Хьюго", "Hugo"], ["Цвикау", "Zwickau"],
+  ["Цезарь", "Caesar"], ["Целль", "Zell"], ["Цербст", "Zerbst"], ["Циттау", "Zittau"],
+  ["Цюрих", "Zurich"], ["Чарльз", "Charles"], ["Честер", "Chester"], ["Швабия", "Swabia"],
+  ["Шверин", "Schwerin"], ["Шеффилд", "Sheffield"], ["Шлезвиг", "Schleswig"], ["Шпайер", "Speyer"],
+  ["Штайн", "Stein"], ["Штирия", "Styria"], ["Штраус", "Strauss"], ["Штутг", "Stuttg"],
+  ["Эбер", "Eber"], ["Эвальд", "Ewald"], ["Эван", "Evan"], ["Эверест", "Everest"],
+  ["Эверин", "Everin"], ["Эгберт", "Egbert"], ["Эдгар", "Edgar"], ["Эдвин", "Edwin"],
+  ["Эдинб", "Edinb"], ["Эдмонд", "Edmond"], ["Эдуард", "Edward"], ["Эйвар", "Eivar"],
+  ["Эйнар", "Einar"], ["Эйрик", "Eirik"], ["Эйр", "Ayr"], ["Экхарт", "Eckhart"],
+  ["Элвин", "Elwin"], ["Элден", "Elden"], ["Элдрик", "Eldric"], ["Элиас", "Elias"],
+  ["Элиот", "Eliot"], ["Эллард", "Ellard"], ["Эллис", "Ellis"], ["Элмар", "Elmar"],
+  ["Элтон", "Elton"], ["Эльба", "Elba"], ["Эльзас", "Alsace"], ["Эмерик", "Emeric"],
+  ["Эмиль", "Emil"], ["Эммерих", "Emmerich"], ["Энгель", "Engel"], ["Эндер", "Ender"],
+  ["Эндрю", "Andrew"], ["Энрис", "Enris"], ["Энфилд", "Enfield"], ["Эрвин", "Erwin"],
+  ["Эрден", "Erden"], ["Эрик", "Erik"], ["Эрланг", "Erlang"], ["Эрнест", "Ernest"],
+  ["Эрфурт", "Erfurt"], ["Эссекс", "Essex"], ["Эстер", "Ester"], ["Этвуд", "Atwood"],
+  ["Этель", "Ethel"], ["Эшби", "Ashby"], ["Эшленд", "Ashland"], ["Эшфорд", "Ashford"],
+  ["Юбер", "Huber"], ["Юлиан", "Julian"], ["Юлиус", "Julius"], ["Юрген", "Jurgen"],
+  ["Юстиан", "Justian"], ["Ютланд", "Jutland"], ["Якоб", "Jakob"], ["Янсен", "Jansen"],
+  ["Ярден", "Yarden"], ["Ярл", "Yarl"], ["Ярослав", "Yaroslav"], ["Яромир", "Yaromir"],
 ];
 
+// Single-word royal syllable generator (fallback once the curated pool is exhausted).
+const NAME_HEADS = [
+  ["Ал", "Al"], ["Ар", "Ar"], ["Бал", "Bal"], ["Бел", "Bel"], ["Бер", "Ber"],
+  ["Бор", "Bor"], ["Бран", "Bran"], ["Вал", "Val"], ["Вар", "Var"], ["Вел", "Vel"],
+  ["Вер", "Ver"], ["Вил", "Vil"], ["Вол", "Vol"], ["Вор", "Vor"], ["Гал", "Gal"],
+  ["Гар", "Gar"], ["Гел", "Gel"], ["Гор", "Gor"], ["Грен", "Gren"], ["Дал", "Dal"],
+  ["Дар", "Dar"], ["Дел", "Del"], ["Дор", "Dor"], ["Зол", "Zol"], ["Ил", "Il"],
+  ["Кал", "Kal"], ["Кар", "Kar"], ["Кел", "Kel"], ["Кор", "Kor"], ["Лан", "Lan"],
+  ["Лео", "Leo"], ["Лор", "Lor"], ["Мал", "Mal"], ["Мар", "Mar"], ["Мел", "Mel"],
+  ["Мор", "Mor"], ["Нор", "Nor"], ["Ор", "Or"], ["Ос", "Os"], ["Ран", "Ran"],
+  ["Рей", "Rey"], ["Рен", "Ren"], ["Ров", "Rov"], ["Сал", "Sal"], ["Сар", "Sar"],
+  ["Сел", "Sel"], ["Сол", "Sol"], ["Тал", "Tal"], ["Тар", "Tar"], ["Тор", "Tor"],
+  ["Фал", "Fal"], ["Фен", "Fen"], ["Хал", "Hal"], ["Хар", "Har"], ["Эл", "El"],
+  ["Эр", "Er"], ["Яр", "Yar"],
+];
+const NAME_TAILS = [
+  ["ден", "den"], ["мар", "mar"], ["вик", "vik"], ["борг", "borg"], ["лен", "len"],
+  ["мир", "mir"], ["гор", "gor"], ["вальд", "vald"], ["монт", "mont"], ["форт", "fort"],
+  ["вин", "vin"], ["тон", "ton"], ["гар", "gar"], ["лон", "lon"], ["дор", "dor"],
+  ["мор", "mor"], ["ран", "ran"], ["вен", "ven"], ["сар", "sar"], ["дер", "der"],
+  ["тен", "ten"], ["лин", "lin"], ["сен", "sen"], ["вер", "ver"], ["рон", "ron"],
+  ["бург", "burg"], ["ланд", "land"], ["стен", "sten"], ["дар", "dar"], ["нор", "nor"],
+  ["рик", "ric"], ["гард", "gard"],
+];
+
+function euphonicJoin(head, tail) {
+  const hEn = head[1].toLowerCase();
+  const tEn = tail[1].toLowerCase();
+  if (hEn.at(-1) === tEn[0]) return false; // avoid doubled consonant at seam
+  if (hEn.length >= 2 && tEn.startsWith(hEn.slice(0, 2))) return false; // avoid echo (Bor+borg, Mar+mar)
+  if (hEn.length >= 2 && tEn.includes(hEn)) return false;
+  if (hEn.length + tEn.length > 10) return false;
+  return true;
+}
+
+export function pickKingdomName(g, rollFn) {
+  ensureKingdomState(g);
+  const used = new Set(g.usedKingdomNames);
+  for (const k of g.kingdoms || []) {
+    if (k?.name?.en) used.add(k.name.en);
+  }
+  const pool = KINGDOM_NAMES.filter(([, en]) => !used.has(en));
+  let picked = null;
+  if (pool.length) {
+    picked = pool[rollFn(g, 0, pool.length - 1)];
+  } else {
+    // Try random euphonic single-word combinations before scanning all pairs
+    for (let tries = 0; tries < 120; tries++) {
+      const h = NAME_HEADS[rollFn(g, 0, NAME_HEADS.length - 1)];
+      const t = NAME_TAILS[rollFn(g, 0, NAME_TAILS.length - 1)];
+      if (!euphonicJoin(h, t)) continue;
+      const en = h[1] + t[1];
+      if (!used.has(en)) {
+        picked = [h[0] + t[0], en];
+        break;
+      }
+    }
+    if (!picked) {
+      outer: for (const h of NAME_HEADS) {
+        for (const t of NAME_TAILS) {
+          if (!euphonicJoin(h, t)) continue;
+          const en = h[1] + t[1];
+          if (!used.has(en)) {
+            picked = [h[0] + t[0], en];
+            break outer;
+          }
+        }
+      }
+    }
+    if (!picked) {
+      const base = KINGDOM_NAMES[rollFn(g, 0, KINGDOM_NAMES.length - 1)];
+      picked = [base[0] + " " + g.nextKingdom, base[1] + " " + g.nextKingdom];
+    }
+  }
+  if (!g.usedKingdomNames.includes(picked[1])) g.usedKingdomNames.push(picked[1]);
+  return { ru: picked[0], en: picked[1] };
+}
+
+// 40 perceptually separated, vivid border/territory colors (avoiding player gold #efc76c).
 export const PALETTE = [
   ["#3b82f6", "#1d4ed8"], // cobalt
   ["#ef4444", "#b91c1c"], // crimson
   ["#10b981", "#047857"], // emerald
-  ["#f59e0b", "#b45309"], // amber
   ["#a855f7", "#7e22ce"], // royal violet
   ["#06b6d4", "#0e7490"], // cyan
   ["#ec4899", "#be185d"], // rose
@@ -76,12 +269,161 @@ export const PALETTE = [
   ["#f97316", "#c2410c"], // orange
   ["#6366f1", "#4338ca"], // indigo
   ["#14b8a6", "#0f766e"], // teal
-  ["#eab308", "#a16207"], // gold
   ["#fb7185", "#be123c"], // coral
   ["#38bdf8", "#0369a1"], // sky
   ["#c084fc", "#6b21a8"], // orchid
   ["#4ade80", "#15803d"], // jade
+  ["#f43f5e", "#9f1239"], // ruby
+  ["#22d3ee", "#0891b2"], // aqua
+  ["#e879f9", "#a21caf"], // fuchsia
+  ["#a3e635", "#65a30d"], // chartreuse
+  ["#fb923c", "#9a3412"], // tangerine
+  ["#818cf8", "#3730a3"], // periwinkle
+  ["#2dd4bf", "#115e59"], // turquoise
+  ["#f472b6", "#9d174d"], // flamingo
+  ["#60a5fa", "#1e40af"], // azure
+  ["#34d399", "#065f46"], // mint
+  ["#d946ef", "#86198f"], // magenta
+  ["#bef264", "#4d7c0f"], // spring lime
+  ["#fdba74", "#c2410c"], // apricot
+  ["#93c5fd", "#2563eb"], // ice blue
+  ["#fda4af", "#e11d48"], // blush
+  ["#86efac", "#166534"], // meadow
+  ["#c4b5fd", "#5b21b6"], // lavender
+  ["#67e8f9", "#155e75"], // glacier
+  ["#f87171", "#991b1b"], // vermilion
+  ["#a78bfa", "#4c1d95"], // amethyst
+  ["#5eead4", "#0f766e"], // seafoam
+  ["#f0abfc", "#701a75"], // lilac
+  ["#7dd3fc", "#075985"], // cerulean
+  ["#fca5a5", "#b91c1c"], // salmon
+  ["#d8b4fe", "#6b21a8"], // wisteria
+  ["#99f6e4", "#115e59"], // celadon
 ];
+
+const hexToRgb = (hex) => {
+  if (typeof hex !== "string" || hex.length < 7) return [128, 128, 128];
+  const n = parseInt(hex.slice(1, 7), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+// Redmean perceptual color distance (0..~765)
+function colorDist(rgbA, rgbB) {
+  const rMean = (rgbA[0] + rgbB[0]) / 2;
+  const dr = rgbA[0] - rgbB[0];
+  const dg = rgbA[1] - rgbB[1];
+  const db = rgbA[2] - rgbB[2];
+  return Math.sqrt(
+    ((2 + rMean / 256) * dr * dr) +
+    (4 * dg * dg) +
+    ((2 + (255 - rMean) / 256) * db * db),
+  );
+}
+
+const PALETTE_RGB = PALETTE.map(([hex]) => hexToRgb(hex));
+
+export function pickKingdomColor(g, pos, excludeId = -1) {
+  const living = (g.kingdoms || []).filter((k) => k.id !== excludeId && k.color);
+  if (!living.length) return PALETTE[0];
+
+  const usedCount = new Array(PALETTE.length).fill(0);
+  const byHex = new Map(PALETTE.map(([hex], i) => [hex.toLowerCase(), i]));
+  for (const k of living) {
+    const ix = byHex.get((k.color || "").toLowerCase());
+    if (ix !== undefined) usedCount[ix]++;
+  }
+
+  // Compute nearest city distance from pos for each living kingdom
+  const minDistByFac = new Map();
+  if (pos) {
+    for (const s of g.sites || []) {
+      if (s.type !== "city" || !(s.factionId > 0) || s.factionId === excludeId) continue;
+      const d = Math.abs(s.x - pos.x) + Math.abs(s.y - pos.y);
+      const prev = minDistByFac.get(s.factionId);
+      if (prev === undefined || d < prev) minDistByFac.set(s.factionId, d);
+    }
+  }
+
+  const neighbors = [];
+  for (const k of living) {
+    const d = minDistByFac.get(k.id);
+    if (d !== undefined && d <= 40) {
+      neighbors.push({ rgb: hexToRgb(k.color), dist: d });
+    }
+  }
+
+  const minUsed = Math.min(...usedCount);
+  let bestIdx = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < PALETTE.length; i++) {
+    const rgb = PALETTE_RGB[i];
+    // Strongly prefer globally unused colors (zero duplicates up to 40 realms)
+    let score = -(usedCount[i] - minUsed) * 1000;
+    if (neighbors.length) {
+      let minWeighted = Infinity;
+      let sumWeighted = 0;
+      for (const nb of neighbors) {
+        const cd = colorDist(rgb, nb.rgb);
+        // Closer neighbors matter much more (weight 2.0 at d<=14, 1.0 at d=40)
+        const proximity = nb.dist <= 16 ? 2.0 : 1.0 + (40 - nb.dist) / 24;
+        const effective = cd / proximity;
+        if (effective < minWeighted) minWeighted = effective;
+        sumWeighted += effective;
+      }
+      score += minWeighted * 3 + (sumWeighted / neighbors.length) * 0.35;
+    } else {
+      // No close neighbors: maximize distance to all living kingdoms
+      let minAll = Infinity;
+      for (const k of living) {
+        const cd = colorDist(rgb, hexToRgb(k.color));
+        if (cd < minAll) minAll = cd;
+      }
+      score += Number.isFinite(minAll) ? minAll : 0;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return PALETTE[bestIdx];
+}
+
+// One-time upgrade for older saves (16-color sequential palette) so all existing kingdoms get distinct neighbor-aware colors.
+export function rebalanceKingdomColors(g) {
+  if (!g || g.paletteVersion >= 2) return false;
+  ensureKingdomState(g);
+  const list = g.kingdoms || [];
+  if (!list.length) {
+    g.paletteVersion = 2;
+    return false;
+  }
+  const centroids = new Map();
+  const pops = new Map();
+  for (const s of g.sites || []) {
+    if (s.type !== "city" || !(s.factionId > 0)) continue;
+    const wt = Math.max(1, s.humans || 1);
+    const cur = centroids.get(s.factionId) || { sx: 0, sy: 0, w: 0 };
+    cur.sx += s.x * wt;
+    cur.sy += s.y * wt;
+    cur.w += wt;
+    centroids.set(s.factionId, cur);
+    pops.set(s.factionId, (pops.get(s.factionId) || 0) + (s.humans || 0));
+  }
+  const ordered = [...list].sort((a, b) => (pops.get(b.id) || 0) - (pops.get(a.id) || 0) || a.id - b.id);
+  for (const k of ordered) {
+    k.color = "";
+    k.colorDark = "";
+  }
+  for (const k of ordered) {
+    const ct = centroids.get(k.id);
+    const pos = ct && ct.w > 0 ? { x: ct.sx / ct.w, y: ct.sy / ct.w } : null;
+    const pal = pickKingdomColor(g, pos, k.id);
+    k.color = pal[0];
+    k.colorDark = pal[1];
+  }
+  g.paletteVersion = 2;
+  return true;
+}
 
 // Road milestones simulating an organic AI road builder (up to radius 8 by day 200).
 export const ROAD_MILESTONES = [5, 10, 20, 30, 50, 100, 150, 200];
@@ -98,6 +440,18 @@ export function ensureKingdomState(g) {
   if (!Array.isArray(g.armies)) g.armies = [];
   if (!Number.isInteger(g.nextKingdom) || g.nextKingdom < 1) g.nextKingdom = 1;
   if (!Number.isInteger(g.nextArmy) || g.nextArmy < 1) g.nextArmy = 1;
+  if (!Array.isArray(g.usedKingdomNames)) g.usedKingdomNames = [];
+  if (g.kingdoms.length) {
+    const have = new Set(g.usedKingdomNames);
+    for (const k of g.kingdoms) {
+      if (k?.name?.en && !have.has(k.name.en)) {
+        have.add(k.name.en);
+        g.usedKingdomNames.push(k.name.en);
+      }
+    }
+  } else if (g.paletteVersion == null) {
+    g.paletteVersion = 2;
+  }
 }
 
 // Creation appends to the list, defeat and world changes replace it.
@@ -565,8 +919,16 @@ const borderDistance = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 export function kingdomOutline(g, id) {
   const n = g.size, path = new Path2D();
   const zone = new Uint8Array(n * n);
+  let sx = 0, sy = 0, sw = 0, seenCount = 0;
   for (const city of factionCities(g, id)) {
     const cx = city.x - 1, cy = city.y - 1;
+    if (g.seen[cy * n + cx]) {
+      const wt = Math.max(1, city.humans || 1);
+      sx += city.x * wt;
+      sy += city.y * wt;
+      sw += wt;
+      seenCount++;
+    }
     for (let dy = -BORDER_RANGE; dy <= BORDER_RANGE; dy++) {
       const y = cy + dy;
       if (y < 0 || y >= n) continue;
@@ -582,7 +944,16 @@ export function kingdomOutline(g, id) {
     if (!zone[i-n]) { path.moveTo(x,y); path.lineTo(x+1,y); }
     if (!zone[i+n]) { path.moveTo(x,y+1); path.lineTo(x+1,y+1); }
   }
-  return { id, path, color: kingdomById(g, id)?.color || "#efc76c" };
+  const k = kingdomById(g, id);
+  return {
+    id,
+    path,
+    color: k?.color || "#efc76c",
+    name: k?.name || null,
+    cx: sw > 0 ? sx / sw : 0,
+    cy: sw > 0 ? sy / sw : 0,
+    seenCount,
+  };
 }
 
 // Political map outlines and contested tiles.
@@ -1043,26 +1414,15 @@ export function kingdomsTurn(g, api) {
       }
     }
     if (chosen) {
-      const usedNames = new Set(g.kingdoms.map((k) => k.name.en));
-      const pool = KINGDOM_NAMES.filter(([, en]) => !usedNames.has(en));
-      const picked = pool.length
-        ? pool[roll(g, 0, pool.length - 1)]
-        : [
-            KINGDOM_NAMES[roll(g, 0, KINGDOM_NAMES.length - 1)][0] +
-              " " +
-              g.nextKingdom,
-            KINGDOM_NAMES[roll(g, 0, KINGDOM_NAMES.length - 1)][1] +
-              " " +
-              g.nextKingdom,
-          ];
+      const pickedName = pickKingdomName(g, roll);
       const kid = g.nextKingdom++;
-      const pal = PALETTE[(kid - 1) % PALETTE.length];
+      const pal = pickKingdomColor(g, chosen);
       const e0 = roll(g, 0, 7);
       let e1 = roll(g, 0, 7);
       if (e1 === e0) e1 = (e0 + 1) % 8;
       const k = {
         id: kid,
-        name: { ru: picked[0], en: picked[1] },
+        name: pickedName,
         bornDay: curDay,
         color: pal[0],
         colorDark: pal[1],

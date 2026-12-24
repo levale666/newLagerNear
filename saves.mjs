@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, packRle, unpackRle, pruneArmies } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, rebalanceKingdomColors, packRle, unpackRle, pruneArmies } from "./world.mjs";
 import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -352,6 +352,7 @@ export function decode(text, external = false) {
     }
     ensureExit(g);
     ensureKingdomState(g);
+    rebalanceKingdomColors(g);
     ensureDarkState(g);
     pruneArmies(g);
     revealHumanSeen(g);
@@ -465,6 +466,9 @@ function validImport(g) {
   }
   if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms) ||
       !g.kingdoms.every(k => Number.isSafeInteger(k.favor ?? 0) && number(k.civilianLoss ?? 0, 99)))) return false;
+  if (g.usedKingdomNames !== undefined && (!Array.isArray(g.usedKingdomNames) ||
+      !g.usedKingdomNames.every(n => typeof n === "string" && n.length <= 64))) return false;
+  if (g.paletteVersion !== undefined && !number(g.paletteVersion, 100)) return false;
   if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId) && number(a.victories ?? 0, 100000) && (a.defense === undefined || typeof a.defense === "boolean") && (a.cityId === undefined || number(a.cityId)) && (a.drafted === undefined || number(a.drafted))))) return false;
   if (g.playerArmies !== undefined && (!Array.isArray(g.playerArmies) || !entities(g.playerArmies) || !g.playerArmies.every(a => Array.isArray(a.members) && a.members.every(id => number(id)) && (a.name === undefined || typeof a.name === "string") && (a.number === undefined || number(a.number))))) return false;
   if (g.nextArmy !== undefined && !number(g.nextArmy)) return false;

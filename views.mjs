@@ -2551,85 +2551,11 @@ export function magicView(g, ui = {}) {
   const vTab =
     ui.veilTab === "epochs"
       ? "epochs"
-      : magicUnlocked && (ui.veilTab === "magic" || ui.veilTab === "pilgrimage")
-        ? ui.veilTab
+      : magicUnlocked && ui.veilTab === "magic"
+        ? "magic"
         : "invasion";
-  const rep = g.reputation || 0;
   const ess = g.darkEssence || 0;
   const souls = g.souls || 0;
-
-  const reputationBlock = () => {
-    const pos = Math.max(0, Math.min(100, ((rep + 100) / 300) * 100));
-    const tone =
-      rep <= -100
-        ? "sanctity-max"
-        : rep < 0
-          ? "sanctity"
-          : rep >= 200
-            ? "crusade"
-            : rep >= 100
-              ? "hostile"
-              : "neutral";
-    const statusText =
-      rep <= -100
-        ? t("Полная Святость (" + -rep + "%) · королевства не строят в 5 кл.", "Full Sanctity (" + -rep + "%) · kingdoms keep a 5-tile buffer")
-        : rep < 0
-          ? t("Святость (" + rep + "%) · путь паломничества (цель −100%)", "Sanctity (" + rep + "%) · pilgrimage path (goal −100%)")
-          : rep >= 200
-            ? t("Стадия 2 · Крестовый поход (+200%): все королевства объединились против вас!", "Stage 2 · Crusade (+200%): all kingdoms united against you!")
-            : rep >= 100
-              ? t("Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · до +200% крестового похода", "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade")
-              : t("Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)", "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)");
-    const bribeOk = g.kingdoms.some((k) => !W.isHegemon(g, k.id));
-    return (
-      '<section class="rep-panel rep-' +
-      tone +
-      '">' +
-      '<div class="rep-top"><div><b>' +
-      t("Репутация среди королевств", "Reputation among kingdoms") +
-      "</b><small>" +
-      statusText +
-      '</small></div><span class="rep-badge">' +
-      (rep > 0 ? "+" + rep : rep) +
-      "%</span></div>" +
-      '<div class="rep-track" aria-hidden="true">' +
-      '<span class="rep-zone z-green" style="width:33.33%"></span>' +
-      '<span class="rep-zone z-purple" style="width:33.33%"></span>' +
-      '<span class="rep-zone z-crimson" style="width:33.34%"></span>' +
-      '<i class="rep-tick" style="left:33.33%"></i>' +
-      '<i class="rep-tick" style="left:66.67%"></i>' +
-      '<span class="rep-pin" style="left:' +
-      pos.toFixed(2) +
-      '%"></span></div>' +
-      '<div class="rep-scale"><span>−100% ' +
-      t("Святость", "Sanctity") +
-      "</span><span>0%</span><span>+100% " +
-      t("Война", "War") +
-      "</span><span>+200% " +
-      t("Поход", "Crusade") +
-      "</span></div>" +
-      '<div class="rep-resources">' +
-      '<div class="rep-cur"><small>' +
-      t("Тёмная Эссенция", "Dark Essence") +
-      "</small><b>" +
-      ess.toLocaleString(lang) +
-      "</b></div>" +
-      '<div class="rep-cur"><small>' +
-      t("Души", "Souls") +
-      "</small><b>" +
-      souls.toLocaleString(lang) +
-      "</b></div>" +
-      '<div class="rep-cur"><small>' +
-      t("Золото", "Gold") +
-      "</small><b>" +
-      (g.gold || 0).toLocaleString(lang) +
-      "</b></div>" +
-      btn(
-        "bribeList", t("Взятка королевству", "Bribe a kingdom"), "coins", "soft", bribeOk ? "" : "disabled",
-      ) +
-      "</div></section>"
-    );
-  };
 
   const curEpoch = W.ensureEpochState(g);
   const chaosTears = curEpoch === 3 ? W.activeTears(g) : [];
@@ -2769,7 +2695,7 @@ export function magicView(g, ui = {}) {
       g.parties.every((q) => !q.plane && q.x === atCity.x && q.y === atCity.y && !W.blockingEnemy(g, q));
 
     magicBody =
-      reputationBlock() +
+      worldReputationBanner(g, true) +
       '<div class="dm-context' +
       (inOwnCity ? " ready" : "") +
       '">' +
@@ -3019,96 +2945,6 @@ export function magicView(g, ui = {}) {
       "</div>";
   }
 
-  let pilgrimageBody = "";
-  if (vTab === "pilgrimage") {
-    const tops = W.topPilgrimageCapitals(g);
-    const cost = W.DARK_COSTS.pilgrimage;
-    const herePilg = W.pilgrimageCapitalAt(g, p);
-    const rows = tops.length
-      ? '<div class="k-table-wrap"><table class="k-table pilg-table"><thead><tr>' +
-        "<th>#</th>" +
-        '<th class="col-name">' +
-        t("Королевство", "Kingdom") +
-        "</th>" +
-        "<th>" +
-        t("Столица", "Capital") +
-        "</th>" +
-        '<th class="num">' +
-        t("Население", "Pop") +
-        "</th>" +
-        "<th>" +
-        t("Отношения", "Relation") +
-        "</th>" +
-        "<th>" +
-        t("Действия", "Actions") +
-        "</th></tr></thead><tbody>" +
-        tops
-          .map((e, i) => {
-            const atHere = herePilg && herePilg.capital.id === e.capital.id;
-            const canOffer = atHere && ess >= cost.essence;
-            return (
-              "<tr><td><b>#" +
-              (i + 1) +
-              '</b></td><td class="col-name"><span class="k-name-cell">' +
-              W.flagSvg(e.kingdom, 22) +
-              "<b>" +
-              esc(W.kingdomTitle(g, e.kingdom, lang)) +
-              "</b></span></td><td>" +
-              esc(W.siteName(e.capital, lang)) +
-              " <small>(" +
-              e.capital.x +
-              ", " +
-              e.capital.y +
-              ")</small></td><td class=\"num\">" +
-              e.pop.toLocaleString(lang) +
-              "</td><td>" +
-              (e.atWar
-                ? '<span class="k-pill war">' + t("⚔ Война", "⚔ War") + "</span>"
-                : '<span class="k-pill peace">' + t("Мир", "Peace") + "</span>") +
-              '</td><td class="pilg-acts">' +
-              btn("gotoCity:" + e.capital.id, t("На карте", "On map"), "pin", "tiny-btn") +
-              (atHere
-                ? btn(
-                    "doPilgrimage",
-                    t("Освятить (", "Consecrate (") + cost.essence + ")",
-                    "star",
-                    "tiny-btn primary",
-                    canOffer ? "" : "disabled",
-                  )
-                : "") +
-              "</td></tr>"
-            );
-          })
-          .join("") +
-        "</tbody></table></div>"
-      : '<p class="dm-empty">' +
-        t(
-          "В этом мире ещё нет возродившихся королевств. Столицы для паломничества появятся после закрытия 3 волн Пелены и развития свободных поселений.",
-          "No kingdoms have emerged in this world yet. Pilgrimage capitals appear once 3 Veil waves are sealed and kingdoms grow.",
-        ) +
-        "</p>";
-
-    pilgrimageBody =
-      reputationBlock() +
-      '<section class="panel pilg-panel">' +
-      '<div class="veil-stage-head"><h3>' +
-      t("Паломничество · Освящение Пелены", "Pilgrimage · Consecrate the Veil") +
-      '</h3><span class="veil-pill ready">' +
-      cost.essence +
-      " " +
-      t("Эссенции → Священная Т6 · Реп. ", "Essence → Sacred T6 · Rep ") +
-      cost.rep +
-      "%</span></div>" +
-      '<p class="veil-desc">' +
-      t(
-        "Приведите любой отряд в столицу одного из 3 крупнейших королевств (в мире с вами) и освятите собранную Тёмную Эссенцию. В награду на склад поступит Священная вещь 6-го тира (уровень демонической без проклятий и со всеми 5 статами), а репутация сместится на −25% в сторону Святости. Репутация у принимающего королевства растёт на 30%. При −100% королевства не строят в радиусе 5 клеток от ваших городов. Избыток Святости сохраняется.",
-        "Bring any company to the capital of one of the 3 largest kingdoms (at peace with you) and consecrate your Dark Essence. You receive a Sacred Tier 6 item in Storage (equal to Demonic stats with all 5 normal affixes and zero curses) and −25% reputation toward Sanctity. Standing with the host improves by 30%. From −100% onward, kingdoms keep a 5-tile buffer around your towns. Surplus Sanctity is banked.",
-      ) +
-      "</p>" +
-      rows +
-      "</section>";
-  }
-
   let epochsBody = "";
   if (vTab === "epochs") {
     const epochNow = W.ensureEpochState(g);
@@ -3315,12 +3151,6 @@ export function magicView(g, ui = {}) {
         '">' +
         icon("spark", 17) +
         t("Колдовство Пелены", "Veil Sorcery") +
-        "</button>" +
-        '<button type="button" class="veil-tab veil-tab-pilg" data-act="veilTab:pilgrimage" aria-selected="' +
-        (vTab === "pilgrimage") +
-        '">' +
-        icon("star", 17) +
-        t("Паломничество", "Pilgrimage") +
         "</button>"
       : "") +
     '<button type="button" class="veil-tab veil-tab-epochs" data-act="veilTab:epochs" aria-selected="' +
@@ -3347,21 +3177,234 @@ export function magicView(g, ui = {}) {
     '</div></header><div class="veil-window-body">' +
     (vTab === "magic"
       ? magicBody
-      : vTab === "pilgrimage"
-        ? pilgrimageBody
-        : vTab === "epochs"
-          ? epochsBody
-          : invasionBody) +
+      : vTab === "epochs"
+        ? epochsBody
+        : invasionBody) +
     "</div></section></main>"
   );
 }
+
+function worldReputationBanner(g, compact = false) {
+  const rep = g.reputation || 0;
+  const pos = Math.max(0, Math.min(100, ((rep + 100) / 300) * 100));
+  const tone =
+    rep <= -100
+      ? "sanctity-max"
+      : rep < 0
+        ? "sanctity"
+        : rep >= 200
+          ? "crusade"
+          : rep >= 100
+            ? "hostile"
+            : "neutral";
+  const statusText =
+    rep <= -100
+      ? t(
+          "Полная Святость (" + -rep + "%) · королевства не строят в 5 кл.",
+          "Full Sanctity (" + -rep + "%) · kingdoms keep a 5-tile buffer",
+        )
+      : rep < 0
+        ? t(
+            "Святость (" + rep + "%) · путь паломничества (цель −100%)",
+            "Sanctity (" + rep + "%) · pilgrimage path (goal −100%)",
+          )
+        : rep >= 200
+          ? t(
+              "Стадия 2 · Крестовый поход (+200%): все королевства объединились против вас!",
+              "Stage 2 · Crusade (+200%): all kingdoms united against you!",
+            )
+          : rep >= 100
+            ? t(
+                "Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · +200% крестовый поход",
+                "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade",
+              )
+            : t(
+                "Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)",
+                "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)",
+              );
+  if (compact) {
+    return (
+      '<div class="rep-compact rep-' +
+      tone +
+      '"><div class="rep-compact-left"><span class="rep-badge">' +
+      (rep > 0 ? "+" + rep : rep) +
+      "%</span><span><b>" +
+      t("Отношение королевств", "Kingdom standing") +
+      "</b><small>" +
+      statusText +
+      "</small></span></div>" +
+      btn("openKingdoms", t("Королевства", "Kingdoms"), "flagpost", "soft") +
+      "</div>"
+    );
+  }
+  const maxPop = W.maxKingdomPop(g);
+  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 10) : 0;
+  const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
+  return (
+    '<section class="rep-panel rep-' +
+    tone +
+    '">' +
+    '<div class="rep-top"><div><b>' +
+    t("Отношение королевств мира", "World kingdom standing") +
+    "</b><small>" +
+    statusText +
+    '</small></div><div class="rep-top-right">' +
+    '<span class="rep-meta-chip">' +
+    icon("coins", 15) +
+    "<b>" +
+    (g.gold || 0).toLocaleString(lang) +
+    "</b></span>" +
+    (minVoicePop > 0
+      ? '<span class="rep-meta-chip" title="' +
+        esc(
+          t(
+            "Минимальное население королевства для влияния дара на мировое недоверие (1% голоса)",
+            "Minimum kingdom population for a gift to affect world distrust (1% voice)",
+          ),
+        ) +
+        '">' +
+        t("Голос ≥1%: от ", "Voice ≥1%: ≥") +
+        "<b>" +
+        minVoicePop.toLocaleString(lang) +
+        "</b> " +
+        t("жит.", "pop") +
+        "</span>"
+      : "") +
+    (magicUnlocked
+      ? '<span class="rep-meta-chip">' +
+        icon("spark", 14) +
+        "<b>" +
+        (g.darkEssence || 0).toLocaleString(lang) +
+        "</b></span>"
+      : "") +
+    '<span class="rep-badge">' +
+    (rep > 0 ? "+" + rep : rep) +
+    "%</span></div></div>" +
+    '<div class="rep-track" aria-hidden="true">' +
+    '<span class="rep-zone z-green" style="width:33.33%"></span>' +
+    '<span class="rep-zone z-purple" style="width:33.33%"></span>' +
+    '<span class="rep-zone z-crimson" style="width:33.34%"></span>' +
+    '<i class="rep-tick" style="left:33.33%"></i>' +
+    '<i class="rep-tick" style="left:66.67%"></i>' +
+    '<span class="rep-pin" style="left:' +
+    pos.toFixed(2) +
+    '%"></span></div>' +
+    '<div class="rep-scale"><span>−100% ' +
+    t("Святость", "Sanctity") +
+    "</span><span>0%</span><span>+100% " +
+    t("Война", "War") +
+    "</span><span>+200% " +
+    t("Поход", "Crusade") +
+    "</span></div></section>"
+  );
+}
+
+function pilgrimageSection(g) {
+  const p = W.party(g);
+  const ess = g.darkEssence || 0;
+  const tops = W.topPilgrimageCapitals(g);
+  const cost = W.DARK_COSTS.pilgrimage;
+  const herePilg = W.pilgrimageCapitalAt(g, p);
+  const rows = tops.length
+    ? '<div class="k-table-wrap"><table class="k-table pilg-table"><thead><tr>' +
+      "<th>#</th>" +
+      '<th class="col-name">' +
+      t("Королевство", "Kingdom") +
+      "</th>" +
+      "<th>" +
+      t("Столица", "Capital") +
+      "</th>" +
+      '<th class="num">' +
+      t("Население", "Pop") +
+      "</th>" +
+      "<th>" +
+      t("Отношения", "Relation") +
+      "</th>" +
+      "<th>" +
+      t("Действия", "Actions") +
+      "</th></tr></thead><tbody>" +
+      tops
+        .map((e, i) => {
+          const atHere = herePilg && herePilg.capital.id === e.capital.id;
+          const canOffer = atHere && ess >= cost.essence;
+          return (
+            "<tr><td><b>#" +
+            (i + 1) +
+            '</b></td><td class="col-name"><button type="button" class="k-name-btn" data-act="inspectKingdom:' +
+            e.kingdom.id +
+            '">' +
+            W.flagSvg(e.kingdom, 24) +
+            "<b>" +
+            esc(W.kingdomTitle(g, e.kingdom, lang)) +
+            "</b></button></td><td>" +
+            esc(W.siteName(e.capital, lang)) +
+            " <small>(" +
+            e.capital.x +
+            ", " +
+            e.capital.y +
+            ')</small></td><td class="num">' +
+            e.pop.toLocaleString(lang) +
+            "</td><td>" +
+            (e.atWar
+              ? '<span class="k-status war">' + t("⚔ Война", "⚔ War") + "</span>"
+              : '<span class="k-status peace">' + t("Мир", "Peace") + "</span>") +
+            '</td><td class="pilg-acts">' +
+            btn("gotoCity:" + e.capital.id, t("На карте", "On map"), "pin", "tiny-btn") +
+            (atHere
+              ? btn(
+                  "doPilgrimage",
+                  t("Освятить (", "Consecrate (") + cost.essence + ")",
+                  "star",
+                  "tiny-btn primary",
+                  canOffer ? "" : "disabled",
+                )
+              : "") +
+            "</td></tr>"
+          );
+        })
+        .join("") +
+      "</tbody></table></div>"
+    : '<p class="dm-empty">' +
+      t(
+        "В этом мире ещё нет возродившихся королевств. Столицы для паломничества появятся после закрытия 3 волн Пелены и развития свободных поселений.",
+        "No kingdoms have emerged in this world yet. Pilgrimage capitals appear once 3 Veil waves are sealed and kingdoms grow.",
+      ) +
+      "</p>";
+
+  return (
+    '<section class="panel pilg-panel">' +
+    '<div class="veil-stage-head"><h3>' +
+    t("Паломничество · Освящение Пелены", "Pilgrimage · Consecrate the Veil") +
+    '</h3><span class="veil-pill ready">' +
+    cost.essence +
+    " " +
+    t("Эссенции → Священная Т6 · Реп. ", "Essence → Sacred T6 · Rep ") +
+    cost.rep +
+    "%</span></div>" +
+    '<p class="veil-desc">' +
+    t(
+      "Приведите любой отряд в столицу одного из 3 крупнейших королевств (в мире с вами) и освятите Тёмную Эссенцию: получите Священную вещь 6-го тира на склад, −25% к мировому недоверию (в сторону Святости) и +30% личной репутации у принимающего королевства.",
+      "Bring any company to the capital of one of the 3 largest kingdoms (at peace with you) and consecrate Dark Essence: receive a Sacred Tier 6 item in Storage, −25% world reputation toward Sanctity, and +30% personal standing with the host realm.",
+    ) +
+    "</p>" +
+    rows +
+    "</section>"
+  );
+}
+
 export function kingdomsView(g, ui) {
   const list = [...(g.kingdoms || [])];
-  const tab = ui.kingdomTab || "list";
+  const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
+  const tab =
+    ui.kingdomTab === "map" ||
+    ui.kingdomTab === "orders" ||
+    (ui.kingdomTab === "pilgrimage" && magicUnlocked)
+      ? ui.kingdomTab
+      : "list";
   const stats = new Map(list.map(k => [k.id, {
     towns: 0, pop: 0, armyPow: 0, armyCnt: 0, seenCapital: null,
   }]));
-  let cityCount = 0, totalArmyCount = 0, totalArmyPower = 0;
+  let cityCount = 0, totalArmyCount = 0, totalArmyPower = 0, maxPop = 0;
   for (const c of g.sites || []) {
     if (c.type !== "city" || !(c.factionId > 0)) continue;
     cityCount++;
@@ -3372,6 +3415,7 @@ export function kingdomsView(g, ui) {
     if (g.seen[W.idx(c.x, c.y, g)] && (!st.seenCapital || c.humans > st.seenCapital.humans))
       st.seenCapital = c;
   }
+  for (const st of stats.values()) if (st.pop > maxPop) maxPop = st.pop;
   for (const a of g.armies || []) {
     if (a.level > 0) {
       totalArmyCount++;
@@ -3398,26 +3442,68 @@ export function kingdomsView(g, ui) {
     );
   }
 
-  const sortKey = ui.kingdomSort || "pop";
+  const rep = g.reputation || 0;
+  const sortKey = [
+    "name",
+    "towns",
+    "pop",
+    "army",
+    "favor",
+    "world",
+    "armyBoost",
+    "cost",
+  ].includes(ui.kingdomSort)
+    ? ui.kingdomSort
+    : "pop";
   const sortDir = ui.kingdomDir === "asc" ? 1 : -1;
-  const metric = (k, key) => {
-    const st = stats.get(k.id);
-    if (key === "towns") return st.towns;
-    if (key === "army") return st.armyPow;
-    if (key === "age") return Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
-    if (key === "name") return W.kingdomTitle(g, k, lang, st.pop);
-    return st.pop;
-  };
-  list.sort((a, b) => {
-    if (sortKey === "pop" && sortDir === -1) {
-      const wa = W.isAtWar(g, a.id, 0) ? 1 : 0;
-      const wb = W.isAtWar(g, b.id, 0) ? 1 : 0;
+  const filter = ["all", "war", "world", "needRep", "debt"].includes(ui.kingdomFilter)
+    ? ui.kingdomFilter
+    : "all";
+
+  const entries =
+    tab !== "list"
+      ? []
+      : list.map((k) => {
+          const st = stats.get(k.id);
+          const warPlayer = W.isAtWar(g, k.id, 0);
+          const hegemon = W.isHegemon(g, k.id);
+          const terms = W.bribeTerms(g, k, maxPop);
+          const favor = k.favor || 0;
+          const worldEff =
+            rep > 0
+              ? terms.relief
+              : terms.gain > 0 && favor >= 0 && !hegemon
+                ? terms.voice
+                : 0;
+          const title = W.kingdomTitle(g, k, lang, st.pop);
+          return { k, st, warPlayer, hegemon, terms, favor, worldEff, title };
+        });
+
+  const hasDebt = entries.some((e) => e.favor < 0 && !e.hegemon);
+  const filtered = entries.filter((e) => {
+    if (filter === "war") return e.warPlayer;
+    if (filter === "world") return e.worldEff > 0 && !e.hegemon && e.terms.allowed;
+    if (filter === "needRep") return e.terms.gain > 0 && !e.hegemon;
+    if (filter === "debt") return e.favor < 0 && !e.hegemon;
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (sortKey === "pop" && sortDir === -1 && filter === "all") {
+      const wa = a.warPlayer ? 1 : 0;
+      const wb = b.warPlayer ? 1 : 0;
       if (wb !== wa) return wb - wa;
     }
-    const va = metric(a, sortKey),
-      vb = metric(b, sortKey);
-    if (typeof va === "string") return va.localeCompare(vb, lang) * sortDir;
-    return (va - vb) * sortDir || a.id - b.id;
+    let cmp = 0;
+    if (sortKey === "name") cmp = a.title.localeCompare(b.title, lang);
+    else if (sortKey === "towns") cmp = a.st.towns - b.st.towns;
+    else if (sortKey === "pop") cmp = a.st.pop - b.st.pop;
+    else if (sortKey === "army") cmp = a.st.armyPow - b.st.armyPow;
+    else if (sortKey === "favor") cmp = a.favor - b.favor;
+    else if (sortKey === "world") cmp = a.worldEff - b.worldEff || b.terms.cost - a.terms.cost;
+    else if (sortKey === "armyBoost") cmp = a.terms.armyBoost - b.terms.armyBoost;
+    else if (sortKey === "cost") cmp = a.terms.cost - b.terms.cost;
+    return cmp * sortDir || b.st.pop - a.st.pop || a.k.id - b.k.id;
   });
 
   const thSort = (key, label, cls = "num") => {
@@ -3437,99 +3523,164 @@ export function kingdomsView(g, ui) {
     );
   };
 
-  const rows = tab === "map" || tab === "orders" ? "" : list.length
-    ? '<div class="k-table-wrap"><table class="k-table"><thead><tr>' +
-      thSort("name", t("Королевство", "Kingdom"), "col-name") +
-      thSort("towns", t("Города", "Towns")) +
-      thSort("pop", t("Население", "Pop")) +
-      thSort("army", t("Армия", "Army")) +
-      thSort("age", t("Дней", "Days")) +
-      '<th class="col-status">' + t("Статус", "Status") + "</th>" +
-      '<th class="col-info">' + t("Досье", "Info") + "</th>" +
-      '<th class="col-map">' + t("Карта", "Map") + "</th>" +
-      '<th class="col-dip">' + t("Дипломатия", "Diplomacy") + "</th>" +
-      "</tr></thead><tbody>" +
-      list
-        .map((k) => {
-          const { towns, pop, armyPow, armyCnt, seenCapital } = stats.get(k.id);
-          const age = Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
-          const warPlayer = W.isAtWar(g, k.id, 0);
-          const hegemon = W.isHegemon(g, k.id);
-          const otherWars = (k.wars || [])
-            .filter((id) => id > 0)
-            .map((id) => W.kingdomById(g, id)?.name?.[lang])
-            .filter(Boolean);
-          return (
-            '<tr class="' +
-            (warPlayer ? "at-war" : "") +
-            '">' +
-            '<td class="col-name"><div class="kingdom-id">' +
-            W.flagSvg(k, 32) +
-            "<div><b>" +
-            esc(W.kingdomTitle(g, k, lang, pop)) +
-            "</b>" +
-            (hegemon ? '<span class="hegemon-badge">👑 ' + t("Гегемон", "Hegemon") + "</span>" : "") +
-            (otherWars.length
-              ? '<small class="k-other-wars">' +
-                t("Воюет с: ", "At war with: ") +
-                esc(otherWars.join(", ")) +
-                "</small>"
-              : "") +
-            "</div></div></td>" +
-            '<td class="num">' + towns + "</td>" +
-            '<td class="num">' + pop.toLocaleString(lang) + "</td>" +
-            '<td class="num">' + armyPow.toLocaleString(lang) + (armyCnt ? '<small class="k-sub-cnt"> (' + armyCnt + ")</small>" : "") + "</td>" +
-            '<td class="num">' + age + "</td>" +
-            '<td class="col-status"><span class="k-status ' +
-            (warPlayer ? "war" : otherWars.length ? "busy" : "peace") +
-            '">' +
-            (warPlayer
-              ? t("⚔ Война", "⚔ War")
-              : otherWars.length
-                ? t("Воюет", "Busy")
-                : t("Мир", "Peace")) +
-            "</span></td>" +
-            '<td class="col-info">' +
-            ib(
-              "inspectKingdom:" + k.id,
-              t("Подробное досье королевства", "Detailed kingdom dossier"),
-              "info",
-              "icon-btn k-info-btn",
-            ) +
-            "</td>" +
-            '<td class="col-map">' +
-            (seenCapital
-              ? btn("focusKingdom:" + k.id, t("К столице", "Capital"), "pin", "soft k-btn-fixed")
-              : '<span class="k-fog" title="' +
-                esc(
-                  t(
-                    "Города этого королевства ещё не разведаны — поставьте дозорные башни или отправьте разведку.",
-                    "No cities of this kingdom have been explored yet — build watchtowers or scout.",
-                  ),
-                ) +
-                '">' +
-                t("Вне разведки", "Unexplored") +
-                "</span>") +
-            "</td>" +
-            '<td class="col-dip">' +
-            (hegemon
-              ? '<span class="k-hegemon-lock">' + t("Вечная война", "Eternal war") + "</span>"
-              : warPlayer
-                ? btn("askPeace:" + k.id, t("Предложить мир", "Offer peace"), "heart", "soft k-dip-btn")
-                : btn("askWar:" + k.id, t("Объявить войну", "Declare war"), "swords", "danger k-dip-btn")) +
-            "</td></tr>"
-          );
-        })
-        .join("") +
-      "</tbody></table></div>"
-    : '<p class="counsel">' +
-      t(
-        "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
-        "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
-      ) +
-      "</p>";
+  const filterBar =
+    tab === "list" && list.length
+      ? '<div class="bribe-filters k-filters">' +
+        btn("kingdomFilter:all", t("Все", "All") + " (" + list.length + ")", "", "tiny-btn " + (filter === "all" ? "on" : "")) +
+        (playerWars
+          ? btn("kingdomFilter:war", t("В войне", "At war") + " (" + playerWars + ")", "", "tiny-btn " + (filter === "war" ? "on" : ""))
+          : "") +
+        btn("kingdomFilter:world", t("Влияют на мир", "World impact"), "", "tiny-btn " + (filter === "world" ? "on" : "")) +
+        btn("kingdomFilter:needRep", t("Реп. < 100%", "Standing < 100%"), "", "tiny-btn " + (filter === "needRep" ? "on" : "")) +
+        (hasDebt
+          ? btn("kingdomFilter:debt", t("С долгом", "With debt"), "", "tiny-btn " + (filter === "debt" ? "on" : ""))
+          : "") +
+        '<span class="k-filter-hint">' +
+        t("Нажмите на название державы для досье, войны и городов", "Click a realm name for dossier, war & towns") +
+        "</span></div>"
+      : "";
 
-  const isCrusade = (g.reputation || 0) >= 200;
+  const rows =
+    tab !== "list"
+      ? ""
+      : list.length
+        ? filterBar +
+          '<div class="k-table-wrap"><table class="k-table realms-table"><thead><tr>' +
+          thSort("name", t("Королевство", "Kingdom"), "col-name") +
+          thSort("towns", t("Гор.", "Towns")) +
+          thSort("pop", t("Жители", "Pop")) +
+          thSort("army", t("Армия", "Army")) +
+          '<th class="col-status">' +
+          t("Статус", "Status") +
+          "</th>" +
+          thSort("favor", t("Реп.", "Standing")) +
+          thSort("world", rep > 0 ? t("Мир", "World") : t("Голос", "Voice")) +
+          thSort("armyBoost", t("+Арм.", "+Army")) +
+          thSort("cost", t("Цена", "Cost")) +
+          '<th class="col-act">' +
+          t("Дар", "Gift") +
+          "</th>" +
+          "</tr></thead><tbody>" +
+          (filtered.length
+            ? filtered
+                .map(({ k, st, warPlayer, hegemon, terms, favor, worldEff, title }) => {
+                  const { towns, pop, armyPow, armyCnt } = st;
+                  const otherWars = (k.wars || [])
+                    .filter((id) => id > 0)
+                    .map((id) => W.kingdomById(g, id)?.name?.[lang])
+                    .filter(Boolean);
+                  const favTxt = (favor > 0 ? "+" : "") + favor + "%";
+                  const favCls = favor < 0 ? "kd-war-txt" : favor >= 100 ? "bribe-pos" : "";
+                  const worldCell = hegemon
+                    ? '<span class="bribe-zero">—</span>'
+                    : favor >= 100
+                      ? '<span class="bribe-zero" title="' +
+                        esc(t("При +100% репутации королевства мировое недоверие не снижается", "At +100% realm standing, world distrust is not reduced")) +
+                        '">0%</span>'
+                      : favor < 0
+                        ? '<span class="bribe-zero" title="' +
+                          esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) +
+                          '">0%</span>'
+                        : worldEff > 0
+                          ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
+                          : '<span class="bribe-zero">0%</span>';
+                  const boostTxt = hegemon || !terms.armyBoost ? "—" : "+" + terms.armyBoost;
+                  const costTxt = hegemon || !terms.cost ? "—" : terms.cost.toLocaleString(lang);
+                  const giftTip = hegemon
+                    ? t("Гегемон не принимает даров", "Hegemon refuses gifts")
+                    : terms.fundingOnly
+                      ? t("Финансирование армии королевства: +", "Fund kingdom army: +") + terms.armyBoost
+                      : t("Дар королевству: ", "Gift to realm: ") +
+                        (terms.gain ? "+" + terms.gain + "% " + t("реп.", "standing") : "") +
+                        (terms.relief > 0 ? " · " + t("мир −", "world −") + terms.relief + "%" : "") +
+                        (terms.armyBoost ? " · " + t("армия +", "army +") + terms.armyBoost : "");
+                  const actCell = hegemon
+                    ? '<span class="k-hegemon-lock">👑 ' + t("Гегемон", "Hegemon") + "</span>"
+                    : !terms.allowed
+                      ? '<span class="bribe-zero">—</span>'
+                      : btn(
+                          "bribeRep:" + k.id,
+                          terms.fundingOnly
+                            ? t("Армии", "Fund")
+                            : favor < 0
+                              ? t("Долг", "Repay")
+                              : t("Дар", "Gift"),
+                          "coins",
+                          terms.fundingOnly ? "soft bribe-go" : "primary bribe-go",
+                          (g.gold < terms.cost ? "disabled " : "") + 'title="' + esc(giftTip) + '"',
+                        );
+                  return (
+                    '<tr class="' +
+                    (warPlayer ? "at-war" : "") +
+                    '">' +
+                    '<td class="col-name"><button type="button" class="k-name-btn" data-act="inspectKingdom:' +
+                    k.id +
+                    '" title="' +
+                    esc(t("Открыть досье королевства", "Open kingdom dossier")) +
+                    '">' +
+                    W.flagSvg(k, 30) +
+                    "<span><b>" +
+                    esc(title) +
+                    "</b>" +
+                    (hegemon ? '<em class="hegemon-badge">👑 ' + t("Гегемон", "Hegemon") + "</em>" : "") +
+                    (otherWars.length
+                      ? '<small class="k-other-wars">' +
+                        t("Воюет с: ", "At war with: ") +
+                        esc(otherWars.join(", ")) +
+                        "</small>"
+                      : "") +
+                    "</span></button></td>" +
+                    '<td class="num">' +
+                    towns +
+                    "</td>" +
+                    '<td class="num">' +
+                    pop.toLocaleString(lang) +
+                    "</td>" +
+                    '<td class="num">' +
+                    armyPow.toLocaleString(lang) +
+                    (armyCnt ? '<small class="k-sub-cnt"> (' + armyCnt + ")</small>" : "") +
+                    "</td>" +
+                    '<td class="col-status"><span class="k-status ' +
+                    (warPlayer ? "war" : otherWars.length ? "busy" : "peace") +
+                    '">' +
+                    (warPlayer
+                      ? t("⚔ Война", "⚔ War")
+                      : otherWars.length
+                        ? t("Воюет", "Busy")
+                        : t("Мир", "Peace")) +
+                    "</span></td>" +
+                    '<td class="num ' +
+                    favCls +
+                    '">' +
+                    favTxt +
+                    "</td>" +
+                    '<td class="num">' +
+                    worldCell +
+                    "</td>" +
+                    '<td class="num">' +
+                    boostTxt +
+                    "</td>" +
+                    '<td class="num"><b>' +
+                    costTxt +
+                    "</b></td>" +
+                    '<td class="col-act">' +
+                    actCell +
+                    "</td></tr>"
+                  );
+                })
+                .join("")
+            : '<tr><td colspan="10" class="bribe-empty">' +
+              t("Нет королевств по выбранному фильтру.", "No kingdoms match this filter.") +
+              "</td></tr>") +
+          "</tbody></table></div>"
+        : '<p class="counsel">' +
+          t(
+            "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
+            "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
+          ) +
+          "</p>";
+
+  const isCrusade = rep >= 200;
   return (
     '<main class="page kingdoms-page' +
     (tab === "map" ? " polmap-mode" : "") +
@@ -3572,23 +3723,36 @@ export function kingdomsView(g, ui) {
       tab === "map" ? "primary" : "soft",
     ) +
     btn("kingdomTab:orders", t("Приказы", "Orders"), "swords", tab === "orders" ? "primary" : "soft") +
+    (magicUnlocked
+      ? btn(
+          "kingdomTab:pilgrimage",
+          t("Паломничество", "Pilgrimage"),
+          "star",
+          tab === "pilgrimage" ? "primary" : "soft",
+        )
+      : "") +
     "</div></div>" +
-    (tab === "orders" ? ordersView(g, ui) : tab === "map"
-      ? '<section class="polmap-wrap"><div class="polmap-tools">' +
-        btn("polZoom:in", "+", "", "soft") +
-        btn("polZoom:out", "−", "", "soft") +
-        btn("polZoom:seen", t("Разведанное", "Explored"), "focus", "soft") +
-        btn("polZoom:all", t("Весь мир", "Whole world"), "compass", "soft") +
-        '</div><canvas id="political-map" aria-label="' +
-        t("Политическая карта королевств", "Political map of kingdoms") +
-         '"></canvas><canvas class="political-fronts" aria-hidden="true"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
-        t("Ваше королевство", "Your realm") +
-        '</span><span><i style="background:#ff5b77"></i>' +
-        t("Штриховка — фронт · +1…3 — клеток до конфликта", "Hatching marks fronts · +1…3 tiles to conflict") +
-        "</span><small>" +
-        t("Колесо — масштаб · Перетаскивание — обзор · Клик по державе — к столице", "Scroll to zoom · Drag to pan · Click a realm to jump to its capital") +
-        "</small></div></section>"
-      : '<section class="kingdoms-list">' + rows + "</section>") +
+    (tab !== "map" && (list.length > 0 || rep !== 0) ? worldReputationBanner(g, false) : "") +
+    (tab === "orders"
+      ? ordersView(g, ui)
+      : tab === "pilgrimage"
+        ? pilgrimageSection(g)
+        : tab === "map"
+          ? '<section class="polmap-wrap"><div class="polmap-tools">' +
+            btn("polZoom:in", "+", "", "soft") +
+            btn("polZoom:out", "−", "", "soft") +
+            btn("polZoom:seen", t("Разведанное", "Explored"), "focus", "soft") +
+            btn("polZoom:all", t("Весь мир", "Whole world"), "compass", "soft") +
+            '</div><canvas id="political-map" aria-label="' +
+            t("Политическая карта королевств", "Political map of kingdoms") +
+            '"></canvas><canvas class="political-fronts" aria-hidden="true"></canvas><div class="polmap-legend"><span><i style="background:#efc76c"></i>' +
+            t("Ваше королевство", "Your realm") +
+            '</span><span><i style="background:#ff5b77"></i>' +
+            t("Штриховка — фронт · +1…3 — клеток до конфликта", "Hatching marks fronts · +1…3 tiles to conflict") +
+            "</span><small>" +
+            t("Колесо — масштаб · Перетаскивание — обзор · Клик по державе — к столице", "Scroll to zoom · Drag to pan · Click a realm to jump to its capital") +
+            "</small></div></section>"
+          : '<section class="kingdoms-list">' + rows + "</section>") +
     "</main>"
   );
 }
@@ -3627,7 +3791,7 @@ export function warTable(g, owner = 0) {
 export function bribeButton(g, k) {
   const { cost, gain, voice, relief, armyBoost, fundingOnly, hegemon, allowed } = W.bribeTerms(g, k);
   if (hegemon) {
-    return btn("bribeRep:" + k.id, t("Гегемон не принимает взяток", "Hegemon refuses bribes"), "coins", "soft", "disabled");
+    return btn("bribeRep:" + k.id, t("Гегемон не принимает даров", "Hegemon refuses gifts"), "coins", "soft", "disabled");
   }
   const hasDistrust = (g.reputation || 0) > 0;
   const worldPart = !gain
@@ -3640,10 +3804,10 @@ export function bribeButton(g, k) {
           ? t(" · голос ", " · voice ") + voice + "%"
           : t(" · голос 0%", " · voice 0%");
   const label = !allowed
-    ? t("Взятка не требуется", "No bribe needed")
+    ? t("Дар не требуется", "No gift needed")
     : fundingOnly
       ? t("Армия +", "Army +") + armyBoost + " · " + cost + t(" з.", " g")
-      : t("Взятка · ", "Bribe · ") +
+      : ((k.favor || 0) < 0 ? t("Погасить долг · ", "Repay debt · ") : t("Дар · ", "Gift · ")) +
         cost +
         (gain ? t(" · кор. +", " · realm +") + gain + "%" : "") +
         worldPart +
@@ -3746,7 +3910,7 @@ export function bribeListDialog(g, ui) {
               ? '<span class="bribe-zero">—</span>'
               : btn(
                   "bribeRep:" + k.id,
-                  terms.fundingOnly ? t("Армии", "Fund") : t("Дать", "Bribe"),
+                  terms.fundingOnly ? t("Армии", "Fund") : t("Дар", "Gift"),
                   "coins",
                   terms.fundingOnly ? "soft bribe-go" : "primary bribe-go",
                   g.gold < terms.cost ? "disabled" : "",
@@ -3781,7 +3945,7 @@ export function bribeListDialog(g, ui) {
     thSort("world", rep > 0 ? t("Мир", "World") : t("Голос", "Voice")) +
     thSort("army", t("+Армия", "+Army")) +
     thSort("cost", t("Цена", "Cost")) +
-    '<th class="col-act">' + t("Взятка", "Action") + "</th>" +
+    '<th class="col-act">' + t("Дар", "Gift") + "</th>" +
     "</tr></thead><tbody>" +
     rows +
     "</tbody></table></div>"
@@ -3864,6 +4028,9 @@ export function kingdomDossierDialog(g, kingdomId) {
       : t("Мир с нами", "At peace with us")) +
     "</small></div></div>" +
     '<div class="kd-head-actions">' +
+    (towns.some((c) => g.seen[W.idx(c.x, c.y, g)])
+      ? btn("focusKingdom:" + k.id, t("К столице", "Capital"), "pin", "soft")
+      : "") +
     (W.isHegemon(g, k.id)
       ? '<span class="k-hegemon-lock">' + t("👑 Гегемон · вечная война", "👑 Hegemon · eternal war") + "</span>"
       : warPlayer
@@ -4018,10 +4185,10 @@ export function guide(page = "basics") {
         "Press Borders on the map toolbar or on any foreign town to show every kingdom’s borders at once. Building inside a foreign outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
     txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Выполнение приказа даёт +20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
-    txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Взятки доступны до +100% (избыток последней взятки сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
-        "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Bribes are available below +100% (excess from the final bribe carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Взятки работают по тому же курсу и снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), но только пока у королевства нет долга и его личная репутация ниже +100%. Гегемон взяток не принимает. Недоверие и Святость остаются в своём мире.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Bribes use the same rate and reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. A Hegemon refuses all bribes. Distrust and Sanctity stay in their own world.") +
+    txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
+        "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Дары работают по тому же курсу и снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), но только пока у королевства нет долга и его личная репутация ниже +100%. Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
+        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Gifts use the same rate and reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

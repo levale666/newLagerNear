@@ -1101,7 +1101,7 @@ function drawDialog() {
       break;
     case "bribeList":
       wide = true;
-      title = t("Взятка королевству", "Bribe a kingdom");
+      title = t("Дары королевствам", "Gifts to kingdoms");
       body = bribeListDialog(g, ui);
       break;
     case "confirmImport": {
@@ -2478,7 +2478,7 @@ function action(value) {
     }
     case "veilTab":
       ui.veilTab =
-        arg === "epochs" || arg === "magic" || arg === "pilgrimage"
+        arg === "epochs" || arg === "magic"
           ? arg
           : "invasion";
       render();
@@ -2596,8 +2596,8 @@ function action(value) {
       return;
     case "openPilgrimageTab":
       close();
-      ui.veilTab = "pilgrimage";
-      navigation("magic");
+      ui.kingdomTab = "pilgrimage";
+      navigation("kingdoms");
       return;
     case "bribeSort":
       if (ui.bribeSort === arg) {
@@ -2933,8 +2933,12 @@ function action(value) {
       return;
     }
     case "kingdomTab":
-      ui.kingdomTab = ["orders","map"].includes(arg) ? arg : "list";
+      ui.kingdomTab = ["orders", "map", "pilgrimage"].includes(arg) ? arg : "list";
       if (ui.kingdomTab === "map") ui.polCam = null;
+      render();
+      return;
+    case "kingdomFilter":
+      ui.kingdomFilter = arg || "all";
       render();
       return;
     case "orderSort":
@@ -2951,7 +2955,7 @@ function action(value) {
         ui.kingdomDir = ui.kingdomDir === "asc" ? "desc" : "asc";
       } else {
         ui.kingdomSort = arg;
-        ui.kingdomDir = arg === "name" ? "asc" : "desc";
+        ui.kingdomDir = arg === "name" || arg === "cost" ? "asc" : "desc";
       }
       render();
       return;
