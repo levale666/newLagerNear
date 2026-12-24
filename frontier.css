@@ -4996,39 +4996,57 @@
   justify-content:space-between;
   gap:10px;
 }
+.gov-panel {
+  max-width:none;
+}
 .gov-summary-bar {
   display:flex;
   flex-wrap:wrap;
-  gap:8px 16px;
-  padding:10px 14px;
+  gap:8px 18px;
+  padding:11px 15px;
   border-radius:10px;
   background:#0c1b30;
   border:1px solid #2b4768;
-  margin-bottom:12px;
-  font-size:0.92em;
+  margin-bottom:14px;
+  font-size:0.94em;
   color:#cfe0f2;
 }
 .gov-summary-bar b {
   color:#ffdf9c;
 }
+.gov-summary-bar small {
+  color:#8da6c2;
+}
 .gov-section-title {
-  margin:12px 0 8px;
-  font-size:0.95em;
+  margin:14px 0 9px;
+  font-size:0.96em;
   color:#f0d79c;
 }
 .gov-grid {
   display:grid;
-  grid-template-columns:repeat(auto-fill, minmax(310px, 1fr));
-  gap:8px;
+  grid-template-columns:repeat(auto-fill, minmax(340px, 1fr));
+  gap:10px;
 }
 .gov-card {
   display:flex;
   align-items:center;
-  gap:10px;
-  padding:9px 11px;
+  gap:12px;
+  padding:10px 12px;
   border-radius:10px;
   background:#0e1f36;
   border:1px solid #294464;
+  min-width:0;
+  overflow:hidden;
+}
+.gov-card img.portrait {
+  width:48px;
+  height:48px;
+  min-width:48px;
+  max-width:48px;
+  border-radius:50%;
+  object-fit:cover;
+  flex:none;
+  border:1px solid #dab479;
 }
 .gov-card.is-assigned {
   border-color:#4ade8055;
@@ -5037,6 +5055,7 @@
 .gov-card-info {
   flex:1;
   min-width:0;
+  overflow:hidden;
 }
 .gov-card-info b {
   display:block;
@@ -5049,8 +5068,9 @@
 .gov-card-info small {
   display:block;
   color:#9fb6d0;
-  font-size:0.8em;
+  font-size:0.82em;
   line-height:1.35;
+  white-space:normal;
 }
 .gov-card-info small.gov-warn {
   color:#f6c370;
@@ -5062,12 +5082,16 @@
   align-items:flex-end;
   gap:4px;
 }
+.gov-card-act button {
+  padding:7px 12px;
+  white-space:nowrap;
+}
 .gov-lock-pill {
-  padding:4px 8px;
+  padding:5px 9px;
   border-radius:7px;
   background:#1c2940;
   border:1px solid #48648755;
   color:#a8bfd8;
-  font-size:0.8em;
+  font-size:0.82em;
   white-space:nowrap;
 }

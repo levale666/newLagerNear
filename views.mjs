@@ -1575,35 +1575,7 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
           "Завести нового героя с талантами родителей · в городе ",
           "Raise a new hero with parents' talents · in town ",
         ) + W.garrison(g, target).length,
-      ) +
-      (() => {
-        const govs = W.governorsOf(target);
-        const maxSlots = W.governorSlots(target);
-        const sumLv = W.governorLevelSum(target);
-        const keyRes = W.RES[W.tile(g, target)];
-        const fName = W.NAMES.facilities[W.RES.indexOf(keyRes)][lang === "ru" ? 0 : 1];
-        return card(
-          "governors:" + target.id,
-          t("Управленцы", "Governors"),
-          "star",
-          sumLv > 0
-            ? "+" +
-                sumLv +
-                " " +
-                fName +
-                " · +" +
-                sumLv +
-                t(" рост · +", " growth · +") +
-                sumLv +
-                t(" обор.", " def")
-            : t(
-                "Назначить героев из отряда · бонус к постройке, росту и обороне",
-                "Assign heroes from company · boosts facility, growth & defence",
-              ),
-          govs.length + " / " + maxSlots,
-          !!g.battle,
-        );
-      })();
+      );
   } else {
     const rCost = W.remoteRecruitCost(g, target);
     const rErr = W.canRemoteRecruit(g, target.id);
@@ -1613,34 +1585,15 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
           "Создаст новый отряд с 1 героем в этом поселении · −10% запасов · −1 жит.",
           "Creates a new company with 1 hero at this town · −10% stocks · −1 pop",
         );
-    const govs = W.governorsOf(target);
-    const maxSlots = W.governorSlots(target);
-    const sumLv = W.governorLevelSum(target);
-    primary =
-      card(
-        "remoteRecruit:" + target.id,
-        t("Нанять рекрута", "Recruit a hero"),
-        "people",
-        rDesc,
-        rCost.gold.toLocaleString(lang) + " " + t("з.", "g"),
-        !!rErr,
-        W.captured(g) && !rErr ? "priority" : "",
-      ) +
-      card(
-        "governors:" + target.id,
-        t("Управленцы", "Governors"),
-        "star",
-        sumLv > 0
-          ? t("Суммарный уровень: +", "Total level: +") +
-              sumLv +
-              t(" · для назначения нужен отряд в городе", " · bring a company here to assign/recall")
-          : t(
-              "Для назначения управленцев приведите отряд в это поселение",
-              "Bring a company into this settlement to assign governors",
-            ),
-        govs.length + " / " + maxSlots,
-        false,
-      );
+    primary = card(
+      "remoteRecruit:" + target.id,
+      t("Нанять рекрута", "Recruit a hero"),
+      "people",
+      rDesc,
+      rCost.gold.toLocaleString(lang) + " " + t("з.", "g"),
+      !!rErr,
+      W.captured(g) && !rErr ? "priority" : "",
+    );
   }
   const lv = W.townLevel(target);
   const metroR = W.METROPOLIS_MAX_RADIUS;
@@ -1911,11 +1864,14 @@ export function townView(g, ui) {
     tab =
       rawTab === "resources" && isLocal
         ? "resources"
-        : rawTab === "develop" || rawTab === "routes"
+        : rawTab === "develop" || rawTab === "routes" || rawTab === "governors"
           ? rawTab
           : "manage";
   const routeBadge = s?.route?.targets?.length
     ? " · " + s.route.targets.length
+    : "";
+  const govBadge = s
+    ? " · " + W.governorsOf(s).length + "/" + W.governorSlots(s)
     : "";
   return (
     '<main class="content-wrap town-window"><header class="town-head"><h2>' +
@@ -1945,6 +1901,12 @@ export function townView(g, ui) {
       "map",
       tab === "routes" ? "primary" : "soft",
     ) +
+    btn(
+      "townTab:governors",
+      t("Управленцы", "Governors") + govBadge,
+      "star",
+      tab === "governors" ? "primary" : "soft",
+    ) +
     ib("nav:map", t("К карте", "Back to map"), "cross") +
     "</header>" +
     (tab === "resources"
@@ -1953,7 +1915,9 @@ export function townView(g, ui) {
         ? developPanel(g, s, list)
         : tab === "routes"
           ? routesPanel(g, ui, s, list)
-          : '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
+          : tab === "governors"
+            ? governorsPanel(g, s)
+            : '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
             icon("castle") +
             "<h2>" +
             t("На этой клетке", "At this location") +
@@ -4790,9 +4754,33 @@ export function cityDefenseDialog(g, cityId) {
   );
 }
 
+export function governorsPanel(g, city) {
+  if (!city) {
+    return (
+      '<section class="panel gov-panel"><p>' +
+      t(
+        "Сначала оснуйте поселение, чтобы назначать управленцев.",
+        "Found a settlement first to assign governors.",
+      ) +
+      "</p></section>"
+    );
+  }
+  return '<section class="panel gov-panel">' + governorsContent(g, city) + "</section>";
+}
+
 export function governorsDialog(g, cityId) {
   const c = W.cities(g).find((s) => s.id === Number(cityId));
   if (!c) return "";
+  return (
+    '<div class="gov-dialog">' +
+    governorsContent(g, c) +
+    '<div class="dialog-actions confirm-actions">' +
+    btn("close", t("Закрыть", "Close"), "", "soft") +
+    "</div></div>"
+  );
+}
+
+function governorsContent(g, c) {
   const p = W.party(g);
   const local = !!(p && !W.isShadow(p) && W.distance(p, c) === 0 && !W.blockingEnemy(g, p));
   const govs = W.governorsOf(c);
@@ -4812,9 +4800,7 @@ export function governorsDialog(g, cityId) {
     govs.length +
     " / " +
     maxSlots +
-    "</b> <small>(" +
-    t("<100 → 1 · 100+ → 2 · 200+ → 3", "<100 → 1 · 100+ → 2 · 200+ → 3") +
-    ")</small></span>" +
+    "</b> <small>(<100 → 1 · 100+ → 2 · 200+ → 3)</small></span>" +
     "<span>" +
     t("Бонусы: ", "Bonuses: ") +
     "<b>+" +
@@ -4931,8 +4917,7 @@ export function governorsDialog(g, cityId) {
               const willDisband = teamLen <= 1;
               const blockedLast = willDisband && !W.hasOtherFreeSurfaceParty(g, q);
               const notes = [];
-              if (hasGear)
-                notes.push(t("вещи → на склад", "gear → Storage"));
+              if (hasGear) notes.push(t("вещи → на склад", "gear → Storage"));
               if (willDisband)
                 notes.push(
                   blockedLast
@@ -4989,7 +4974,6 @@ export function governorsDialog(g, cityId) {
   }
 
   return (
-    '<div class="gov-dialog">' +
     summary +
     '<h4 class="gov-section-title">' +
     t("Назначенные управленцы", "Assigned governors") +
@@ -4999,9 +4983,6 @@ export function governorsDialog(g, cityId) {
     maxSlots +
     ")</h4>" +
     assignedCards +
-    assignSection +
-    '<div class="dialog-actions confirm-actions">' +
-    btn("close", t("Закрыть", "Close"), "", "soft") +
-    "</div></div>"
+    assignSection
   );
 }
