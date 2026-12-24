@@ -544,6 +544,97 @@ async function buildBackground(g, view) {
     });
   } catch { return null; }
 }
+function loadShadowArt() {
+  if (!shadowGroundImg) {
+    shadowGroundImg = new Image();
+    shadowGroundImg.onload = () => {
+      shadowPattern = null;
+      repaint();
+    };
+    shadowGroundImg.src = "assets/shadow-ground.webp";
+  }
+  if (!shadowPropsImg) {
+    shadowPropsImg = new Image();
+    shadowPropsImg.onload = repaint;
+    shadowPropsImg.src = "assets/shadow-props.webp";
+  }
+  if (!veilTearImg) {
+    veilTearImg = new Image();
+    veilTearImg.onload = repaint;
+    veilTearImg.src = "assets/veil-tear.webp";
+  }
+  if (!shadowMobsImg) {
+    shadowMobsImg = new Image();
+    shadowMobsImg.onload = repaint;
+    shadowMobsImg.src = "assets/shadow-mobs.webp";
+  }
+}
+function loadKingdomArt() {
+  if (!kingdomTownSheets) {
+    const srcMap = {
+      classic: "assets/kingdom-towns.webp",
+      wood: "assets/kingdom-towns-wood.webp",
+      stone: "assets/kingdom-towns-stone.webp",
+      water: "assets/kingdom-towns-water.webp",
+      mid: "assets/kingdom-towns-mid.webp",
+    };
+    kingdomTownSheets = {};
+    for (const [key, src] of Object.entries(srcMap)) {
+      const img = new Image();
+      img.onload = repaint;
+      img.src = src;
+      kingdomTownSheets[key] = img;
+    }
+  }
+  if (!kingdomArmiesImg) {
+    kingdomArmiesImg = new Image();
+    kingdomArmiesImg.onload = repaint;
+    kingdomArmiesImg.src = "assets/kingdom-armies.webp";
+  }
+}
+
+function supplyNetwork(g) {
+  const towns = cities(g), foreign = new Map();
+  for (const c of allCities(g)) {
+    if (!(c.factionId > 0)) continue;
+    if (!foreign.has(c.factionId)) foreign.set(c.factionId, []);
+    foreign.get(c.factionId).push(c);
+  }
+  const links = new Map(towns.map(c => [c, roadLinks(g, c, towns)]));
+  for (const pool of foreign.values())
+    for (const c of pool) links.set(c, roadLinks(g, c, pool).filter(q => q.id > c.id));
+  return { towns, foreign, links };
+}
+
+// Test both box axes and the line normal. Roads crossing the screen with
+// both endpoints outside must still be included. Keep paths in world units.
+function foreignRoads(g, routes, x, y, rx, ry) {
+  const prev = routes.paths;
+  if (prev && Math.abs(x - prev.x) + rx <= prev.rx && Math.abs(y - prev.y) + ry <= prev.ry)
+    return prev.list;
+  rx += 0.75;
+  ry += 0.75;
+  const list = [];
+  for (const [fid, pool] of routes.foreign) {
+    const path = new Path2D();
+    for (const a of pool) {
+      if (!g.seen[idx(a.x, a.y, g)]) continue;
+      for (const b of routes.links.get(a)) {
+        if (Math.max(a.x, b.x) < x-rx || Math.min(a.x, b.x) > x+rx ||
+            Math.max(a.y, b.y) < y-ry || Math.min(a.y, b.y) > y+ry) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        if (Math.abs((x-a.x)*dy - (y-a.y)*dx) > rx*Math.abs(dy) + ry*Math.abs(dx)) continue;
+        if (!g.seen[idx(b.x, b.y, g)]) continue;
+        path.moveTo(a.x, a.y);
+        path.lineTo(b.x, b.y);
+      }
+    }
+    list.push({ fid, path });
+  }
+  routes.paths = { x, y, rx, ry, list };
+  return list;
+}
+
 export function mountMap(canvas, g, events) {
   disposeMap();
   const ctx = canvas.getContext("2d", { alpha: true }),
@@ -574,6 +665,10 @@ export function mountMap(canvas, g, events) {
     return pk === 0 || pk === 1 ? pk === 1 : isShadow(party(g));
   };
   function rebuildVisibility() {
+    if (g.epoch >= 1 || g.finished || g.kingdoms?.length || g.armies?.length)
+      loadKingdomArt();
+    if (viewShadow() || g.parties.some(p => p.plane === 1) || g.sites.some(s => s.type === "tear"))
+      loadShadowArt();
     vis = computeVisible(g, 0);
     humanVis = computeHumanVisible(g);
     shadowVis = computeVisible(g, 1);
@@ -754,50 +849,6 @@ export function mountMap(canvas, g, events) {
     riftSpawnerImg = new Image();
     riftSpawnerImg.onload = repaint;
     riftSpawnerImg.src = "assets/rift-spawner.webp";
-  }
-  if (!shadowGroundImg) {
-    shadowGroundImg = new Image();
-    shadowGroundImg.onload = () => {
-      shadowPattern = null;
-      repaint();
-    };
-    shadowGroundImg.src = "assets/shadow-ground.webp";
-  }
-  if (!shadowPropsImg) {
-    shadowPropsImg = new Image();
-    shadowPropsImg.onload = repaint;
-    shadowPropsImg.src = "assets/shadow-props.webp";
-  }
-  if (!veilTearImg) {
-    veilTearImg = new Image();
-    veilTearImg.onload = repaint;
-    veilTearImg.src = "assets/veil-tear.webp";
-  }
-  if (!shadowMobsImg) {
-    shadowMobsImg = new Image();
-    shadowMobsImg.onload = repaint;
-    shadowMobsImg.src = "assets/shadow-mobs.webp";
-  }
-  if (!kingdomTownSheets) {
-    const srcMap = {
-      classic: "assets/kingdom-towns.webp",
-      wood: "assets/kingdom-towns-wood.webp",
-      stone: "assets/kingdom-towns-stone.webp",
-      water: "assets/kingdom-towns-water.webp",
-      mid: "assets/kingdom-towns-mid.webp",
-    };
-    kingdomTownSheets = {};
-    for (const [key, src] of Object.entries(srcMap)) {
-      const img = new Image();
-      img.onload = repaint;
-      img.src = src;
-      kingdomTownSheets[key] = img;
-    }
-  }
-  if (!kingdomArmiesImg) {
-    kingdomArmiesImg = new Image();
-    kingdomArmiesImg.onload = repaint;
-    kingdomArmiesImg.src = "assets/kingdom-armies.webp";
   }
   if (!ruinsImg) {
     ruinsImg = new Image();
@@ -1156,7 +1207,7 @@ export function mountMap(canvas, g, events) {
     forecasts?.stop();
     forecasts = null;
     fillWarnings();
-    if (key && key !== "move") routes = null;
+    if (key !== "move") routes = null;
     if (key || lastTerrain !== g.seen) outline = null;
     over = null;
     readout.hidden = true;
@@ -1172,6 +1223,7 @@ export function mountMap(canvas, g, events) {
       (["build", "tower", "upgradeTower", "end"].includes(key) && revealOverview())
     ) {
       resetLand(!reset && !reduced.matches);
+      if (routes) routes.paths = null;
       yieldLayer = null;
       lastTerrain = g.seen;
     }
@@ -1313,26 +1365,20 @@ export function mountMap(canvas, g, events) {
     } else outline = null;
     if (!inShadow && events.roads?.()) {
       ctx.save();
-      if (!routes) {
-        const towns = cities(g);
-        const foreign = allCities(g).filter(c => c.factionId > 0);
-        routes = { towns, foreign, links: new Map([...towns,...foreign].map(s => [s, roadLinks(g, s)])) };
+      routes ??= supplyNetwork(g);
+      ctx.save();
+      ctx.translate(sx(0), sy(0));
+      ctx.scale(z, z);
+      const paths = foreignRoads(g, routes, camera.x, camera.y, (w/2+4)/z, (h/2+4)/z);
+      for (const { fid, path } of paths) {
+        ctx.strokeStyle = "#101d30cc";
+        ctx.lineWidth = 5 / z;
+        ctx.stroke(path);
+        ctx.strokeStyle = kingdomById(g, fid)?.color || "#88b7bd";
+        ctx.lineWidth = 2.5 / z;
+        ctx.stroke(path);
       }
-      for (const s of routes.foreign) {
-        if (!g.seen[idx(s.x,s.y,g)]) continue;
-        for (const q of routes.links.get(s)) {
-          if (q.id < s.id || !g.seen[idx(q.x,q.y,g)]) continue;
-          ctx.beginPath();
-          ctx.moveTo(sx(s.x),sy(s.y));
-          ctx.lineTo(sx(q.x),sy(q.y));
-          ctx.strokeStyle = "#101d30cc";
-          ctx.lineWidth = 5;
-          ctx.stroke();
-          ctx.strokeStyle = kingdomById(g, s.factionId)?.color || "#88b7bd";
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-        }
-      }
+      ctx.restore();
       for (const s of routes.towns) {
         const r = s.resourseLevel.stones;
         if (r < 2) continue;

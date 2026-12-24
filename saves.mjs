@@ -76,20 +76,58 @@ function unpackSite(s) {
   return out;
 }
 
-export function packGame(g) {
+// Only the two static layers can be reused. Check contents as well as identity
+// so editing an existing map in place never returns stale RLE.
+const layerCache = new WeakMap();
+function packLayer(layer) {
+  if (!Array.isArray(layer)) return packRle(layer);
+  const prev = layerCache.get(layer);
+  if (prev && layer.length === prev.values.length &&
+      layer.every((v, i) => v === prev.values[i])) return prev.rle;
+  const rle = packRle(layer);
+  layerCache.set(layer, { values: layer.slice(), rle });
+  return rle;
+}
+
+function packSnapshot(sn) {
+  return sn ? { ...sn, sites: Array.isArray(sn.sites) ? sn.sites.map(packSite) : [] } : sn;
+}
+
+function packActive(g) {
   if (!g || typeof g !== "object") return g;
   const o = { ...g, packed: 1 };
-  o.terrain = packRle(g.terrain);
-  o.rich = packRle(g.rich);
+  o.terrain = packLayer(g.terrain);
+  o.rich = packLayer(g.rich);
   o.seen = packRle(g.seen);
   o.veil = packRle(g.veil);
   o.sites = Array.isArray(g.sites) ? g.sites.map(packSite) : [];
-  if (Array.isArray(g.worldSnapshots)) {
-    o.worldSnapshots = g.worldSnapshots.map((sn) =>
-      sn ? { ...sn, sites: Array.isArray(sn.sites) ? sn.sites.map(packSite) : [] } : sn,
-    );
-  }
   return o;
+}
+
+export function packGame(g) {
+  const o = packActive(g);
+  if (Array.isArray(g?.worldSnapshots)) o.worldSnapshots = g.worldSnapshots.map(packSnapshot);
+  return o;
+}
+
+// Paused worlds are replaced on departure and cloned on arrival. Cache only
+// their JSON, never a live world or a mutable object returned to a caller.
+const snapshotJson = new WeakMap();
+function serializeSlot(g) {
+  if (!g?.worldSnapshots?.length) return JSON.stringify(packGame(g));
+  const o = packActive(g);
+  const snapshots = Array.from(g.worldSnapshots, sn => {
+    if (!sn) return "null";
+    if (!snapshotJson.has(sn)) snapshotJson.set(sn, JSON.stringify(packSnapshot(sn)));
+    return snapshotJson.get(sn);
+  });
+  // Keep the original field order, array holes and JSON string escaping.
+  const fields = [];
+  for (const key of Object.keys(o)) {
+    const value = key === "worldSnapshots" ? "[" + snapshots.join(",") + "]" : JSON.stringify(o[key]);
+    if (value !== undefined) fields.push(JSON.stringify(key) + ":" + value);
+  }
+  return "{" + fields.join(",") + "}";
 }
 
 function unpackGame(raw) {
@@ -463,7 +501,7 @@ export function readSlot(slot = "now") {
 export function writeSlot(g, slot = "now") {
   try {
     if (slot === "previous" && captured(g)) return false;
-    const packedStr = JSON.stringify(packGame(g));
+    const packedStr = serializeSlot(g);
     if (storageMode === "idb" && idb) {
       cache[slot] = packedStr;
       rawBytes[slot] = packedStr.length;
@@ -507,8 +545,8 @@ export function importSave(text) {
 }
 export function installSave({current,previous}) {
   try {
-    const curStr = JSON.stringify(packGame(current));
-    const prevStr = previous ? JSON.stringify(packGame(previous)) : null;
+    const curStr = serializeSlot(current);
+    const prevStr = previous ? serializeSlot(previous) : null;
     if (storageMode === "idb" && idb) {
       cache.now = curStr;
       cache.previous = prevStr;

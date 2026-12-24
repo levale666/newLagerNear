@@ -14,7 +14,7 @@ import {
 } from "./hero.mjs";
 
 import * as Gear from "./gear.mjs";
-import { townName } from "./town-names.mjs";
+import { townName, townNameRegistry } from "./town-names.mjs";
 import {
   ensureKingdomState,
   kingdomById,
@@ -67,7 +67,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15af";
+export const VERSION = "0.15ag";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2091,7 +2091,7 @@ function needs(g, s) {
   s.resourseNeed[RES[roll(g, 0, 5)]] *= 2;
   s.policy = cityPolicy(s);
 }
-function createKingdomCity(g, pos, factionId) {
+function createKingdomCity(g, pos, factionId, names) {
   const id = g.nextSite++;
   const nameSeed = { seed: g.seed ^ Math.imul(id, 2654435761) };
   const s = {
@@ -2100,7 +2100,7 @@ function createKingdomCity(g, pos, factionId) {
     factionId,
     x: pos.x,
     y: pos.y,
-    name: townName(g, (length) => Math.floor(random(nameSeed) * length)),
+    name: townName(g, (length) => Math.floor(random(nameSeed) * length), names),
     humans: roll(g, 3, 8),
     growth: 3,
     resourseLevel: bag(),
@@ -4314,6 +4314,48 @@ function isCityBesieged(g, s, ctx = null) {
   }
   return false;
 }
+// Only the higher road (lower ID on ties) initiates an exchange.
+// Its level is therefore the maximum used by roadLinks. Keep pool order.
+function exchangeLinks(s, pool, out) {
+  out.length = 0;
+  const road = s.resourseLevel.stones;
+  if (road < 2) return;
+  for (const c of pool) {
+    if (Math.abs(s.x - c.x) + Math.abs(s.y - c.y) > road) continue;
+    const other = c.resourseLevel.stones;
+    if (road > other || (road === other && s.id < c.id)) out.push(c);
+  }
+}
+
+// AI towns have no custom routes or supply ledger. Accumulate all resources
+// in the same neighbour order and leave each division remainder at the hub.
+function shareKingdomStock(stock, links) {
+  const total = { ...stock };
+  for (const c of links) {
+    const other = c.resourseCurrent;
+    total.food += other.food;
+    total.stones += other.stones;
+    total.wood += other.wood;
+    total.herbs += other.herbs;
+    total.ore += other.ore;
+    total.gems += other.gems;
+  }
+  for (const k of RES) {
+    const part = Math.floor(total[k] / (links.length + 1));
+    stock[k] = total[k] - part * links.length;
+    total[k] = part;
+  }
+  for (const c of links) {
+    const other = c.resourseCurrent;
+    other.food = total.food;
+    other.stones = total.stones;
+    other.wood = total.wood;
+    other.herbs = total.herbs;
+    other.ore = total.ore;
+    other.gems = total.gems;
+  }
+}
+
 function dawnCities(g, cityList, report, ctx) {
   // Phase 0: determine unbesieged cities (besieged cities do not produce, upgrade, feed, or share)
   const activeCities = [];
@@ -4480,28 +4522,33 @@ function dawnCities(g, cityList, report, ctx) {
     const sorted = [...pool].sort(
       (a, b) => b.resourseLevel.stones - a.resourseLevel.stones || a.id - b.id,
     );
+    const baseLinks = [], unrouted = [];
     for (const s of sorted) {
-      const road = s.resourseLevel.stones;
-      const baseLinks = roadLinks(g, s, pool).filter(
-        (c) =>
-          road > c.resourseLevel.stones ||
-          (road === c.resourseLevel.stones && s.id < c.id),
-      );
+      exchangeLinks(s, pool, baseLinks);
       if (!baseLinks.length) continue;
       const stock = s.resourseCurrent;
+      if (!isPlayer) {
+        shareKingdomStock(stock, baseLinks);
+        continue;
+      }
       for (const k of RES) {
-        if (isPlayer && routedPairs.has(s.id + ":" + k)) continue;
-        const links = isPlayer
-          ? baseLinks.filter((c) => !routedPairs.has(c.id + ":" + k))
-          : baseLinks;
+        if (routedPairs.has(s.id + ":" + k)) continue;
+        let links = baseLinks;
+        if (routedPairs.size) {
+          unrouted.length = 0;
+          for (const c of baseLinks)
+            if (!routedPairs.has(c.id + ":" + k)) unrouted.push(c);
+          links = unrouted;
+        }
         if (!links.length) continue;
-        const all = links.reduce((n, c) => n + c.resourseCurrent[k], stock[k]);
+        let all = stock[k];
+        for (const c of links) all += c.resourseCurrent[k];
         const part = Math.floor(all / (links.length + 1));
         for (const c of links) {
-          if (isPlayer) recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
+          recordSupply(g, c, k, part - c.resourseCurrent[k], "roads");
           c.resourseCurrent[k] = part;
         }
-        if (isPlayer) recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
+        recordSupply(g, s, k, all - part * links.length - stock[k], "roads");
         stock[k] = all - part * links.length;
       }
     }
@@ -4606,7 +4653,7 @@ function recallMilitia(g) {
     const fid = c.factionId || 0;
     if (
       g.enemies.some(e => !e.plane && !e.hold && distance(e, m) <= 1) ||
-      (g.armies || []).some(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, m) <= 1)
+      (g.armies || []).some(a => a.level > 0 && distance(a, m) <= 1 && isAtWar(g, a.factionId, fid))
     ) return true;
     c.humans += m.level * 10;
     if (!fid)
@@ -4645,7 +4692,7 @@ function musterMilitia(g) {
     const fid = c.factionId || 0;
     if (!c.resourseLevel.ore || (!fid && g.parties.some(p => !p.plane && distance(p, c) === 0)) ||
         g.enemies.some(e => !e.plane && distance(e, c) <= 1) ||
-        (g.armies || []).some(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, c) <= 1)) continue;
+        (g.armies || []).some(a => a.level > 0 && distance(a, c) <= 1 && isAtWar(g, a.factionId, fid))) continue;
     const guards = g.militia.filter(m => m.cityId === c.id);
     const deployed = guards.reduce((n, m) => n + m.level, 0);
     // Every point represents ten people. All four posts share the town's budget.
@@ -4654,7 +4701,7 @@ function musterMilitia(g) {
     const posts = [];
     const approaches = [
       ...g.enemies.filter(e => !e.plane && !e.hold && distance(e, c) === 2),
-      ...(g.armies || []).filter(a => a.level > 0 && isAtWar(g, a.factionId, fid) && distance(a, c) === 2),
+      ...(g.armies || []).filter(a => a.level > 0 && distance(a, c) === 2 && isAtWar(g, a.factionId, fid)),
     ].sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
     for (const e of approaches) {
       if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
@@ -5021,6 +5068,11 @@ function forgeMorning(g, report) {
   );
   if (alert) report.rare.push(entry);
 }
+function visibleSurfaceEnemies(g) {
+  if (!g.enemies.some(e => !e.plane)) return [];
+  const vis = computeVisible(g, 0);
+  return g.enemies.filter(e => !e.plane && vis[idx(e.x, e.y, g)]);
+}
 function endDay(g) {
   ensureEpochState(g);
   if (g.allWorldsDestroyed) {
@@ -5038,9 +5090,7 @@ function endDay(g) {
     levels: { ...c.resourseLevel },
   }));
   const injuries = new Map(g.heroes.map((h) => [h.id, missingHp(h)]));
-  const known = new Set(
-    g.enemies.filter((e) => !e.plane && isVisible(g, e, 0)).map((e) => e.id),
-  );
+  const known = new Set(visibleSurfaceEnemies(g).map(e => e.id));
   const report = {
     battles: g.log.filter(e => e.world === worldNumber(g) && e.day === g.day && e.kind === "battle"),
     output: [],
@@ -5121,6 +5171,7 @@ function endDay(g) {
   if (!g.finished) spawnerTurn(g);
   if (g.finished || g.epoch === 3) {
     tearTurn(g);
+    let names;
     kingdomsTurn(g, {
       valid,
       idx,
@@ -5132,7 +5183,8 @@ function endDay(g) {
       siteAt,
       enemyAt,
       spawnEnemy,
-      createKingdomCity,
+      createKingdomCity: (world, pos, fid) =>
+        createKingdomCity(world, pos, fid, names ??= townNameRegistry(world)),
       playerVictory,
       defence,
       guardianFell,
@@ -5144,8 +5196,8 @@ function endDay(g) {
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
-  report.threats = g.enemies
-    .filter((e) => !e.plane && isVisible(g, e, 0) && !known.has(e.id))
+  report.threats = visibleSurfaceEnemies(g)
+    .filter((e) => !known.has(e.id))
     .map((e) => ({ x: e.x, y: e.y }));
   const remaining = new Map(cities(g).map(c => [c.id, c]));
   const producing = new Set(report.output.map(v => v.id));

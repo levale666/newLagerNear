@@ -100,8 +100,23 @@ export function ensureKingdomState(g) {
   if (!Number.isInteger(g.nextArmy) || g.nextArmy < 1) g.nextArmy = 1;
 }
 
-export const kingdomById = (g, id) =>
-  id > 0 ? (g?.kingdoms || []).find((k) => k.id === id) || null : null;
+// Creation appends to the list, defeat and world changes replace it.
+const kingdomIndexes = new WeakMap();
+export function kingdomById(g, id) {
+  const list = g?.kingdoms;
+  if (!(id > 0) || !list?.length) return null;
+  let index = kingdomIndexes.get(list);
+  if (!index || index.size !== list.length) {
+    index = new Map(list.map((k, i) => [k.id, i]));
+    kingdomIndexes.set(list, index);
+  }
+  const k = list[index.get(id)];
+  if (k?.id === id) return k;
+  const i = list.findIndex(v => v.id === id);
+  if (i < 0) return null;
+  index.set(id, i);
+  return list[i];
+}
 
 export const factionCities = (g, factionId) =>
   (g?.sites || []).filter(
@@ -182,9 +197,9 @@ export function kingdomCitySprite(c, terrain = 0) {
   return { sheet: biome, cell: 3, scale: 1.16 };
 }
 
-export function kingdomTitle(g, k, lang = "ru") {
+export function kingdomTitle(g, k, lang = "ru", population) {
   if (!k) return "";
-  const pop = factionPop(g, k.id);
+  const pop = population ?? factionPop(g, k.id);
   const tier = kingdomTier(pop);
   const prefixes = [
     ["Свободное поселение ", "Free Settlement of "],
@@ -571,15 +586,14 @@ export function kingdomOutline(g, id) {
 }
 
 // Political map outlines and contested tiles.
-function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds) {
-  const n = g.size, paths = new Map(), front = new Path2D();
+function buildFrontiers(g, owner) {
+  const n = g.size, paths = new Map(), front = new Path2D(), contestedCells = [];
   const colors = new Map([[0, "#efc76c"], ...g.kingdoms.map(k => [k.id,k.color])]);
-  ctx.save();
-  for (let y = bounds.top; y <= bounds.bottom; y++) {
-    for (let x = bounds.left; x <= bounds.right; x++) {
+  for (let y = 1; y <= n; y++) {
+    for (let x = 1; x <= n; x++) {
       const i = (y - 1) * n + x - 1, id = owner[i];
       if (id < 0 || !g.seen[i]) continue;
-      const l = ox + (x-1)*cell, t = oy + (y-1)*cell, r = l+cell, b = t+cell;
+      const l = x-1, t = y-1, r = x, b = y;
       if (!paths.has(id)) paths.set(id, new Path2D());
       const path = paths.get(id);
       let contested = false;
@@ -595,34 +609,74 @@ function paintFrontiers(ctx, g, owner, cell, ox, oy, bounds) {
       edge(i-n,l,t,r,t);
       edge(i+n,l,b,r,b);
       if (contested) {
-        ctx.fillStyle = "#ff153f66";
-        ctx.fillRect(l,t,cell,cell);
+        contestedCells.push([l, t]);
         front.moveTo(l,b); front.lineTo(r,t);
-        front.moveTo(l,t+cell/2); front.lineTo(l+cell/2,t);
-        front.moveTo(l+cell/2,b); front.lineTo(r,t+cell/2);
+        front.moveTo(l,t+.5); front.lineTo(l+.5,t);
+        front.moveTo(l+.5,b); front.lineTo(r,t+.5);
       }
     }
   }
+  return { paths, colors, front, contestedCells };
+}
+function paintFrontiers(ctx, { paths, colors, front, contestedCells }, cell, ox, oy) {
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(cell, cell);
+  ctx.fillStyle = "#ff153f66";
+  for (const [x, y] of contestedCells) ctx.fillRect(x, y, 1, 1);
   ctx.lineCap = "round";
   for (const [id,path] of paths) {
     ctx.strokeStyle = colors.get(id);
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.4 / cell;
     ctx.stroke(path);
   }
   ctx.strokeStyle = "#ff4359";
-  ctx.lineWidth = Math.min(3, Math.max(1.3, cell * .13));
+  ctx.lineWidth = Math.min(3, Math.max(1.3, cell * .13)) / cell;
   ctx.stroke(front);
   ctx.restore();
 }
 
-export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
+// Only gaps 1..3 matter. Visit earlier towns in the original pair order
+// so ties keep the same label, even if a save has two towns in one cell.
+function borderPairs(g, known) {
+  const nearPairs = new Map(), at = new Array(g.size * g.size);
+  const candidates = [];
+  for (let i = 0; i < known.length; i++) {
+    const a = known[i], u = a.factionId || 0;
+    candidates.length = 0;
+    for (let d = BORDER_RANGE + 1; d <= BORDER_RANGE + 3; d++) {
+      for (let dx = -d; dx <= d; dx++) {
+        const x = a.x + dx;
+        if (x < 1 || x > g.size) continue;
+        const dy = d - Math.abs(dx);
+        const k = (a.y - 1) * g.size + x - 1;
+        const above = at[k - dy * g.size], below = at[k + dy * g.size];
+        if (above) candidates.push(...above);
+        if (dy && below) candidates.push(...below);
+      }
+    }
+    candidates.sort((a, b) => a - b);
+    for (const j of candidates) {
+      const b = known[j], v = b.factionId || 0;
+      if (u === v || isAtWar(g, u, v)) continue;
+      const gap = borderDistance(a, b) - BORDER_RANGE;
+      const key = Math.min(u,v) + ":" + Math.max(u,v);
+      if ((nearPairs.get(key)?.gap ?? 4) > gap) nearPairs.set(key,{a,b,gap});
+    }
+    (at[(a.y - 1) * g.size + a.x - 1] ??= []).push(i);
+  }
+  return nearPairs;
+}
+
+export function drawPoliticalMap(canvas, g, lang = "ru", cam = null, layers = null) {
   if (!canvas || !g) return { hotspots: [], cam: null };
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const cssW = Math.max(320, Math.floor(rect.width || 1100));
   const cssH = Math.max(320, Math.floor(rect.height || 680));
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
+  const width = Math.round(cssW * dpr), height = Math.round(cssH * dpr);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -636,67 +690,8 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
   ctx.fillStyle = "#08111f";
   ctx.fillRect(0, 0, cssW, cssH);
 
-  const { owner, allCities, colorByFaction } = influenceGrid(g);
-
-  // Paint map pixel buffer cleanly onto an offscreen N×N canvas then upscale crisply
-  const off = document.createElement("canvas");
-  off.width = off.height = N;
-  const octx = off.getContext("2d");
-  const img = octx.createImageData(N, N);
-  const data = img.data;
-  const baseTones = [
-    [54, 66, 52],
-    [66, 56, 44],
-    [34, 54, 46],
-    [38, 58, 56],
-    [58, 62, 68],
-    [24, 56, 78],
-  ];
-  const hexRgb = (hex) => {
-    const n = parseInt(hex.slice(1), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const rgbMap = new Map();
-  for (const [fid, [col, dark]] of colorByFaction.entries()) {
-    rgbMap.set(fid, [hexRgb(col), hexRgb(dark)]);
-  }
-
-  for (let y = 0; y < N; y++) {
-    const row = y * N;
-    for (let x = 0; x < N; x++) {
-      const i = row + x;
-      const p = i * 4;
-      const seen = !!g.seen[i];
-      if (!seen) {
-        data[p] = 10;
-        data[p + 1] = 18;
-        data[p + 2] = 31;
-        data[p + 3] = 255;
-        continue;
-      }
-      const fid = owner[i];
-      const t = baseTones[g.terrain[i]] || baseTones[0];
-      if (fid < 0) {
-        data[p] = t[0];
-        data[p + 1] = t[1];
-        data[p + 2] = t[2];
-        data[p + 3] = 255;
-        continue;
-      }
-      const isBorder =
-        (x > 0 && owner[i - 1] !== fid) ||
-        (x < N - 1 && owner[i + 1] !== fid) ||
-        (y > 0 && owner[i - N] !== fid) ||
-        (y < N - 1 && owner[i + N] !== fid);
-      const [fillC] = rgbMap.get(fid) || [[180, 180, 180]];
-      const blend = isBorder ? 0.92 : 0.48;
-      data[p] = Math.round(t[0] * (1 - blend) + fillC[0] * blend);
-      data[p + 1] = Math.round(t[1] * (1 - blend) + fillC[1] * blend);
-      data[p + 2] = Math.round(t[2] * (1 - blend) + fillC[2] * blend);
-      data[p + 3] = 255;
-    }
-  }
-  octx.putImageData(img, 0, 0);
+  layers ??= politicalLayers(g);
+  const { off, known, colorByFaction, frontiers, nearPairs } = layers;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, ox, oy, mapPx, mapPx);
@@ -707,18 +702,17 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
 
   const overlay = canvas.parentElement?.querySelector(".political-fronts");
   if (overlay) {
-    overlay.width = canvas.width;
-    overlay.height = canvas.height;
+    if (overlay.width !== width) overlay.width = width;
+    if (overlay.height !== height) overlay.height = height;
     const lines = overlay.getContext("2d");
     lines.setTransform(dpr,0,0,dpr,0,0);
-    paintFrontiers(lines, g, owner, cell, ox, oy, { left:1, top:1, right:N, bottom:N });
+    lines.clearRect(0, 0, width / dpr, height / dpr);
+    paintFrontiers(lines, frontiers, cell, ox, oy);
   }
 
-  // Collect centroids of explored cities per faction for crisp labels & click hotspots
+  // Reproject cities and hit targets after every camera change.
   const groups = new Map();
-  for (const c of allCities) {
-    const idxC = (c.y - 1) * N + (c.x - 1);
-    if (!g.seen[idxC]) continue;
+  for (const c of known) {
     const fid = c.factionId || 0;
     const gx = ox + (c.x - 0.5) * cell;
     const gy = oy + (c.y - 0.5) * cell;
@@ -744,16 +738,6 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
     if ((c.humans || 0) > (grp.best.humans || 0)) grp.best = c;
   }
 
-  // Mark how many more tiles would trigger a border conflict.
-  const nearPairs = new Map();
-  const known = allCities.filter(c => g.seen[(c.y-1)*N+c.x-1]);
-  for (let i = 0; i < known.length; i++) for (let j = 0; j < i; j++) {
-    const a = known[i], b = known[j], u = a.factionId || 0, v = b.factionId || 0;
-    const gap = borderDistance(a,b) - BORDER_RANGE;
-    if (u === v || gap < 1 || gap > 3 || isAtWar(g,u,v)) continue;
-    const key = Math.min(u,v) + ":" + Math.max(u,v);
-    if ((nearPairs.get(key)?.gap ?? 4) > gap) nearPairs.set(key,{a,b,gap});
-  }
   ctx.save();
   ctx.font = "bold 12px system-ui";
   ctx.textAlign = "center";
@@ -839,12 +823,98 @@ export function drawPoliticalMap(canvas, g, lang = "ru", cam = null) {
     });
   }
 
-  return { hotspots, ox, oy, mapPx, N, cam: view, cssW, cssH };
+  return { hotspots, ox, oy, mapPx, N, cam: view, cssW, cssH, layers };
+}
+
+function politicalLayers(g) {
+  const N = g.size;
+  const { owner, allCities, colorByFaction } = influenceGrid(g);
+
+  // Paint map pixel buffer cleanly onto an offscreen N×N canvas then upscale crisply
+  const off = document.createElement("canvas");
+  off.width = off.height = N;
+  const octx = off.getContext("2d");
+  const img = octx.createImageData(N, N);
+  const data = img.data;
+  const baseTones = [
+    [54, 66, 52],
+    [66, 56, 44],
+    [34, 54, 46],
+    [38, 58, 56],
+    [58, 62, 68],
+    [24, 56, 78],
+  ];
+  const hexRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const rgbMap = new Map();
+  for (const [fid, [col, dark]] of colorByFaction.entries()) {
+    rgbMap.set(fid, [hexRgb(col), hexRgb(dark)]);
+  }
+
+  for (let y = 0; y < N; y++) {
+    const row = y * N;
+    for (let x = 0; x < N; x++) {
+      const i = row + x;
+      const p = i * 4;
+      const seen = !!g.seen[i];
+      if (!seen) {
+        data[p] = 10;
+        data[p + 1] = 18;
+        data[p + 2] = 31;
+        data[p + 3] = 255;
+        continue;
+      }
+      const fid = owner[i];
+      const t = baseTones[g.terrain[i]] || baseTones[0];
+      if (fid < 0) {
+        data[p] = t[0];
+        data[p + 1] = t[1];
+        data[p + 2] = t[2];
+        data[p + 3] = 255;
+        continue;
+      }
+      const isBorder =
+        (x > 0 && owner[i - 1] !== fid) ||
+        (x < N - 1 && owner[i + 1] !== fid) ||
+        (y > 0 && owner[i - N] !== fid) ||
+        (y < N - 1 && owner[i + N] !== fid);
+      const [fillC] = rgbMap.get(fid) || [[180, 180, 180]];
+      const blend = isBorder ? 0.92 : 0.48;
+      data[p] = Math.round(t[0] * (1 - blend) + fillC[0] * blend);
+      data[p + 1] = Math.round(t[1] * (1 - blend) + fillC[1] * blend);
+      data[p + 2] = Math.round(t[2] * (1 - blend) + fillC[2] * blend);
+      data[p + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  const known = allCities.filter(c => g.seen[(c.y-1)*N+c.x-1]);
+  return {
+    off, known, colorByFaction,
+    frontiers: buildFrontiers(g, owner),
+    nearPairs: borderPairs(g, known),
+  };
 }
 
 // ============================================================================
 // DAILY KINGDOMS SIMULATION (runs at dawn when g.finished === true)
 // ============================================================================
+// Exact Manhattan distance to the nearest town, ignoring terrain as before.
+function cityDistances(n, towns) {
+  const d = new Uint16Array(n * n).fill(2 * n);
+  for (const c of towns) d[(c.y - 1) * n + c.x - 1] = 0;
+  for (let i = 0; i < d.length; i++) {
+    if (i % n) d[i] = Math.min(d[i], d[i - 1] + 1);
+    if (i >= n) d[i] = Math.min(d[i], d[i - n] + 1);
+  }
+  for (let i = d.length - 1; i >= 0; i--) {
+    if ((i + 1) % n) d[i] = Math.min(d[i], d[i + 1] + 1);
+    if (i < d.length - n) d[i] = Math.min(d[i], d[i + n] + 1);
+  }
+  return d;
+}
+
 export function kingdomsTurn(g, api) {
   if (!g.finished && g.epoch !== 3) return;
   ensureKingdomState(g);
@@ -937,8 +1007,8 @@ export function kingdomsTurn(g, api) {
       activeArmies.some(
         (a) =>
           a.factionId !== factionId &&
-          isAtWar(g, factionId, a.factionId) &&
-          distance(a, pt) <= foeDist,
+          distance(a, pt) <= foeDist &&
+          isAtWar(g, factionId, a.factionId),
       )
     )
       return true;
@@ -1038,6 +1108,8 @@ export function kingdomsTurn(g, api) {
   const allHostile = rep >= 100;
   const crusade = rep >= 200;
   const playerCities = citiesByFac.get(0) || [];
+  const tested = new Uint32Array(g.size * g.size);
+  let pass = 0;
 
   for (const k of g.kingdoms) {
     const myCities = citiesByFac.get(k.id) || [];
@@ -1081,14 +1153,15 @@ export function kingdomsTurn(g, api) {
     }
 
     // Full deterministic scan: 3x3 ring around each hub (stones >= 1), plus Manhattan radius r (stones >= 2)
-    const tested = new Set();
+    pass++;
+    const distances = myCities.length >= 24 ? cityDistances(g.size, myCities) : null;
     const best = [null, null, null, null];
     const bestScore = [-Infinity, -Infinity, -Infinity, -Infinity];
     const consider = (nx, ny) => {
       if (!valid(nx, ny, g)) return;
       const ci = idx(nx, ny, g);
-      if (tested.has(ci)) return;
-      tested.add(ci);
+      if (tested[ci] === pass) return;
+      tested[ci] = pass;
       const s = siteMap.get(ci);
       if (s && s.type !== "tower" && s.type !== "ruins") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
@@ -1096,10 +1169,12 @@ export function kingdomsTurn(g, api) {
       if ((fullSanctity || k.favor >= 100) && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
         return;
       if (isThreatNear(pt, k.id, 3, 4)) return;
-      let minD = Infinity;
-      for (const c of myCities) {
-        const d = distance(c, pt);
-        if (d < minD) minD = d;
+      let minD = distances ? distances[ci] : Infinity;
+      if (!distances) {
+        for (const c of myCities) {
+          const d = distance(c, pt);
+          if (d < minD) minD = d;
+        }
       }
       const tr = g.terrain[ci];
       const rich = g.rich[ci];
@@ -1365,7 +1440,7 @@ export function kingdomsTurn(g, api) {
   const isDirectThreat = (kId, c) =>
     surfaceMonsters.some((e) => distance(e, c) <= 1) ||
     g.armies.some(
-      (o) => o.level > 0 && isAtWar(g, kId, o.factionId) && distance(o, c) <= 1,
+      (o) => o.level > 0 && distance(o, c) <= 1 && isAtWar(g, kId, o.factionId),
     ) ||
     (isAtWar(g, kId, 0) && surfaceParties.some((p) => distance(p, c) <= 1));
 
@@ -1423,7 +1498,7 @@ export function kingdomsTurn(g, api) {
       (a, b) => (!a || distance(from, b) < distance(from, a) ? b : a),
       null,
     );
-  const pickArmyTarget = (k, myCities, from) => {
+  const armyTargets = (k, myCities) => {
     const warWithPlayer = isAtWar(g, k.id, 0);
     // Priority 1: Combat threats within 15 tiles of any kingdom city
     // (monsters, hostile field armies, and hostile player parties on equal footing -> nearest)
@@ -1449,7 +1524,7 @@ export function kingdomsTurn(g, api) {
         : []),
     ];
     if (nearThreats.length) {
-      return { kind: "unit", target: nearestOf(from, nearThreats) };
+      return from => ({ kind: "unit", target: nearestOf(from, nearThreats) });
     }
     if ((k.wars || []).length > 0) {
       // Priority 2: War campaign at any distance (nearest enemy field army, player party, or enemy city)
@@ -1462,17 +1537,19 @@ export function kingdomsTurn(g, api) {
         ),
         ...(warWithPlayer ? surfaceParties : []),
       ];
-      const targetCity = nearestOf(from, enemyCities);
-      const targetArmy = nearestOf(from, enemyArmies);
-      if (
-        targetArmy &&
-        (!targetCity || distance(from, targetArmy) < distance(from, targetCity))
-      ) {
-        return { kind: "unit", target: targetArmy };
-      }
-      if (targetCity) return { kind: "city", target: targetCity };
+      return from => {
+        const targetCity = nearestOf(from, enemyCities);
+        const targetArmy = nearestOf(from, enemyArmies);
+        if (
+          targetArmy &&
+          (!targetCity || distance(from, targetArmy) < distance(from, targetCity))
+        ) {
+          return { kind: "unit", target: targetArmy };
+        }
+        return targetCity ? { kind: "city", target: targetCity } : null;
+      };
     }
-    return null;
+    return () => null;
   };
   const DRAFT_REGION_RADIUS = 10;
   const draftFieldAt = (k, myCities, spawnCity) => {
@@ -1543,6 +1620,9 @@ export function kingdomsTurn(g, api) {
       }
     }
     threats.sort((a, b) => a.dist - b.dist);
+    // Only friendly units are added during this kingdom's draft. No enemy
+    // moves until phase 6, where the targets must be rebuilt for each army.
+    let pickDraftTarget;
     for (const th of threats) {
       const nearestArmyDist = fieldArmies.reduce(
         (m, a) => Math.min(m, distance(a, th.pos)),
@@ -1551,7 +1631,8 @@ export function kingdomsTurn(g, api) {
       if (th.dist >= nearestArmyDist) continue;
       // Only spawn at th.city if an army created there would actually march toward th.pos
       // (prevents infinite 1-army/turn conga lines when a closer threat pulls new armies away).
-      const picked = pickArmyTarget(k, myCities, th.city);
+      pickDraftTarget ??= armyTargets(k, myCities);
+      const picked = pickDraftTarget(th.city);
       if (!picked || picked.target !== th.pos) continue;
       const spawned = draftFieldAt(k, myCities, th.city);
       if (!spawned) continue;
@@ -1674,7 +1755,7 @@ export function kingdomsTurn(g, api) {
         moved = true;
       }
     } else {
-      const plan = pickArmyTarget(k, myCities, a);
+      const plan = armyTargets(k, myCities)(a);
       if (plan) {
         if (plan.kind === "city" && distance(a, plan.target) <= 1) {
           const targetCity = plan.target;
@@ -1769,9 +1850,9 @@ export function kingdomsTurn(g, api) {
     // Resolve tile clash vs hostile Kingdom Armies
     for (const o of g.armies) {
       if (a.level <= 0) break;
+      if (o.x !== a.x || o.y !== a.y) continue;
       if (o === a || o.level <= 0 || !isAtWar(g, a.factionId, o.factionId))
         continue;
-      if (o.x !== a.x || o.y !== a.y) continue;
       const loss = Math.min(a.level, o.level);
       a.level -= loss;
       o.level -= loss;

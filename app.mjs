@@ -478,9 +478,11 @@ function render() {
         let state = W.drawPoliticalMap(polCanvas, g, lang, ui.polCam || null);
         ui.polCam = state.cam;
         const redrawPol = () => {
-          state = W.drawPoliticalMap(polCanvas, g, lang, ui.polCam);
+          // Only the camera changes during the lifetime of this map canvas.
+          state = W.drawPoliticalMap(polCanvas, g, lang, ui.polCam, state.layers);
           ui.polCam = state.cam;
         };
+        polCanvas.addEventListener("political-zoom", redrawPol);
         let dragging = false, moved = false, sx0 = 0, sy0 = 0, cx0 = 0, cy0 = 0;
         polCanvas.onwheel = (ev) => {
           ev.preventDefault();
@@ -2878,7 +2880,7 @@ function action(value) {
           Math.min(48, ui.polCam.scale * (arg === "in" ? 1.35 : 0.74)),
         );
       }
-      W.drawPoliticalMap(polCanvas, g, lang, ui.polCam);
+      polCanvas.dispatchEvent(new Event("political-zoom"));
       return;
     }
     case "inspectKingdom":

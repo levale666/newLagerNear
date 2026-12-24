@@ -3347,12 +3347,31 @@ export function magicView(g, ui = {}) {
 export function kingdomsView(g, ui) {
   const list = [...(g.kingdoms || [])];
   const tab = ui.kingdomTab || "list";
-  const allAiCities = (g.sites || []).filter(
-    (s) => s.type === "city" && s.factionId > 0,
-  );
-  const activeArmies = (g.armies || []).filter((m) => (m.level || 0) > 0);
-  const totalArmyCount = activeArmies.length;
-  const totalArmyPower = activeArmies.reduce((a, m) => a + (m.level || 0), 0);
+  const stats = new Map(list.map(k => [k.id, {
+    towns: 0, pop: 0, armyPow: 0, armyCnt: 0, seenCapital: null,
+  }]));
+  let cityCount = 0, totalArmyCount = 0, totalArmyPower = 0;
+  for (const c of g.sites || []) {
+    if (c.type !== "city" || !(c.factionId > 0)) continue;
+    cityCount++;
+    const st = stats.get(c.factionId);
+    if (!st) continue;
+    st.towns++;
+    st.pop += c.humans || 0;
+    if (g.seen[W.idx(c.x, c.y, g)] && (!st.seenCapital || c.humans > st.seenCapital.humans))
+      st.seenCapital = c;
+  }
+  for (const a of g.armies || []) {
+    if (a.level > 0) {
+      totalArmyCount++;
+      totalArmyPower += a.level;
+    }
+    const st = stats.get(a.factionId);
+    if (st) {
+      st.armyCnt++;
+      st.armyPow += Math.max(0, a.level);
+    }
+  }
   const playerWars = list.filter((k) => W.isAtWar(g, k.id, 0)).length;
 
   if (!g.finished && !list.length) {
@@ -3371,11 +3390,12 @@ export function kingdomsView(g, ui) {
   const sortKey = ui.kingdomSort || "pop";
   const sortDir = ui.kingdomDir === "asc" ? 1 : -1;
   const metric = (k, key) => {
-    if (key === "towns") return W.factionCities(g, k.id).length;
-    if (key === "army") return W.factionArmyPower(g, k.id);
+    const st = stats.get(k.id);
+    if (key === "towns") return st.towns;
+    if (key === "army") return st.armyPow;
     if (key === "age") return Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
-    if (key === "name") return W.kingdomTitle(g, k, lang);
-    return W.factionPop(g, k.id);
+    if (key === "name") return W.kingdomTitle(g, k, lang, st.pop);
+    return st.pop;
   };
   list.sort((a, b) => {
     if (sortKey === "pop" && sortDir === -1) {
@@ -3406,7 +3426,7 @@ export function kingdomsView(g, ui) {
     );
   };
 
-  const rows = list.length
+  const rows = tab === "map" || tab === "orders" ? "" : list.length
     ? '<div class="k-table-wrap"><table class="k-table"><thead><tr>' +
       thSort("name", t("Королевство", "Kingdom"), "col-name") +
       thSort("towns", t("Города", "Towns")) +
@@ -3420,10 +3440,7 @@ export function kingdomsView(g, ui) {
       "</tr></thead><tbody>" +
       list
         .map((k) => {
-          const towns = W.factionCities(g, k.id);
-          const pop = W.factionPop(g, k.id);
-          const armyPow = W.factionArmyPower(g, k.id);
-          const armyCnt = W.factionArmies(g, k.id).length;
+          const { towns, pop, armyPow, armyCnt, seenCapital } = stats.get(k.id);
           const age = Math.max(1, W.worldDayTotal(g) - (k.bornDay || 0));
           const warPlayer = W.isAtWar(g, k.id, 0);
           const hegemon = W.isHegemon(g, k.id);
@@ -3431,10 +3448,6 @@ export function kingdomsView(g, ui) {
             .filter((id) => id > 0)
             .map((id) => W.kingdomById(g, id)?.name?.[lang])
             .filter(Boolean);
-          const seenTowns = towns
-            .filter((c) => g.seen[W.idx(c.x, c.y, g)])
-            .sort((a, b) => b.humans - a.humans);
-          const seenCapital = seenTowns[0] || null;
           return (
             '<tr class="' +
             (warPlayer ? "at-war" : "") +
@@ -3442,7 +3455,7 @@ export function kingdomsView(g, ui) {
             '<td class="col-name"><div class="kingdom-id">' +
             W.flagSvg(k, 32) +
             "<div><b>" +
-            esc(W.kingdomTitle(g, k, lang)) +
+            esc(W.kingdomTitle(g, k, lang, pop)) +
             "</b>" +
             (hegemon ? '<span class="hegemon-badge">👑 ' + t("Гегемон", "Hegemon") + "</span>" : "") +
             (otherWars.length
@@ -3452,7 +3465,7 @@ export function kingdomsView(g, ui) {
                 "</small>"
               : "") +
             "</div></div></td>" +
-            '<td class="num">' + towns.length + "</td>" +
+            '<td class="num">' + towns + "</td>" +
             '<td class="num">' + pop.toLocaleString(lang) + "</td>" +
             '<td class="num">' + armyPow.toLocaleString(lang) + (armyCnt ? '<small class="k-sub-cnt"> (' + armyCnt + ")</small>" : "") + "</td>" +
             '<td class="num">' + age + "</td>" +
@@ -3520,7 +3533,7 @@ export function kingdomsView(g, ui) {
       : "") +
     '</h2><div class="kingdoms-summary">' +
     "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
-    "<span>" + t("Городов: ", "Towns: ") + "<b>" + allAiCities.length + "</b></span>" +
+    "<span>" + t("Городов: ", "Towns: ") + "<b>" + cityCount + "</b></span>" +
     "<span>" +
       t("Армий в поле: ", "Armies: ") +
       "<b>" +

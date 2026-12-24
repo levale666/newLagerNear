@@ -224,20 +224,23 @@ const places = [
 ];
 
 // Recover both stems from pre-0.07a names without changing existing saves.
-function stemCounts(stems, names) {
-  const counts = new Map(stems.map(([word]) => [word, 0]));
-  for (const word of names) {
-    if (counts.has(word)) counts.set(word, counts.get(word) + 1);
+export function townNameRegistry(g) {
+  const taken = new Set(), first = new Map(), second = new Map();
+  function add(name) {
+    taken.add(name.ru);
+    taken.add(name.en);
+    const [a, b] = name.ru.split(" ");
+    first.set(a, (first.get(a) || 0) + 1);
+    second.set(b, (second.get(b) || 0) + 1);
   }
-  return counts;
+  for (const s of g.sites) if (s.type === "city") add(s.name);
+  return { taken, first, second, add };
 }
 
-export function townName(g, randomIndex) {
-  const towns = g.sites.filter(s => s.type === "city").map(s => s.name);
-  const taken = new Set(towns.flatMap(n => [n.ru, n.en]));
-  const words = towns.map(n => n.ru.split(" "));
-  const first = stemCounts(prefixes, words.map(w => w[0]));
-  const second = stemCounts(places, words.map(w => w[1]));
+export function townName(g, randomIndex, registry = townNameRegistry(g)) {
+  const { taken, first, second } = registry;
+  const frequencies = places.map(([noun]) => second.get(noun) || 0);
+  const minNoun = Math.min(...frequencies);
   // Prefer never-used words. After a full cycle, balance their reuse while
   // continuing to exclude complete names in both languages.
   for (let round = 1; ; round++) {
@@ -245,10 +248,12 @@ export function townName(g, randomIndex) {
     let best = Infinity;
     const choices = [];
     for (const [adj, prefix] of prefixes) {
-      if (first.get(adj) > best) continue;
-      for (const [noun, ending] of places) {
-        const cost = first.get(adj) + second.get(noun);
+      const count = first.get(adj) || 0;
+      if (count + minNoun > best) continue;
+      for (let i = 0; i < places.length; i++) {
+        const cost = count + frequencies[i];
         if (cost > best) continue;
+        const [noun, ending] = places[i];
         const ru = adj + " " + noun + suffix, en = prefix + ending + suffix;
         if (taken.has(ru) || taken.has(en)) continue;
         if (cost < best) {
@@ -258,6 +263,10 @@ export function townName(g, randomIndex) {
         choices.push({ ru, en });
       }
     }
-    if (choices.length) return choices[randomIndex(choices.length)];
+    if (choices.length) {
+      const name = choices[randomIndex(choices.length)];
+      registry.add(name);
+      return name;
+    }
   }
 }
