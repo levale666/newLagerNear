@@ -1832,6 +1832,16 @@ export function kingdomsTurn(g, api) {
   }
   const PROTECTORATE_MAX_POP = 1500;
   const EMPIRE_MIN_POP = 10000;
+  const dipPopOf = (fid) =>
+    (dipCities.get(fid) || []).reduce((s, c) => s + (c.humans || 0), 0);
+  const minDistToList = (pt, list) => {
+    let best = Infinity;
+    for (const c of list) {
+      const d = distance(pt, c);
+      if (d < best) best = d;
+    }
+    return best;
+  };
   const annexProtectorate = (big, small, bigPop, smallPop) => {
     const kBig = kingdomById(g, big),
       kSmall = kingdomById(g, small);
@@ -1867,6 +1877,157 @@ export function kingdomsTurn(g, api) {
       );
     }
   };
+  const partitionProtectorate = (small, smallPop, claimants) => {
+    if (claimants.length === 1) {
+      annexProtectorate(claimants[0].id, small, claimants[0].pop, smallPop);
+      return;
+    }
+    const kSmall = kingdomById(g, small);
+    const smallCities = [...(dipCities.get(small) || [])];
+    const snaps = claimants.map((cl) => ({
+      id: cl.id,
+      pop: cl.pop,
+      origCities: [...(dipCities.get(cl.id) || [])],
+    }));
+    const gained = new Map();
+    const cityOwner = new Map();
+    for (const c of smallCities) {
+      let best = null,
+        bestD = Infinity;
+      for (const cl of snaps) {
+        const d = minDistToList(c, cl.origCities);
+        if (
+          d < bestD ||
+          (d === bestD &&
+            best &&
+            (cl.pop > best.pop || (cl.pop === best.pop && cl.id < best.id)))
+        ) {
+          bestD = d;
+          best = cl;
+        }
+      }
+      if (!best) continue;
+      c.factionId = best.id;
+      addToDip(best.id, c);
+      gained.set(best.id, (gained.get(best.id) || 0) + 1);
+      cityOwner.set(c.id, best.id);
+    }
+    dipCities.delete(small);
+    dipBbox.delete(small);
+    const winners = snaps
+      .filter((cl) => (gained.get(cl.id) || 0) > 0)
+      .sort(
+        (a, b) =>
+          (gained.get(b.id) || 0) - (gained.get(a.id) || 0) ||
+          b.pop - a.pop ||
+          a.id - b.id,
+      );
+    for (const a of factionArmies(g, small)) {
+      if (a.defense && a.cityId && cityOwner.has(a.cityId)) {
+        a.factionId = cityOwner.get(a.cityId);
+        continue;
+      }
+      let bestW = winners[0] || snaps[0],
+        bestD = Infinity;
+      for (const w of winners) {
+        const d = minDistToList(a, dipCities.get(w.id) || w.origCities);
+        if (
+          d < bestD ||
+          (d === bestD &&
+            (w.pop > bestW.pop || (w.pop === bestW.pop && w.id < bestW.id)))
+        ) {
+          bestD = d;
+          bestW = w;
+        }
+      }
+      if (bestW) a.factionId = bestW.id;
+    }
+    for (const cl of snaps) setWar(g, cl.id, small, false);
+    annexed.add(small);
+    if (kSmall && winners.length === 1) {
+      const kWin = kingdomById(g, winners[0].id);
+      if (kWin) {
+        note(
+          g,
+          kSmall.name.ru +
+            " вошло под протекторат державы " +
+            kWin.name.ru +
+            " (" +
+            winners[0].pop +
+            " против " +
+            smallPop +
+            " жителей).",
+          kSmall.name.en +
+            " joined " +
+            kWin.name.en +
+            " as a protectorate (" +
+            winners[0].pop +
+            " vs " +
+            smallPop +
+            " pop).",
+          "build",
+        );
+      }
+    } else if (kSmall && winners.length >= 2) {
+      const partsRu = winners
+        .map((w) => {
+          const kw = kingdomById(g, w.id);
+          return (kw?.name.ru || "#" + w.id) + " (" + gained.get(w.id) + " гор.)";
+        })
+        .join(", ");
+      const partsEn = winners
+        .map((w) => {
+          const kw = kingdomById(g, w.id);
+          const n = gained.get(w.id);
+          return (
+            (kw?.name.en || "#" + w.id) +
+            " (" +
+            n +
+            (n === 1 ? " town)" : " towns)")
+          );
+        })
+        .join(", ");
+      note(
+        g,
+        kSmall.name.ru + " разделено между державами: " + partsRu + ".",
+        kSmall.name.en + " was partitioned between realms: " + partsEn + ".",
+        "build",
+      );
+    }
+  };
+
+  // 4a. Resolve all AI protectorates / partitions BEFORE border war checks
+  // so every eligible claimant competes by nearest town (not by kingdom ID order)
+  // and newly touching borders between winners trigger immediately on the same turn.
+  if (!crusade) {
+    const aiIds = factionIds
+      .filter((id) => id > 0 && (dipCities.get(id)?.length || 0) > 0)
+      .sort((a, b) => dipPopOf(a) - dipPopOf(b) || a - b);
+    for (const sId of aiIds) {
+      if (annexed.has(sId)) continue;
+      const smallCities = dipCities.get(sId);
+      if (!smallCities?.length) continue;
+      const smallPop = dipPopOf(sId);
+      if (smallPop >= PROTECTORATE_MAX_POP) continue;
+      const claimants = [];
+      for (const kId of aiIds) {
+        if (kId === sId || annexed.has(kId)) continue;
+        if (!(dipCities.get(kId)?.length > 0)) continue;
+        const bigPop = dipPopOf(kId);
+        if (bigPop < Math.max(50, smallPop * 2)) continue;
+        const touching = minFactionDist(kId, sId) <= BORDER_RANGE;
+        const empireWar = isAtWar(g, kId, sId) && bigPop >= EMPIRE_MIN_POP;
+        if (touching || empireWar) {
+          claimants.push({ id: kId, pop: bigPop });
+        }
+      }
+      if (claimants.length > 0) {
+        partitionProtectorate(sId, smallPop, claimants);
+      }
+    }
+  }
+
+  // 4b. Border wars & peace checks using post-partition borders
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
     if (annexed.has(aId)) continue;
@@ -1883,19 +2044,6 @@ export function kingdomsTurn(g, api) {
       if (crusade && aId > 0 && bId > 0) continue;
       const d = minFactionDist(aId, bId);
       if (d <= BORDER_RANGE) {
-        // AI vs AI: Soft Protectorate applies only to realms below 1,500 pop (Free Settlements & Free Cities)
-        if (aId > 0 && bId > 0) {
-          const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
-            popB = (dipCities.get(bId) || []).reduce((s, c) => s + (c.humans || 0), 0);
-          const big = popA >= popB ? aId : bId;
-          const small = popA >= popB ? bId : aId;
-          const bigPop = Math.max(popA, popB),
-            smallPop = Math.min(popA, popB);
-          if (smallPop < PROTECTORATE_MAX_POP && bigPop >= Math.max(50, smallPop * 2)) {
-            annexProtectorate(big, small, bigPop, smallPop);
-            continue;
-          }
-        }
         // Kingdoms (1500+), Empires, comparable AI, or AI vs Player: declare border war!
         if (!isAtWar(g, aId, bId)) {
           setWar(g, aId, bId, true);
@@ -1926,17 +2074,10 @@ export function kingdomsTurn(g, api) {
         }
       } else if (isAtWar(g, aId, bId) && aId > 0 && bId > 0) {
         // AI-AI war: Empires (10k+) do not stop just because border cleared; war ends only when foe falls <1500 pop (protectorate) or is destroyed.
-        const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
-          popB = (dipCities.get(bId) || []).reduce((s, c) => s + (c.humans || 0), 0);
-        const big = popA >= popB ? aId : bId;
-        const small = popA >= popB ? bId : aId;
-        const bigPop = Math.max(popA, popB),
-          smallPop = Math.min(popA, popB);
-        if (bigPop >= EMPIRE_MIN_POP) {
-          if (smallPop < PROTECTORATE_MAX_POP) {
-            annexProtectorate(big, small, bigPop, smallPop);
-          }
-        } else {
+        const popA = dipPopOf(aId),
+          popB = dipPopOf(bId);
+        const bigPop = Math.max(popA, popB);
+        if (bigPop < EMPIRE_MIN_POP) {
           // Smaller AI-AI border conflict resolved -> peace!
           setWar(g, aId, bId, false);
         }
