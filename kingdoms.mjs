@@ -1978,17 +1978,27 @@ export function kingdomsTurn(g, api) {
       return { kind: "unit", target: targetUnit };
     };
   };
+  const isTileOccupied = (pt) =>
+    !!(
+      siteAt(g, pt)?.type === "city" ||
+      g.armies.some((o) => o.level > 0 && o.x === pt.x && o.y === pt.y) ||
+      g.enemies.some((e) => !e.plane && !e.gone && e.level > 0 && e.x === pt.x && e.y === pt.y) ||
+      g.parties.some((p) => !p.plane && p.x === pt.x && p.y === pt.y)
+    );
   const pickSpawnTile = (factionId, spawnCity, towards) => {
     if (!towards) return { x: spawnCity.x, y: spawnCity.y };
-    const adj = STEPS.map(([dx, dy]) => ({
+    const validAdj = STEPS.map(([dx, dy]) => ({
       x: spawnCity.x + dx,
       y: spawnCity.y + dy,
     })).filter((pt) => valid(pt.x, pt.y, g) && !hostileCityAt(factionId, pt));
-    if (!adj.length) return { x: spawnCity.x, y: spawnCity.y };
-    adj.sort((p1, p2) => distance(p1, towards) - distance(p2, towards));
-    return adj[0];
+    const freeAdj = validAdj.filter((pt) => !isTileOccupied(pt));
+    const pool = freeAdj.length ? freeAdj : validAdj;
+    if (!pool.length) return { x: spawnCity.x, y: spawnCity.y };
+    pool.sort((p1, p2) => distance(p1, towards) - distance(p2, towards));
+    return pool[0];
   };
   const DRAFT_REGION_RADIUS = 10;
+  const spawnedIds = new Set();
   const draftFieldAt = (k, myCities, spawnCity, towards = null) => {
     const pot = potentialDraft(g, k.id, spawnCity, DRAFT_REGION_RADIUS);
     if (pot.power < 1) return null;
@@ -2020,6 +2030,7 @@ export function kingdomsTurn(g, api) {
       ai: roll(g, 1, 3),
     };
     g.armies.push(army);
+    spawnedIds.add(army.id);
     return army;
   };
 
@@ -2215,8 +2226,8 @@ export function kingdomsTurn(g, api) {
       a.level = 0;
       continue;
     }
-    let moved = false;
-    if (crusade) {
+    let moved = spawnedIds.has(a.id);
+    if (!moved && crusade) {
       // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
       // and follow one of 2 direct orders: (1) hunt nearest monster/player party, (2) march on nearest player city.
       const orderCity = a.ai % 2 === 1;
@@ -2238,7 +2249,7 @@ export function kingdomsTurn(g, api) {
         );
         moved = true;
       }
-    } else {
+    } else if (!moved) {
       const plan = armyTargets(k)(a);
       if (plan) {
         advanceOrBesiege(a, k, plan.kind, plan.target, false);
