@@ -221,8 +221,17 @@ function training(g, plan, summary, showControls, a, b) {
   const shortName = (h) => esc((H.heroName(h, lang) || "").split(" ")[0] || H.heroName(h, lang));
   const sumA = a ? trainingStats(a).total : 0;
   const sumB = b ? trainingStats(b).total : 0;
+  const maxRatesTotal = plan.rates.length * 10;
+  const childMin = Math.min(
+    maxRatesTotal,
+    plan.rates.reduce((n, r) => n + r.range[0], 0) + plan.points,
+  );
+  const childMax = Math.min(
+    maxRatesTotal,
+    plan.rates.reduce((n, r) => n + r.range[1], 0) + plan.points,
+  );
   const parentSums = a && b
-    ? `<div class="fam-parents-sum"><span>${t("Сумма навыков родителей:", "Parents' skill sum:")}</span><b>${a.sex === 1 ? "♂" : "♀"} ${shortName(a)} <em>${sumA}</em></b><b>${b.sex === 1 ? "♂" : "♀"} ${shortName(b)} <em>${sumB}</em></b></div>`
+    ? `<div class="fam-parents-sum"><span>${t("Сумма навыков родителей:", "Parents' skill sum:")}</span><b>${a.sex === 1 ? "♂" : "♀"} ${shortName(a)} <em>${sumA}</em></b><b>${b.sex === 1 ? "♂" : "♀"} ${shortName(b)} <em>${sumB}</em></b><strong class="fam-child-sum" title="${t("Итоговая сумма навыков ребёнка с учётом бонусных очков", "Child's resulting skill sum including bonus points")}">(${range(childMin, childMax)})</strong></div>`
     : "";
   const rows = H.SKILLS.map(key => {
     const cells = plan.rates.filter(r => r.key === key).map(r => {

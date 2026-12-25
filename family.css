@@ -53,6 +53,7 @@
 }
 .fam-parents-sum b { font-weight:600; color:#eef4fb; white-space:nowrap }
 .fam-parents-sum em { font-style:normal; color:var(--mint); margin-left:3px; font-weight:700 }
+.fam-parents-sum .fam-child-sum { margin-left:auto; color:#ffe09a; font-weight:700; white-space:nowrap }
 .fam-range-mod { color:#f0abfc; font-weight:700 }
 .fam-blood-base { color:#d8b4fe; font-size:.92em }
 .family-room p { margin:.25em 0 .65em; color:#c2d3e6; font-size:.94em }
