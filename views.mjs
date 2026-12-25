@@ -3301,7 +3301,7 @@ function worldReputationBanner(g, compact = false) {
     );
   }
   const maxPop = W.maxKingdomPop(g);
-  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 10) : 0;
+  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 100) : 0;
   const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
   return (
     '<section class="rep-panel rep-' +
@@ -3535,7 +3535,7 @@ export function kingdomsView(g, ui) {
           const worldEff =
             rep > 0
               ? terms.relief
-              : terms.gain > 0 && favor >= 0 && !hegemon
+              : favor >= 0 && !hegemon
                 ? terms.voice
                 : 0;
           const title = W.kingdomTitle(g, k, lang, st.pop);
@@ -3636,17 +3636,13 @@ export function kingdomsView(g, ui) {
                   const favCls = favor < 0 ? "kd-war-txt" : favor >= 100 ? "bribe-pos" : "";
                   const worldCell = hegemon
                     ? '<span class="bribe-zero">—</span>'
-                    : favor >= 100
+                    : favor < 0
                       ? '<span class="bribe-zero" title="' +
-                        esc(t("При +100% репутации королевства мировое недоверие не снижается", "At +100% realm standing, world distrust is not reduced")) +
+                        esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) +
                         '">0%</span>'
-                      : favor < 0
-                        ? '<span class="bribe-zero" title="' +
-                          esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) +
-                          '">0%</span>'
-                        : worldEff > 0
-                          ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
-                          : '<span class="bribe-zero">0%</span>';
+                      : worldEff > 0
+                        ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
+                        : '<span class="bribe-zero">0%</span>';
                   const boostTxt = hegemon
                     ? "—"
                     : terms.armyBoost > 0
@@ -3882,7 +3878,8 @@ export function bribeButton(g, k) {
     return btn("bribeRep:" + k.id, t("Дар сегодня отправлен ✓", "Gifted today ✓"), "coins", "soft", "disabled");
   }
   const hasDistrust = (g.reputation || 0) > 0;
-  const worldPart = !gain
+  const hasDebt = (k.favor || 0) < 0;
+  const worldPart = hasDebt
     ? ""
     : relief > 0
       ? t(" · мир −", " · world −") + relief + "%"
@@ -3912,7 +3909,7 @@ export function bribeButton(g, k) {
 
 export function bribeListDialog(g, ui) {
   const maxPop = W.maxKingdomPop(g);
-  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 10) : 0;
+  const minVoicePop = maxPop > 0 ? Math.ceil(maxPop / 100) : 0;
   const rep = g.reputation || 0;
   const filter = ["all", "world", "needRep", "debt"].includes(ui.bribeFilter) ? ui.bribeFilter : "all";
   const sortKey = ["name", "pop", "favor", "gain", "world", "army", "cost"].includes(ui.bribeSort) ? ui.bribeSort : "world";
@@ -3922,7 +3919,7 @@ export function bribeListDialog(g, ui) {
     const pop = W.factionPop(g, k.id);
     const terms = W.bribeTerms(g, k, maxPop);
     const favor = k.favor || 0;
-    const worldEff = rep > 0 ? terms.relief : (terms.gain > 0 && favor >= 0 && !terms.hegemon ? terms.voice : 0);
+    const worldEff = rep > 0 ? terms.relief : (favor >= 0 && !terms.hegemon ? terms.voice : 0);
     return { k, pop, favor, terms, worldEff, title: W.kingdomTitle(g, k, lang) };
   });
 
@@ -3989,10 +3986,8 @@ export function bribeListDialog(g, ui) {
           const gainTxt = terms.hegemon || !terms.gain ? "—" : "+" + terms.gain + "%";
           const worldCell = terms.hegemon
             ? '<span class="bribe-zero">—</span>'
-            : favor >= 100
-              ? '<span class="bribe-zero" title="' + esc(t("При 100% репутации королевства мировое недоверие не снижается", "At 100% kingdom standing, world distrust is not reduced")) + '">0%</span>'
-              : favor < 0
-                ? '<span class="bribe-zero" title="' + esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) + '">0%</span>'
+            : favor < 0
+              ? '<span class="bribe-zero" title="' + esc(t("Погашение долга не снижает недоверие мира", "Repaying debt does not reduce world distrust")) + '">0%</span>'
                 : worldEff > 0
                   ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
                   : '<span class="bribe-zero">0%</span>';
@@ -4285,8 +4280,8 @@ export function guide(page = "basics") {
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), только пока у королевства нет долга и его личная репутация ниже +100%. Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток сверх этого лимита идёт в развитие столицы (уровни построек и ресурсы). Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus beyond that cap invests into its capital’s economy (facility levels and supplies). A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга (в том числе при репутации ≥ +100%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток сверх этого лимита идёт в развитие столицы (уровни построек и ресурсы). Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
+        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm), as long as the realm has no debt (including realms at +100% standing or above). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus beyond that cap invests into its capital’s economy (facility levels and supplies). A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

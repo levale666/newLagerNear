@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15cc";
+export const VERSION = "0.15cd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -6210,7 +6210,7 @@ export function bribeTerms(g, k, maxPop = null) {
   const giftedToday = k.lastGiftDay === curDay;
   const pop = factionPop(g, k.id);
   const topPop = maxPop != null ? maxPop : maxKingdomPop(g);
-  const voice = topPop > 0 ? Math.min(step, Math.floor((pop * step) / topPop)) : 0;
+  const voice = topPop > 0 ? Math.min(step, Math.floor(step * Math.sqrt(pop / topPop))) : 0;
   const debtPoints = Math.max(0, -(k.favor || 0));
   const debt = debtPoints * rate;
   const points = debtPoints > 0 ? Math.min(debtPoints, step) : step;
@@ -6218,9 +6218,10 @@ export function bribeTerms(g, k, maxPop = null) {
   const gain = (k.favor || 0) < 100 ? points : 0;
   // During the crusade there are no neutral kingdoms to receive a donation.
   const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
-  // World distrust only drops when kingdom standing grows (<100%), no debt, and voice weight >= 1% (pop >= maxPop/10).
+  // World distrust drops by voice weight (1% starting at maxPop/100 via sqrt scale, up to 10% for top realm),
+  // whenever the realm has no debt (including realms already at 100%+ standing, gated by 1 gift/day).
   const relief =
-    diplomatic && !debt && gain > 0 && voice > 0
+    diplomatic && !debt && voice > 0
       ? Math.min(Math.max(0, g.reputation || 0), voice)
       : 0;
   const rawArmyBoost = Math.floor(cost / 10);
