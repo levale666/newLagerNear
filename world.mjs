@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15dd";
+export const VERSION = "0.15ea";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -6520,12 +6520,41 @@ export function hasOtherFreeSurfaceParty(g, exclude = party(g)) {
   );
 }
 
+export function hasDemonBloodMember(g, target = null) {
+  if (!g) return false;
+  const army = target ? null : activeArmy(g);
+  const list = Array.isArray(target)
+    ? target
+    : target
+      ? [target]
+      : army
+        ? armyParties(g, army)
+        : party(g)
+          ? [party(g)]
+          : [];
+  return list.some((q) => crew(g, q.id).some((h) => (h.demonBlood || 0) > 0));
+}
+
+export function enterVeilCost(g, target = null) {
+  if (hasDemonBloodMember(g, target)) {
+    return { essence: 0, rep: 0, free: true };
+  }
+  return {
+    essence: DARK_COSTS.enterVeil.essence,
+    rep: DARK_COSTS.enterVeil.rep,
+    free: false,
+  };
+}
+
 export function castEnterVeilCity(g) {
-  const { err, p, army, members } = cityMagicCheck(g, DARK_COSTS.enterVeil.essence);
+  const preArmy = activeArmy(g);
+  const preTarget = preArmy ? armyParties(g, preArmy) : party(g);
+  const cost = enterVeilCost(g, preTarget);
+  const { err, p, army, members } = cityMagicCheck(g, cost.essence);
   if (err) return err;
   if (!hasOtherFreeSurfaceParty(g, members || p)) return refusal("lastSurfaceParty");
-  g.darkEssence -= DARK_COSTS.enterVeil.essence;
-  adjustReputation(g, DARK_COSTS.enterVeil.rep);
+  if (cost.essence > 0) g.darkEssence -= cost.essence;
+  if (cost.rep > 0) adjustReputation(g, cost.rep);
   if (members) {
     for (const q of members) q.plane = 1;
   } else {
@@ -6540,19 +6569,25 @@ export function castEnterVeilCity(g) {
   const labelEn = army
     ? armyName(army, "en", g) + " (" + members.length + " companies)"
     : partyName(p, "en");
+  const costNoteRu = cost.free
+    ? "бесплатно — Дети Пелены"
+    : "Эссенция −" + cost.essence;
+  const costNoteEn = cost.free
+    ? "free — Children of the Veil"
+    : "Essence −" + cost.essence;
   return done(
     g,
     labelRu +
-      " за Пелену из города (Эссенция −" +
-      DARK_COSTS.enterVeil.essence +
+      " за Пелену из города (" +
+      costNoteRu +
       ")." +
       (stepRes.cleared > 0 ? " Очищено: " + stepRes.cleared + "." : ""),
     labelEn +
-      " entered the Shadow World from the city (Essence −" +
-      DARK_COSTS.enterVeil.essence +
+      " entered the Shadow World from the city (" +
+      costNoteEn +
       ")." +
       (stepRes.cleared > 0 ? " Cleansed: " + stepRes.cleared + "." : ""),
-    { kind: "veil", planeSwitch: true },
+    { kind: "veil", planeSwitch: true, free: cost.free },
   );
 }
 

@@ -1979,7 +1979,7 @@ function drawDialog() {
         req.kind === "shadowPath"
           ? dc.shadowPath
           : req.kind === "enterVeil"
-            ? dc.enterVeil
+            ? W.enterVeilCost(g, members)
             : dc.teleportCity;
       const destCity =
         req.kind === "teleportCity"
@@ -1997,18 +1997,23 @@ function drawDialog() {
         spellTitle +
         (destCity ? " → <b>" + esc(W.siteName(destCity, lang)) + "</b>" : "") +
         "</p><p>" +
-        t(
-          "Вы уверены, что хотите переместить всю армию? Затраты заклинания разовые: " +
-            costInfo.essence +
-            " Эссенции и +" +
-            costInfo.rep +
-            "% к недоверию.",
-          "Are you sure you want to move the entire army? Spell cost is paid once: " +
-            costInfo.essence +
-            " Essence and +" +
-            costInfo.rep +
-            "% distrust.",
-        ) +
+        (costInfo.free
+          ? t(
+              "Вы уверены, что хотите переместить всю армию? Затраты заклинания: бесплатно (Дети Пелены — 0 Эссенции, +0% недоверия).",
+              "Are you sure you want to move the entire army? Spell cost: free (Children of the Veil — 0 Essence, +0% distrust).",
+            )
+          : t(
+              "Вы уверены, что хотите переместить всю армию? Затраты заклинания разовые: " +
+                costInfo.essence +
+                " Эссенции и +" +
+                costInfo.rep +
+                "% к недоверию.",
+              "Are you sure you want to move the entire army? Spell cost is paid once: " +
+                costInfo.essence +
+                " Essence and +" +
+                costInfo.rep +
+                "% distrust.",
+            )) +
         '</p><div class="dialog-actions confirm-actions">' +
         btn(
           "confirmArmySpell",

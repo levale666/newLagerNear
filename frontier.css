@@ -3856,6 +3856,33 @@
   background: linear-gradient(155deg, #161b33e8, #0c1424ee);
   border: 1px solid #9d7bc744;
 }
+.dm-card.dm-veil-free {
+  background: linear-gradient(155deg, #2b1249f0, #16102ff2 55%, #2a1036ee);
+  border: 1px solid #e879f9cc;
+  box-shadow: 0 0 22px #c026d355, inset 0 0 18px #a855f730;
+}
+.dm-card.dm-veil-free .dm-card-head h3 {
+  color: #fde8ff;
+  text-shadow: 0 0 10px #e879f988;
+}
+.dm-cost.dm-cost-free {
+  background: linear-gradient(135deg, #6b1d8c, #a21caf);
+  color: #fff3b0;
+  border: 1px solid #f0abfc;
+  box-shadow: 0 0 10px #e879f966;
+}
+.dm-veil-blood-note {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #3b1256aa;
+  border: 1px solid #e879f966;
+  color: #f9d4ff;
+  font-size: 0.84em;
+  line-height: 1.38;
+}
+.dm-free-btn {
+  box-shadow: 0 0 14px #c026d366;
+}
 .dm-card.dm-wide {
   grid-column: 1 / -1;
 }
@@ -4643,6 +4670,11 @@
 .ee-hero-inner .eyebrow { color:#ffd98e; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase }
 .ee-hero-inner h3 { margin:4px 0 0; color:#fff7e3; font-size:1.55rem; text-shadow:0 2px 10px #000 }
 .epoch-event-modal p { margin:0; color:#dce7f5; font-size:.98rem; line-height:1.5 }
+.epoch-event-modal .ee-paths {
+  margin:0; padding:0 0 0 18px; display:flex; flex-direction:column; gap:6px;
+  color:#e4eef9; font-size:.94rem; line-height:1.42;
+}
+.epoch-event-modal .ee-paths b { color:#ffe09c }
 .epoch-event-modal .ee-extra {
   padding:10px 13px; border-radius:9px; background:#111f35; border:1px solid #8eb1da33;
   color:#ffdf9c; font-size:.9rem;

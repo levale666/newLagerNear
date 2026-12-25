@@ -473,7 +473,8 @@ function validImport(g) {
     if (c.capital) c.hub = false;
   }
   if (g.kingdoms !== undefined && (!Array.isArray(g.kingdoms) || !entities(g.kingdoms) ||
-      !g.kingdoms.every(k => Number.isSafeInteger(k.favor ?? 0) && number(k.civilianLoss ?? 0, 99)))) return false;
+      !g.kingdoms.every(k => Number.isSafeInteger(k.favor ?? 0) && number(k.civilianLoss ?? 0, 99) &&
+        number(k.mobReserve ?? 0, 1e9) && number(k.mobTimer ?? 0, 100)))) return false;
   if (g.usedKingdomNames !== undefined && (!Array.isArray(g.usedKingdomNames) ||
       !g.usedKingdomNames.every(n => typeof n === "string" && n.length <= 64))) return false;
   if (g.paletteVersion !== undefined && !number(g.paletteVersion, 100)) return false;

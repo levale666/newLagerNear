@@ -1500,24 +1500,6 @@ export function kingdomsTurn(g, api) {
   const surfaceMobs = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
   const surfaceParties = g.parties.filter((q) => !q.plane);
   const activeArmies = (g.armies || []).filter((a) => a.level > 0);
-  const isThreatNear = (pt, factionId, mobDist, foeDist) => {
-    if (surfaceMobs.some((e) => distance(e, pt) <= mobDist)) return true;
-    if (
-      activeArmies.some(
-        (a) =>
-          a.factionId !== factionId &&
-          distance(a, pt) <= foeDist &&
-          isAtWar(g, factionId, a.factionId),
-      )
-    )
-      return true;
-    if (
-      isAtWar(g, factionId, 0) &&
-      surfaceParties.some((q) => distance(q, pt) <= foeDist)
-    )
-      return true;
-    return false;
-  };
 
   // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
   {
@@ -1597,7 +1579,23 @@ export function kingdomsTurn(g, api) {
   const crusade = rep >= 200;
   const playerCities = citiesByFac.get(0) || [];
   const tested = new Uint32Array(g.size * g.size);
+  const combatBlocked = new Uint32Array(g.size * g.size);
+  const COMBAT_ZONE_RADIUS = 10;
   let pass = 0;
+  let combatPass = 0;
+  const markCombatZone = (sx, sy, mark) => {
+    const r = COMBAT_ZONE_RADIUS;
+    const minX = Math.max(1, sx - r);
+    const maxX = Math.min(g.size, sx + r);
+    for (let x = minX; x <= maxX; x++) {
+      const rem = r - Math.abs(x - sx);
+      const minY = Math.max(1, sy - rem);
+      const maxY = Math.min(g.size, sy + rem);
+      for (let y = minY; y <= maxY; y++) {
+        combatBlocked[idx(x, y, g)] = mark;
+      }
+    }
+  };
 
   for (const k of g.kingdoms) {
     const myCities = citiesByFac.get(k.id) || [];
@@ -1613,12 +1611,6 @@ export function kingdomsTurn(g, api) {
       k.bonusRoads = (k.bonusRoads || 0) + 1;
     }
 
-    // Halt ALL settlement construction while the kingdom is under siege or active threat (focus on defense!)
-    const recentlySieged =
-      k.lastSiegeDay != null && curDay - k.lastSiegeDay <= 5;
-    const underThreat = myCities.some((c) => isThreatNear(c, k.id, 4, 6));
-    if (recentlySieged || underThreat) continue;
-
     // Expand inside road reach once population supports another town.
     // Early core (first 3 towns): 25 pop/town so Forest & Hills are claimed right at road level 1 (day 5+).
     // Afterwards: 80 pop/town to scale organically without flooding the map.
@@ -1627,6 +1619,33 @@ export function kingdomsTurn(g, api) {
     if (kPop < popNeed) continue;
     const hubs = myCities.filter((c) => (c.resourseLevel.stones || 0) >= 1);
     if (!hubs.length) continue;
+
+    // Zoned construction: forbid building within 10 tiles of active war enemies (hostile cities, armies, player parties).
+    // Peaceful regions outside the combat zone keep expanding; monsters do not halt settlement expansion.
+    const hasWars = (k.wars || []).length > 0;
+    let curCombatMark = 0;
+    if (hasWars) {
+      combatPass++;
+      curCombatMark = combatPass;
+      for (const fid of k.wars) {
+        const foeCities = citiesByFac.get(fid);
+        if (foeCities) {
+          for (const fc of foeCities) {
+            if (fc.humans > 0) markCombatZone(fc.x, fc.y, curCombatMark);
+          }
+        }
+      }
+      for (const a of activeArmies) {
+        if (a.factionId !== k.id && isAtWar(g, k.id, a.factionId)) {
+          markCombatZone(a.x, a.y, curCombatMark);
+        }
+      }
+      if (isAtWar(g, k.id, 0)) {
+        for (const q of surfaceParties) {
+          markCombatZone(q.x, q.y, curCombatMark);
+        }
+      }
+    }
 
     const ownedBiomes = new Set();
     const bestRichByBiome = [0, 0, 0, 0, 0, 0];
@@ -1650,13 +1669,13 @@ export function kingdomsTurn(g, api) {
       const ci = idx(nx, ny, g);
       if (tested[ci] === pass) return;
       tested[ci] = pass;
+      if (curCombatMark && combatBlocked[ci] === curCombatMark) return;
       const s = siteMap.get(ci);
       if (s && s.type !== "tower" && s.type !== "ruins") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
       if ((fullSanctity || k.favor >= 100) && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
         return;
-      if (isThreatNear(pt, k.id, 3, 4)) return;
       let minD = distances ? distances[ci] : Infinity;
       if (!distances) {
         for (const c of myCities) {
@@ -2064,6 +2083,7 @@ export function kingdomsTurn(g, api) {
     return army;
   };
 
+  const MOBILIZATION_MIN_POP = 1500;
   for (const k of g.kingdoms) {
     const myCities = factionCities(g, k.id);
     if (!myCities.length) continue;
@@ -2071,6 +2091,100 @@ export function kingdomsTurn(g, api) {
       (a) => !a.defense && a.level > 0,
     );
     const warWithPlayer = isAtWar(g, k.id, 0);
+    const inWar = (k.wars || []).length > 0;
+    const kPop = myCities.reduce((s, c) => s + (c.humans || 0), 0);
+
+    // Wartime capital mobilization reserve for Kingdoms+ (>= 1,500 pop):
+    // Accumulates daily population growth of all towns; every 6-12 days drafts from top 1/3 towns (remainder to top-1, >=1 pop floor).
+    if (inWar && kPop >= MOBILIZATION_MIN_POP) {
+      if (!(k.mobTimer > 0)) k.mobTimer = roll(g, 6, 12);
+      let dailyGrowth = 0;
+      for (const c of myCities) {
+        if (c.humans > 0) dailyGrowth += (c.growth || 0) + (c.resourseLevel?.wood || 0);
+      }
+      k.mobReserve = (k.mobReserve || 0) + dailyGrowth;
+      k.mobTimer -= 1;
+      if (k.mobTimer <= 0) {
+        const wanted = Math.max(0, Math.floor(k.mobReserve || 0));
+        k.mobReserve = 0;
+        k.mobTimer = roll(g, 6, 12);
+        if (wanted >= 20) {
+          const sortedCities = [...myCities].sort(
+            (a, b) => (b.humans || 0) - (a.humans || 0) || a.id - b.id,
+          );
+          const capital = sortedCities[0];
+          const topCount = Math.max(1, Math.ceil(sortedCities.length / 3));
+          const topThird = sortedCities.slice(0, topCount);
+          const topPop = topThird.reduce((s, c) => s + (c.humans || 0), 0);
+          let left = wanted;
+          let actualDraft = 0;
+          if (topPop > 0) {
+            for (const c of topThird) {
+              const share = Math.floor((wanted * (c.humans || 0)) / topPop);
+              const take = Math.min(Math.max(0, (c.humans || 0) - 1), share);
+              c.humans -= take;
+              left -= take;
+              actualDraft += take;
+            }
+          }
+          // Transfer any remaining draft debt to top-1 city first (keeping >= 1 pop), then remaining top 1/3 towns
+          if (left > 0 && capital) {
+            const capTake = Math.min(Math.max(0, (capital.humans || 0) - 1), left);
+            capital.humans -= capTake;
+            left -= capTake;
+            actualDraft += capTake;
+          }
+          if (left > 0) {
+            for (const c of topThird) {
+              if (left <= 0) break;
+              const extra = Math.min(Math.max(0, (c.humans || 0) - 1), left);
+              c.humans -= extra;
+              left -= extra;
+              actualDraft += extra;
+            }
+          }
+          const base = Math.floor(actualDraft / 20);
+          if (base >= 1 && capital) {
+            const smiths = factionSmiths(g, k.id);
+            const bonus = Math.min(base, Math.floor(smiths / 10));
+            const power = base + bonus;
+            const warPool = [
+              ...allCities().filter(
+                (ec) => ec.humans > 0 && isAtWar(g, k.id, ec.factionId || 0),
+              ),
+              ...g.armies.filter(
+                (o) =>
+                  o.level > 0 &&
+                  !o.defense &&
+                  isAtWar(g, k.id, o.factionId) &&
+                  distance(capital, o) <= THREAT_RANGE,
+              ),
+              ...(warWithPlayer
+                ? surfaceParties.filter((p) => distance(capital, p) <= THREAT_RANGE)
+                : []),
+            ];
+            const towards = nearestOf(capital, warPool);
+            const pos = pickSpawnTile(k.id, capital, towards);
+            const mobArmy = {
+              id: g.nextArmy++,
+              victories: 0,
+              factionId: k.id,
+              x: pos.x,
+              y: pos.y,
+              level: power,
+              ai: roll(g, 1, 3),
+            };
+            g.armies.push(mobArmy);
+            spawnedIds.add(mobArmy.id);
+            fieldArmies.push(mobArmy);
+          }
+        }
+      }
+    } else if (k.mobReserve || k.mobTimer) {
+      k.mobReserve = 0;
+      k.mobTimer = 0;
+    }
+
     const threats = [];
     const addThreat = (pos, isCity = false) => {
       let bestC = null,

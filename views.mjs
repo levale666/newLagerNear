@@ -2818,22 +2818,33 @@ export function magicView(g, ui = {}) {
       // 2. Enter Veil
       (() => {
         const hasSurfaceBackup = W.hasOtherFreeSurfaceParty(g, activeList || p);
+        const evCost = W.enterVeilCost(g, activeList || p);
         return (
-          '<section class="dm-card"><div class="dm-card-head"><h3>' +
+          '<section class="dm-card' +
+          (evCost.free ? " dm-veil-free" : "") +
+          '"><div class="dm-card-head"><h3>' +
           icon("portal", 18) +
           t("2. Уйти в Пелену", "2. Enter the Veil") +
-          '</h3><span class="dm-cost">' +
-          dc.enterVeil.essence +
-          " " +
-          t("Эсс.", "Ess.") +
-          " · +" +
-          dc.enterVeil.rep +
-          "%</span></div><p>" +
+          '</h3><span class="dm-cost' +
+          (evCost.free ? " dm-cost-free" : "") +
+          '">' +
+          (evCost.free
+            ? t("0 Эсс. · Бесплатно", "0 Ess. · Free")
+            : evCost.essence + " " + t("Эсс.", "Ess.") + " · +" + evCost.rep + "%") +
+          "</span></div><p>" +
           t(
             "Мгновенно переносит отряд из города прямо в Изнанку (мир за Пеленой), не дожидаясь открытия Разрыва.",
             "Sends the company straight from the city into the Shadow World without waiting for a Tear.",
           ) +
           "</p>" +
+          (evCost.free
+            ? '<div class="dm-veil-blood-note">' +
+              t(
+                "Дети Пелены: герой с демонической кровью открывает проход бесплатно.",
+                "Children of the Veil: a hero with demon blood opens the passage for free.",
+              ) +
+              "</div>"
+            : "") +
           (!hasSurfaceBackup
             ? '<strong class="risk">' +
               t(
@@ -2851,10 +2862,12 @@ export function magicView(g, ui = {}) {
               : "") +
           btn(
             "darkSpell:enterVeil",
-            t("Шагнуть за Пелену", "Step into the Veil"),
+            evCost.free
+              ? t("Шагнуть за Пелену (бесплатно)", "Step into the Veil (free)")
+              : t("Шагнуть за Пелену", "Step into the Veil"),
             "portal",
-            "primary full",
-            !inOwnCity || !hasSurfaceBackup || ess < dc.enterVeil.essence ? "disabled" : "",
+            "primary full" + (evCost.free ? " dm-free-btn" : ""),
+            !inOwnCity || !hasSurfaceBackup || ess < evCost.essence ? "disabled" : "",
           ) +
           "</section>"
         );
@@ -4282,6 +4295,8 @@ export function guide(page = "basics") {
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
     txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга (в том числе при репутации ≥ +100%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток сверх этого лимита идёт в развитие столицы (уровни построек и ресурсы). Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
         "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm), as long as the realm has no debt (including realms at +100% standing or above). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus beyond that cap invests into its capital’s economy (facility levels and supplies). A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
+    txt("Военная мобилизация и зонирование стройки: королевства с населением 1 500+ во время войны накапливают в резерве мобилизации ежедневный прирост всех своих городов и каждые 6–12 дней выпускают из столицы крупную ударную армию (с бонусом кузниц). Люди списываются с верхней трети городов по населению (остаток переходит на столицу, при этом в каждом городе всегда остаётся минимум 1 житель). Новые города нельзя строить в зоне боевых действий (в пределах 10 клеток от вражеских городов, армий и отрядов игрока), но спокойные тыловые регионы продолжают расширяться; монстры на строительство городов не влияют.",
+        "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")
@@ -4297,6 +4312,10 @@ export function guide(page = "basics") {
       txt(
         "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку (любой шаг стоит 2 ч и очищает клетку, лечение и стройка недоступны), очищает миазмы и копит Тёмную Эссенцию (+1 за 1 000 силы; зачисляется при выходе из Разрыва живым и теряется при поражении).",
         "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
+      ) +
+      txt(
+        "Эпоха Империи и Дети Пелены: когда Пелена полностью очищена и одно королевство возвышается над остальными в 100 раз, оно становится Гегемоном и объявляет вам вечную войну. У вас три пути: победить Гегемона, уйти в другой мир через Врата или обрушить Пелену вновь, прыгнув в Изнанку с накопленными душами. Если в отряде или армии есть герой с демонической кровью (Дитя Пелены), заклинание «Уйти в Пелену» из города становится бесплатным (0 Эссенции и +0% недоверия).",
+        "Age of Empire & Children of the Veil: once the Veil is completely cleared and one kingdom towers 100× over all others, it becomes the Hegemon and declares eternal war on you. You have three paths: defeat the Hegemon, depart to another world via the Waygate, or unleash the Veil anew by entering the Shadow World with gathered souls. Whenever a company or army includes a hero with demon blood (Child of the Veil), the «Enter the Veil» city spell becomes free (0 Essence and +0% distrust).",
       ) +
       txt(
         "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
@@ -4560,6 +4579,7 @@ export function epochEventDialog(g, ev) {
   let eyebrow = t("Новая эпоха", "New epoch");
   let heading = "";
   let text = "";
+  let pathsHtml = "";
   let extra = "";
   let actions = btn("close", t("Продолжить", "Continue"), "check", "primary");
 
@@ -4568,20 +4588,45 @@ export function epochEventDialog(g, ev) {
     eyebrow = t("Эпоха III", "Epoch III");
     heading = t("Наступила Эпоха Империи!", "The Age of Empire has begun!");
     text = t(
-      "Пелена исчезла с лица земли, и единый гегемон — «" +
+      "Пелена исчезла, и единый гегемон — «" +
         heg +
         "» (" +
         (ev.cities || 0) +
         " городов, " +
         (ev.pop || 0).toLocaleString(lang) +
-        " жит.) — провозгласил безраздельную власть над миром. Империя объявила вам вечную войну и отвергает любые предложения мира.",
-      'The Veil has vanished and a single hegemon — "' +
+        " жит.) — объявил вам вечную войну. У вас три пути:",
+      'The Veil is gone, and a single hegemon — "' +
         heg +
         '" (' +
         (ev.cities || 0) +
         " towns, " +
         (ev.pop || 0).toLocaleString(lang) +
-        " pop) — has claimed absolute dominion. The Empire declared eternal war on you and refuses all peace.",
+        " pop) — has declared eternal war on you. Three paths lie ahead:",
+    );
+    pathsHtml =
+      '<ul class="ee-paths">' +
+      "<li><b>" +
+      t("Победить Гегемона", "Defeat the Hegemon") +
+      "</b> — " +
+      t("сокрушить империю в открытой войне.", "crush the empire in open war.") +
+      "</li>" +
+      "<li><b>" +
+      t("Бежать в другой мир", "Flee to another world") +
+      "</b> — " +
+      t("покинуть этот мир через Врата исхода.", "depart through the Waygate.") +
+      "</li>" +
+      "<li><b>" +
+      t("Обрушить на мир Пелену", "Unleash the Veil") +
+      "</b> — " +
+      t(
+        "вновь шагнуть в мир Пелены и призвать её с накопленными душами.",
+        "step into the Veil world again and summon it back with gathered souls.",
+      ) +
+      "</li>" +
+      "</ul>";
+    extra = t(
+      "Дети Пелены могут проникать в Пелену из города бесплатно.",
+      "Children of the Veil can enter the Veil from a city for free.",
     );
   } else if (ev.type === "chaosEmpire") {
     art = "assets/epoch-chaos.webp";
@@ -4678,6 +4723,7 @@ export function epochEventDialog(g, ev) {
     "<p>" +
     esc(text) +
     "</p>" +
+    pathsHtml +
     (extra ? '<p class="ee-extra">' + esc(extra) + "</p>" : "") +
     '<div class="dialog-actions confirm-actions">' +
     actions +
