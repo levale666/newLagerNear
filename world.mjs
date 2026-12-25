@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ca";
+export const VERSION = "0.15cb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2629,30 +2629,46 @@ function reclaimShadowMonster(g) {
       ),
   );
   if (!candidates.length) return null;
-  candidates.sort(
-    (a, b) =>
-      b.level - a.level ||
-      Number(!!b.shadowBoss) - Number(!!a.shadowBoss) ||
-      a.id - b.id,
-  );
-  const target = candidates[0];
-  g.veil[idx(target.x, target.y, g)] += target.level;
-  g.enemies = g.enemies.filter((e) => e !== target);
-  note(
-    g,
-    "Пелена иссякла и поглотила обратно " +
-      (target.shadowBoss ? "Сверхбосса Изнанки" : "монстра Изнанки") +
-      " (сила " +
-      target.level +
-      ") — в мире вновь проступила Пелена.",
-    "The empty Veil reclaimed a " +
-      (target.shadowBoss ? "Shadow Superboss" : "Shadow monster") +
-      " (strength " +
-      target.level +
-      ") — Veil miasma returned to the world.",
-    "veil",
-  );
-  return target;
+  const reclaimedSet = new Set(candidates);
+  let totalPower = 0;
+  for (const m of candidates) {
+    g.veil[idx(m.x, m.y, g)] += m.level;
+    totalPower += m.level;
+  }
+  g.enemies = g.enemies.filter((e) => !reclaimedSet.has(e));
+  if (candidates.length === 1) {
+    const target = candidates[0];
+    note(
+      g,
+      "Пелена иссякла и поглотила обратно " +
+        (target.shadowBoss ? "Сверхбосса Изнанки" : "монстра Изнанки") +
+        " (сила " +
+        target.level +
+        ") — в мире вновь проступила Пелена.",
+      "The empty Veil reclaimed a " +
+        (target.shadowBoss ? "Shadow Superboss" : "Shadow monster") +
+        " (strength " +
+        target.level +
+        ") — Veil miasma returned to the world.",
+      "veil",
+    );
+  } else {
+    note(
+      g,
+      "Пелена иссякла и поглотила обратно всех монстров Изнанки (" +
+        candidates.length +
+        " · сила " +
+        totalPower +
+        ") — в мире вновь проступила Пелена.",
+      "The empty Veil reclaimed all Shadow monsters (" +
+        candidates.length +
+        " · strength " +
+        totalPower +
+        ") — Veil miasma returned to the world.",
+      "veil",
+    );
+  }
+  return candidates;
 }
 function tearTurn(g) {
   const inChaos = ensureEpochState(g) === 3;
