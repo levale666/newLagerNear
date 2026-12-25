@@ -1985,6 +1985,7 @@ export function kingdomsTurn(g, api) {
       g.enemies.some((e) => !e.plane && !e.gone && e.level > 0 && e.x === pt.x && e.y === pt.y) ||
       g.parties.some((p) => !p.plane && p.x === pt.x && p.y === pt.y)
     );
+  const distSq = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
   const pickSpawnTile = (factionId, spawnCity, towards) => {
     if (!towards) return { x: spawnCity.x, y: spawnCity.y };
     const validAdj = STEPS.map(([dx, dy]) => ({
@@ -1994,7 +1995,11 @@ export function kingdomsTurn(g, api) {
     const freeAdj = validAdj.filter((pt) => !isTileOccupied(pt));
     const pool = freeAdj.length ? freeAdj : validAdj;
     if (!pool.length) return { x: spawnCity.x, y: spawnCity.y };
-    pool.sort((p1, p2) => distance(p1, towards) - distance(p2, towards));
+    pool.sort(
+      (p1, p2) =>
+        distance(p1, towards) - distance(p2, towards) ||
+        distSq(p1, towards) - distSq(p2, towards),
+    );
     return pool[0];
   };
   const DRAFT_REGION_RADIUS = 10;
