@@ -343,6 +343,9 @@ function heroDetail(g, h, ui) {
     "</details>" +
     '<details data-section="skills"' + openAttr("skills", false) + "><summary>" +
     t("Боевые навыки и прокачка", "Combat skills & growth") +
+    " (" +
+    H.SKILLS.reduce((n, k) => n + (h[k]?.expingPlus || 0) + (h[k]?.expingMinus || 0), 0) +
+    ")" +
     "</summary>" +
     H.SKILLS.map(
       (k) =>
