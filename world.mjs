@@ -28,8 +28,10 @@ import {
   factionSmiths,
   factionArmies,
   factionArmyPower,
+  cityDefenseDraft,
   cityGarrisonPower,
   releaseCityDefense,
+  syncCityDefense,
   kingdomTier,
   kingdomCityStage,
   kingdomCitySprite,
@@ -60,8 +62,10 @@ export {
   factionSmiths,
   factionArmies,
   factionArmyPower,
+  cityDefenseDraft,
   cityGarrisonPower,
   releaseCityDefense,
+  syncCityDefense,
   kingdomTier,
   kingdomCityStage,
   kingdomCitySprite,
@@ -77,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15dc";
+export const VERSION = "0.15dd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1918,9 +1922,15 @@ function assaultCity(g, p, hc) {
   const dmg = Math.max(1, partyLineLevel(g, p));
   // Destroying the last town also ends the war and removes the engaged army.
   const gb = g.groupBattle;
-  if (fk && gb?.isArmy && !gb.finishedDefeat && dmg >= hc.humans &&
+  const effHumans =
+    hc.humans >= 40 &&
+    !(g.armies || []).some((a) => a.defense && a.cityId === hc.id && a.level > 0)
+      ? hc.humans - cityDefenseDraft(g, hc).draft
+      : hc.humans;
+  if (fk && gb?.isArmy && !gb.finishedDefeat && dmg >= effHumans &&
       g.armies.some(a => a.id === gb.enemyId && a.factionId === fk.id) &&
       factionCities(g, fk.id).length === 1) return refusal("active");
+  syncCityDefense(g, { dissolve: false, rollFn: roll });
   if (fk) fk.lastSiegeDay = g.day;
   const popLoss = Math.min(dmg, hc.humans);
   hc.humans -= popLoss;
@@ -2060,6 +2070,7 @@ export function move(g, x, y) {
       }
     } else {
       reveal(g, lead);
+      syncCityDefense(g, { dissolve: false, rollFn: roll });
     }
     const foe = members.map((q) => blockingEnemy(g, q)).find(Boolean);
     if (foe)
@@ -2098,6 +2109,7 @@ export function move(g, x, y) {
     }
   } else {
     reveal(g, p);
+    syncCityDefense(g, { dissolve: false, rollFn: roll });
   }
   const foe = blockingEnemy(g, p);
   if (foe)
@@ -3615,6 +3627,7 @@ export function act(g, key) {
       p.plane = 0;
       leaveArmy(g, p.id, true);
       reveal(g, p);
+      syncCityDefense(g, { dissolve: false, rollFn: roll });
       const foe = blockingEnemy(g, p);
       return done(
         g,
@@ -4175,6 +4188,7 @@ export function declareWarOn(g, kingdomId) {
       }
     }
   }
+  syncCityDefense(g, { dissolve: false, rollFn: roll });
   return done(
     g,
     "Вы объявили войну державе «" +
@@ -6089,6 +6103,7 @@ export function adjustReputation(g, delta) {
   g.reputation = next;
   if (prev < 100 && next >= 100) {
     for (const k of g.kingdoms || []) setWar(g, k.id, 0, true);
+    syncCityDefense(g, { dissolve: false, rollFn: roll });
     note(
       g,
       "Недоверие мира достигло 100%! Все королевства объявили вам войну, а Солидарность людей больше не открывает монстров.",
@@ -6101,6 +6116,7 @@ export function adjustReputation(g, delta) {
       setWar(g, k.id, 0, true);
       k.wars = (k.wars || []).filter((w) => w === 0);
     }
+    syncCityDefense(g, { dissolve: false, rollFn: roll });
     note(
       g,
       "Недоверие достигло 200%! Королевства прекратили междоусобицы и объединились в крестовый поход против вас!",
@@ -6459,6 +6475,7 @@ export function castShadowPath(g) {
     p.y = dest.y;
   }
   reveal(g, p);
+  syncCityDefense(g, { dissolve: false, rollFn: roll });
   const labelRu = army
     ? armyName(army, "ru", g) + " (" + members.length + " отр.)"
     : partyName(p, "ru");
@@ -6557,6 +6574,7 @@ export function castTeleportCity(g, cityId) {
     p.y = target.y;
   }
   reveal(g, p);
+  syncCityDefense(g, { dissolve: false, rollFn: roll });
   const labelRu = army
     ? armyName(army, "ru", g) + " (" + members.length + " отр.) переместилась"
     : partyName(p, "ru") + " переместился";
