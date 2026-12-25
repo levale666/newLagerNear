@@ -3647,31 +3647,53 @@ export function kingdomsView(g, ui) {
                         : worldEff > 0
                           ? '<b class="bribe-pos">' + (rep > 0 ? "−" : "") + worldEff + "%</b>"
                           : '<span class="bribe-zero">0%</span>';
-                  const boostTxt = hegemon || !terms.armyBoost ? "—" : "+" + terms.armyBoost;
+                  const boostTxt = hegemon
+                    ? "—"
+                    : terms.armyBoost > 0
+                      ? "+" + terms.armyBoost + (terms.econGold > 0 ? " +⚙" : "")
+                      : terms.econGold > 0
+                        ? "⚙"
+                        : "—";
                   const costTxt = hegemon || !terms.cost ? "—" : terms.cost.toLocaleString(lang);
+                  const econPart =
+                    terms.econGold > 0
+                      ? " · " +
+                        t("в экономику ", "to economy ") +
+                        terms.econGold.toLocaleString(lang) +
+                        t(" з.", " g")
+                      : "";
                   const giftTip = hegemon
                     ? t("Гегемон не принимает даров", "Hegemon refuses gifts")
-                    : terms.fundingOnly
-                      ? t("Финансирование армии королевства: +", "Fund kingdom army: +") + terms.armyBoost
-                      : t("Дар королевству: ", "Gift to realm: ") +
-                        (terms.gain ? "+" + terms.gain + "% " + t("реп.", "standing") : "") +
-                        (terms.relief > 0 ? " · " + t("мир −", "world −") + terms.relief + "%" : "") +
-                        (terms.armyBoost ? " · " + t("армия +", "army +") + terms.armyBoost : "");
+                    : terms.giftedToday
+                      ? t("Сегодня это королевство уже получило дар (лимит 1 в день)", "Already gifted today (limit 1 per day)")
+                      : terms.fundingOnly
+                        ? t("Помощь королевству: ", "Aid to kingdom: ") +
+                          (terms.armyBoost ? t("армия +", "army +") + terms.armyBoost + " (≤50% " + t("жит.", "pop") + ")" : "") +
+                          econPart
+                        : t("Дар королевству: ", "Gift to realm: ") +
+                          (terms.gain ? "+" + terms.gain + "% " + t("реп.", "standing") : "") +
+                          (terms.relief > 0 ? " · " + t("мир −", "world −") + terms.relief + "%" : "") +
+                          (terms.armyBoost ? " · " + t("армия +", "army +") + terms.armyBoost : "") +
+                          econPart;
                   const actCell = hegemon
                     ? '<span class="k-hegemon-lock">👑 ' + t("Гегемон", "Hegemon") + "</span>"
-                    : !terms.allowed
-                      ? '<span class="bribe-zero">—</span>'
-                      : btn(
-                          "bribeRep:" + k.id,
-                          terms.fundingOnly
-                            ? t("Армии", "Fund")
-                            : favor < 0
-                              ? t("Долг", "Repay")
-                              : t("Дар", "Gift"),
-                          "coins",
-                          terms.fundingOnly ? "soft bribe-go" : "primary bribe-go",
-                          (g.gold < terms.cost ? "disabled " : "") + 'title="' + esc(giftTip) + '"',
-                        );
+                    : terms.giftedToday
+                      ? '<span class="bribe-zero" title="' + esc(giftTip) + '">' + t("Сегодня ✓", "Today ✓") + "</span>"
+                      : !terms.allowed
+                        ? '<span class="bribe-zero">—</span>'
+                        : btn(
+                            "bribeRep:" + k.id,
+                            terms.fundingOnly
+                              ? terms.armyBoost > 0
+                                ? t("Помощь", "Aid")
+                                : t("Развить", "Invest")
+                              : favor < 0
+                                ? t("Долг", "Repay")
+                                : t("Дар", "Gift"),
+                            "coins",
+                            terms.fundingOnly ? "soft bribe-go" : "primary bribe-go",
+                            (g.gold < terms.cost ? "disabled " : "") + 'title="' + esc(giftTip) + '"',
+                          );
                   return (
                     '<tr class="' +
                     (warPlayer ? "at-war" : "") +
@@ -3852,9 +3874,12 @@ export function warTable(g, owner = 0) {
 }
 
 export function bribeButton(g, k) {
-  const { cost, gain, voice, relief, armyBoost, fundingOnly, hegemon, allowed } = W.bribeTerms(g, k);
+  const { cost, gain, voice, relief, armyBoost, econGold, giftedToday, fundingOnly, hegemon, allowed } = W.bribeTerms(g, k);
   if (hegemon) {
     return btn("bribeRep:" + k.id, t("Гегемон не принимает даров", "Hegemon refuses gifts"), "coins", "soft", "disabled");
+  }
+  if (giftedToday) {
+    return btn("bribeRep:" + k.id, t("Дар сегодня отправлен ✓", "Gifted today ✓"), "coins", "soft", "disabled");
   }
   const hasDistrust = (g.reputation || 0) > 0;
   const worldPart = !gain
@@ -3866,15 +3891,21 @@ export function bribeButton(g, k) {
         : voice > 0
           ? t(" · голос ", " · voice ") + voice + "%"
           : t(" · голос 0%", " · voice 0%");
+  const econPart = econGold > 0 ? t(" · экон. ", " · econ ") + econGold + t(" з.", " g") : "";
   const label = !allowed
     ? t("Дар не требуется", "No gift needed")
     : fundingOnly
-      ? t("Армия +", "Army +") + armyBoost + " · " + cost + t(" з.", " g")
+      ? (armyBoost ? t("Армия +", "Army +") + armyBoost : t("Развитие", "Invest")) +
+        econPart +
+        " · " +
+        cost +
+        t(" з.", " g")
       : ((k.favor || 0) < 0 ? t("Погасить долг · ", "Repay debt · ") : t("Дар · ", "Gift · ")) +
         cost +
         (gain ? t(" · кор. +", " · realm +") + gain + "%" : "") +
         worldPart +
-        (armyBoost ? t(" · арм. +", " · army +") + armyBoost : "");
+        (armyBoost ? t(" · арм. +", " · army +") + armyBoost : "") +
+        econPart;
   return btn("bribeRep:" + k.id, label,
     "coins", "soft", !allowed || g.gold < cost ? "disabled" : "");
 }
@@ -4254,8 +4285,8 @@ export function guide(page = "basics") {
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Дары работают по тому же курсу и снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), но только пока у королевства нет долга и его личная репутация ниже +100%. Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Gifts use the same rate and reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/10 от крупнейшего королевства до 10% у лидера), только пока у королевства нет долга и его личная репутация ниже +100%. Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток сверх этого лимита идёт в развитие столицы (уровни построек и ресурсы). Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
+        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/10 of the largest kingdom’s population up to 10% for the top realm), only while the realm has no debt and its personal standing is below +100%. Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus beyond that cap invests into its capital’s economy (facility levels and supplies). A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

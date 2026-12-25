@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15be";
+export const VERSION = "0.15ca";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1504,6 +1504,10 @@ const FAIL = {
   hegemon: pair(
     "Империя-гегемон не принимает даров.",
     "The Hegemon Empire refuses all gifts.",
+  ),
+  giftedToday: pair(
+    "Сегодня это королевство уже получило дар. Попробуйте завтра.",
+    "This kingdom already received a gift today. Try again tomorrow.",
   ),
   pilgrimageSite: pair(
     "Приведите отряд в столицу одного из 3 крупнейших королевств (в мире с вами).",
@@ -6179,11 +6183,15 @@ export function bribeTerms(g, k, maxPop = null) {
       relief: 0,
       rate,
       armyBoost: 0,
+      econGold: 0,
+      giftedToday: false,
       fundingOnly: false,
       hegemon: !!(k && isHegemon(g, k.id)),
       allowed: false,
     };
   }
+  const curDay = worldDayTotal(g);
+  const giftedToday = k.lastGiftDay === curDay;
   const pop = factionPop(g, k.id);
   const topPop = maxPop != null ? maxPop : maxKingdomPop(g);
   const voice = topPop > 0 ? Math.min(step, Math.floor((pop * step) / topPop)) : 0;
@@ -6199,8 +6207,11 @@ export function bribeTerms(g, k, maxPop = null) {
     diplomatic && !debt && gain > 0 && voice > 0
       ? Math.min(Math.max(0, g.reputation || 0), voice)
       : 0;
-  const armyBoost = Math.floor(cost / 10);
-  const canFund = !isAtWar(g, 0, k.id) && armyBoost > 0;
+  const rawArmyBoost = Math.floor(cost / 10);
+  const armyCap = Math.floor(pop * 0.5);
+  const armyBoost = Math.min(rawArmyBoost, armyCap);
+  const econGold = Math.max(0, cost - armyBoost * 10);
+  const canFund = !isAtWar(g, 0, k.id) && (armyBoost > 0 || econGold > 0);
   const fundingOnly = canFund && !debt && gain === 0 && relief === 0;
   return {
     cost,
@@ -6209,22 +6220,82 @@ export function bribeTerms(g, k, maxPop = null) {
     relief,
     rate,
     armyBoost,
+    econGold,
+    giftedToday,
     fundingOnly,
     hegemon: false,
-    allowed: !!debt || canFund || (diplomatic && (gain > 0 || relief > 0)),
+    allowed: !giftedToday && (!!debt || canFund || (diplomatic && (gain > 0 || relief > 0))),
   };
+}
+
+function investKingdomEconomy(g, k, gold) {
+  if (!(gold > 0)) return { levels: 0, resAmt: 0, resKey: null };
+  const towns = factionCities(g, k.id).filter((c) => c.humans > 0);
+  if (!towns.length) return { levels: 0, resAmt: 0, resKey: null };
+  const capital = towns.reduce((best, c) =>
+    c.humans > best.humans || (c.humans === best.humans && c.id < best.id) ? c : best,
+  );
+  capital.policy ??= cityPolicy(capital);
+  let left = Math.floor(gold);
+  let levels = 0;
+  const eligible = () =>
+    RES.filter((key) => !(key === "ore" && (capital.resourseLevel[key] || 0) >= 100000));
+  // 1. Spend on whole facility levels (cheapest next level, tie-break by closest to upgrade)
+  while (left > 0) {
+    let bestKey = null;
+    let bestPrice = Infinity;
+    let bestMissing = Infinity;
+    for (const key of eligible()) {
+      const price = goldUpgradeCost(capital, key);
+      if (price > left) continue;
+      const missing = Math.max(0, (capital.resourseNeed[key] || 100) - (capital.resourseCurrent[key] || 0));
+      if (price < bestPrice || (price === bestPrice && missing < bestMissing)) {
+        bestPrice = price;
+        bestMissing = missing;
+        bestKey = key;
+      }
+    }
+    if (!bestKey) break;
+    left -= bestPrice;
+    capital.resourseLevel[bestKey] = (capital.resourseLevel[bestKey] || 0) + 1;
+    capital.resourseNeed[bestKey] = (capital.resourseLevel[bestKey] + 1) * 100 * capital.policy[bestKey];
+    levels++;
+  }
+  // 2. Convert remaining gold into resources for the facility closest to its next upgrade
+  let resAmt = 0;
+  let resKey = null;
+  if (left > 0) {
+    const keys = eligible();
+    if (keys.length) {
+      resAmt = Math.max(1, Math.floor(left / 10));
+      const unfinished = keys
+        .map((key) => ({
+          key,
+          missing: (capital.resourseNeed[key] || 100) - (capital.resourseCurrent[key] || 0),
+        }))
+        .filter((x) => x.missing > 0)
+        .sort((a, b) => a.missing - b.missing);
+      resKey = unfinished.length
+        ? unfinished[0].key
+        : keys[roll(g, 0, keys.length - 1)];
+      capital.resourseCurrent[resKey] = (capital.resourseCurrent[resKey] || 0) + resAmt;
+    }
+  }
+  return { levels, resAmt, resKey };
 }
 
 export function bribeReputation(g, id) {
   ensureDarkState(g);
   if (g.battle) return refusal("active");
-  const k = id == null ? g.kingdoms.find(q => !isHegemon(g, q.id) && !isAtWar(g, 0, q.id) && !(q.favor < 0)) : kingdomById(g, id);
+  const k = id == null ? g.kingdoms.find(q => !isHegemon(g, q.id) && !isAtWar(g, 0, q.id) && !(q.favor < 0) && q.lastGiftDay !== worldDayTotal(g)) : kingdomById(g, id);
   if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
   if (isHegemon(g, k.id)) return refusal("hegemon");
-  const { cost, gain, relief, armyBoost, fundingOnly, allowed } = bribeTerms(g, k);
+  const { cost, gain, relief, armyBoost, econGold, giftedToday, fundingOnly, allowed } = bribeTerms(g, k);
+  if (giftedToday) return refusal("giftedToday");
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
   g.gold -= cost;
+  k.lastGiftDay = worldDayTotal(g);
   changeFavor(k, gain);
   g.reputation -= relief;
   let armyRu = "", armyEn = "";
@@ -6257,11 +6328,28 @@ export function bribeReputation(g, id) {
       }
     }
   }
+  let econRu = "", econEn = "";
+  const econ = investKingdomEconomy(g, k, econGold);
+  if (econ.levels > 0 || econ.resAmt > 0) {
+    const partsRu = [], partsEn = [];
+    if (econ.levels > 0) {
+      partsRu.push("+" + econ.levels + " ур.");
+      partsEn.push("+" + econ.levels + " Lv.");
+    }
+    if (econ.resAmt > 0 && econ.resKey) {
+      const ri = RES.indexOf(econ.resKey);
+      partsRu.push("+" + econ.resAmt + " " + NAMES.res[ri][0]);
+      partsEn.push("+" + econ.resAmt + " " + NAMES.res[ri][1]);
+    }
+    econRu = " · Развитие: " + partsRu.join(", ");
+    econEn = " · Economy: " + partsEn.join(", ");
+  }
   if (fundingOnly) {
     return done(
       g,
-      k.name.ru + " · Финансирование армии · −" + cost + " золота" + armyRu + ".",
-      k.name.en + " · Army funding · −" + cost + " gold" + armyEn + ".",
+      k.name.ru + " · Помощь державе · −" + cost + " золота" + armyRu + econRu + ".",
+      k.name.en + " · Realm aid · −" + cost + " gold" + armyEn + econEn + ".",
+      { armyBoost, econGold, econ },
     );
   }
   return done(
@@ -6275,6 +6363,7 @@ export function bribeReputation(g, id) {
       cost +
       " золота" +
       armyRu +
+      econRu +
       ".",
     k.name.en +
       " · Standing " +
@@ -6285,7 +6374,9 @@ export function bribeReputation(g, id) {
       cost +
       " gold" +
       armyEn +
+      econEn +
       ".",
+    { armyBoost, econGold, econ },
   );
 }
 
