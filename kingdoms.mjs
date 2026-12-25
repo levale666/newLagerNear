@@ -1683,11 +1683,49 @@ export function kingdomsTurn(g, api) {
   if (hegemonId && kingdomById(g, hegemonId)) {
     setWar(g, hegemonId, 0, true);
   }
+  const PROTECTORATE_MAX_POP = 1500;
+  const EMPIRE_MIN_POP = 10000;
+  const annexProtectorate = (big, small, bigPop, smallPop) => {
+    const kBig = kingdomById(g, big),
+      kSmall = kingdomById(g, small);
+    for (const c of dipCities.get(small) || []) {
+      c.factionId = big;
+      addToDip(big, c);
+    }
+    dipCities.delete(small);
+    dipBbox.delete(small);
+    for (const a of factionArmies(g, small)) a.factionId = big;
+    setWar(g, big, small, false);
+    annexed.add(small);
+    if (kBig && kSmall) {
+      note(
+        g,
+        kSmall.name.ru +
+          " вошло под протекторат державы " +
+          kBig.name.ru +
+          " (" +
+          bigPop +
+          " против " +
+          smallPop +
+          " жителей).",
+        kSmall.name.en +
+          " joined " +
+          kBig.name.en +
+          " as a protectorate (" +
+          bigPop +
+          " vs " +
+          smallPop +
+          " pop).",
+        "build",
+      );
+    }
+  };
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
     if (annexed.has(aId)) continue;
     for (let j = i + 1; j < factionIds.length; j++) {
       const bId = factionIds[j];
+      if (annexed.has(aId)) break;
       if (annexed.has(bId)) continue;
       if ((aId === 0 && bId === hegemonId) || (bId === 0 && aId === hegemonId)) continue;
       if (fullSanctity && (aId === 0 || bId === 0)) continue;
@@ -1698,7 +1736,7 @@ export function kingdomsTurn(g, api) {
       if (crusade && aId > 0 && bId > 0) continue;
       const d = minFactionDist(aId, bId);
       if (d <= BORDER_RANGE) {
-        // AI vs AI: check 2x Soft Protectorate first!
+        // AI vs AI: Soft Protectorate applies only to realms below 1,500 pop (Free Settlements & Free Cities)
         if (aId > 0 && bId > 0) {
           const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
             popB = (dipCities.get(bId) || []).reduce((s, c) => s + (c.humans || 0), 0);
@@ -1706,44 +1744,12 @@ export function kingdomsTurn(g, api) {
           const small = popA >= popB ? bId : aId;
           const bigPop = Math.max(popA, popB),
             smallPop = Math.min(popA, popB);
-          if (bigPop >= Math.max(50, smallPop * 2)) {
-            const kBig = kingdomById(g, big),
-              kSmall = kingdomById(g, small);
-            for (const c of dipCities.get(small) || []) {
-              c.factionId = big;
-              addToDip(big, c);
-            }
-            dipCities.delete(small);
-            dipBbox.delete(small);
-            for (const a of factionArmies(g, small)) a.factionId = big;
-            setWar(g, big, small, false);
-            annexed.add(small);
-            if (kBig && kSmall) {
-              note(
-                g,
-                kSmall.name.ru +
-                  " вошло под протекторат державы " +
-                  kBig.name.ru +
-                  " (" +
-                  bigPop +
-                  " против " +
-                  smallPop +
-                  " жителей).",
-                kSmall.name.en +
-                  " joined " +
-                  kBig.name.en +
-                  " as a protectorate (" +
-                  bigPop +
-                  " vs " +
-                  smallPop +
-                  " pop).",
-                "build",
-              );
-            }
+          if (smallPop < PROTECTORATE_MAX_POP && bigPop >= Math.max(50, smallPop * 2)) {
+            annexProtectorate(big, small, bigPop, smallPop);
             continue;
           }
         }
-        // Comparable AI vs AI, or AI vs Player: declare border war!
+        // Kingdoms (1500+), Empires, comparable AI, or AI vs Player: declare border war!
         if (!isAtWar(g, aId, bId)) {
           setWar(g, aId, bId, true);
           const ka = aId > 0 ? kingdomById(g, aId) : null;
@@ -1772,8 +1778,21 @@ export function kingdomsTurn(g, api) {
           }
         }
       } else if (isAtWar(g, aId, bId) && aId > 0 && bId > 0) {
-        // AI-AI border conflict resolved -> peace!
-        setWar(g, aId, bId, false);
+        // AI-AI war: Empires (10k+) do not stop just because border cleared; war ends only when foe falls <1500 pop (protectorate) or is destroyed.
+        const popA = (dipCities.get(aId) || []).reduce((s, c) => s + (c.humans || 0), 0),
+          popB = (dipCities.get(bId) || []).reduce((s, c) => s + (c.humans || 0), 0);
+        const big = popA >= popB ? aId : bId;
+        const small = popA >= popB ? bId : aId;
+        const bigPop = Math.max(popA, popB),
+          smallPop = Math.min(popA, popB);
+        if (bigPop >= EMPIRE_MIN_POP) {
+          if (smallPop < PROTECTORATE_MAX_POP) {
+            annexProtectorate(big, small, bigPop, smallPop);
+          }
+        } else {
+          // Smaller AI-AI border conflict resolved -> peace!
+          setWar(g, aId, bId, false);
+        }
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
         // End border war automatically if not manually declared by player, rep < 100%, and border is clear
