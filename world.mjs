@@ -77,7 +77,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15cf";
+export const VERSION = "0.15cg";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -5120,25 +5120,33 @@ function invaders(g) {
         }
       }
     }
-    if (e.target !== 1 || !c) continue;
-    if (distance(e, c) > 1) {
-      enemyStep(g, e, c);
-      continue;
+    let siegeCity = c;
+    if (e.target !== 1 || !siegeCity) continue;
+    if (distance(e, siegeCity) > 1) {
+      const old = { x: e.x, y: e.y };
+      enemyStep(g, e, siegeCity);
+      const blocker = siteAt(g, e);
+      if (blocker?.type === "city" && blocker.humans > 0) {
+        Object.assign(e, old);
+        siegeCity = blocker;
+      } else {
+        continue;
+      }
     }
-    const isPlayerCity = !(c.factionId > 0);
+    const isPlayerCity = !(siegeCity.factionId > 0);
     if (!isPlayerCity) {
-      const fk = kingdomById(g, c.factionId);
+      const fk = kingdomById(g, siegeCity.factionId);
       if (fk) fk.lastSiegeDay = g.day;
     }
-    const def = isPlayerCity ? garrison(g, c) : [];
+    const def = isPlayerCity ? garrison(g, siegeCity) : [];
     const rawDef = isPlayerCity
-      ? defence(g, c)
-      : c.resourseLevel.gems + cityGarrisonPower(g, c);
+      ? defence(g, siegeCity)
+      : siegeCity.resourseLevel.gems + cityGarrisonPower(g, siegeCity);
     const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
     const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
-    const loss = Math.min(rawLoss, c.humans);
+    const loss = Math.min(rawLoss, siegeCity.humans);
     const hit = Math.min(e.level, effDef);
-    c.humans -= loss;
+    siegeCity.humans -= loss;
     e.level -= hit;
     if (hit && def.length) {
       for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
@@ -5146,30 +5154,30 @@ function invaders(g) {
     if (isPlayerCity) {
       note(
         g,
-        c.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
-        c.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
+        siegeCity.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
+        siegeCity.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
       );
     }
     if (e.level < 1) {
       e.gone = true;
       guardianFell(g, e);
     }
-    if (c.humans <= 0) {
-      const lostName = c.name;
-      const wasAnchor = g.crisis?.cityId === c.id;
-      if (isPlayerCity && governorsOf(c).length) {
+    if (siegeCity.humans <= 0) {
+      const lostName = siegeCity.name;
+      const wasAnchor = g.crisis?.cityId === siegeCity.id;
+      if (isPlayerCity && governorsOf(siegeCity).length) {
         const captorAlive = !e.gone && e.level > 0 && !e.boss;
         if (captorAlive) {
-          e.x = c.x;
-          e.y = c.y;
+          e.x = siegeCity.x;
+          e.y = siegeCity.y;
           e.hold = true;
         }
-        evacuateGovernors(g, c, captorAlive);
+        evacuateGovernors(g, siegeCity, captorAlive);
       }
-      g.sites = g.sites.filter((s) => s !== c);
-      if (!isPlayerCity) releaseCityDefense(g, c);
-      if (isPlayerCity || g.seen[idx(c.x, c.y, g)]) {
-        note(g, c.name.ru + " разрушено.", c.name.en + " was destroyed.", "siege");
+      g.sites = g.sites.filter((s) => s !== siegeCity);
+      if (!isPlayerCity) releaseCityDefense(g, siegeCity);
+      if (isPlayerCity || g.seen[idx(siegeCity.x, siegeCity.y, g)]) {
+        note(g, siegeCity.name.ru + " разрушено.", siegeCity.name.en + " was destroyed.", "siege");
       }
       if (wasAnchor) {
         failCrisis(g, lostName);

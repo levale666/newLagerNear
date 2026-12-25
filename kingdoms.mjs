@@ -594,6 +594,7 @@ export function setWar(g, aId, bId, active) {
       kb.wars.push(aId);
       changed = true;
     }
+    if (changed) expelHostileArmiesFromCities(g);
   } else {
     if (ka && ka.wars.includes(bId)) {
       ka.wars = ka.wars.filter((x) => x !== bId);
@@ -605,6 +606,64 @@ export function setWar(g, aId, bId, active) {
     }
   }
   return changed;
+}
+
+function isHostileCityTile(g, factionId, x, y) {
+  const s = (g?.sites || []).find(
+    (c) => c.type === "city" && c.humans > 0 && c.x === x && c.y === y,
+  );
+  return !!(s && isAtWar(g, factionId, s.factionId || 0));
+}
+
+export function expelHostileArmiesFromCities(g) {
+  if (!g?.armies?.length || !g?.sites?.length) return;
+  const size = g.size || 100;
+  const activeBattleId =
+    (g.battle?.isArmy && g.battle.enemyId) ||
+    (g.groupBattle?.isArmy && !g.groupBattle.finishedDefeat && g.groupBattle.enemyId) ||
+    0;
+  const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  for (const a of g.armies) {
+    if (a.level <= 0 || a.defense || a.id === activeBattleId) continue;
+    if (!isHostileCityTile(g, a.factionId, a.x, a.y)) continue;
+    const ownCities = factionCities(g, a.factionId);
+    const home = ownCities.length
+      ? ownCities.reduce((b, c) => (!b || dist(a, c) < dist(a, b) ? c : b), null)
+      : null;
+    const seen = new Set([a.y * size + a.x]);
+    let frontier = [{ x: a.x, y: a.y }];
+    let dest = null;
+    while (frontier.length && !dest) {
+      const next = [];
+      const candidates = [];
+      for (const cur of frontier) {
+        for (const [dx, dy] of STEPS) {
+          const nx = cur.x + dx;
+          const ny = cur.y + dy;
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+          const key = ny * size + nx;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const pt = { x: nx, y: ny };
+          if (!isHostileCityTile(g, a.factionId, nx, ny)) {
+            candidates.push(pt);
+          } else {
+            next.push(pt);
+          }
+        }
+      }
+      if (candidates.length) {
+        if (home) candidates.sort((p1, p2) => dist(p1, home) - dist(p2, home));
+        dest = candidates[0];
+      } else {
+        frontier = next;
+      }
+    }
+    if (dest) {
+      a.x = dest.x;
+      a.y = dest.y;
+    }
+  }
 }
 
 export function armyAt(g, pos) {
@@ -1813,6 +1872,7 @@ export function kingdomsTurn(g, api) {
     }
   }
   cleanupFallen();
+  expelHostileArmiesFromCities(g);
 
   // 5a. Last-stand defense armies (50% of threatened city + kingdom smiths)
   const surfaceMonsters = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
@@ -2051,7 +2111,101 @@ export function kingdomsTurn(g, api) {
     if (dx && (!dy || a.ai === 2 || (a.ai !== 3 && roll(g, 0, 1)))) a.x += dx;
     else if (dy) a.y += dy;
   };
+  const hostileCityAt = (factionId, pos) => {
+    const s = siteAt(g, pos);
+    return s && s.type === "city" && s.humans > 0 && isAtWar(g, factionId, s.factionId || 0)
+      ? s
+      : null;
+  };
+  const besiegeCity = (a, k, targetCity, isCrusade = false) => {
+    const isPlayerCity = (targetCity.factionId || 0) === 0;
+    if (!isPlayerCity) {
+      const targetK = kingdomById(g, targetCity.factionId);
+      if (targetK) targetK.lastSiegeDay = curDay;
+    }
+    const rawDef = isPlayerCity
+      ? defence(g, targetCity)
+      : (targetCity.resourseLevel?.gems || 0) + cityGarrisonPower(g, targetCity);
+    const loss = Math.min(a.level, targetCity.humans);
+    const hit = Math.min(a.level, rawDef);
+    targetCity.humans -= loss;
+    a.level -= hit;
+    if (!a.level && isPlayerCity) api.playerVictory(g, a);
+    if (isPlayerCity && hit > 0) {
+      for (const h of garrison(g, targetCity))
+        if (h.groupId === 1) gainExperience(h, hit, () => random(g));
+    }
+    if (isPlayerCity) {
+      note(
+        g,
+        targetCity.name.ru +
+          (isCrusade ? " штурмует крестовый поход " : " атакует армия ") +
+          k.name.ru +
+          "! Потери жителей " +
+          loss +
+          " · Урон армии " +
+          hit +
+          ".",
+        targetCity.name.en +
+          " is besieged by " +
+          k.name.en +
+          (isCrusade ? "'s crusade! Pop lost " : "'s army! Pop lost ") +
+          loss +
+          " · Army dmg " +
+          hit +
+          ".",
+        "siege",
+      );
+    }
+    if (targetCity.humans <= 0) {
+      if (a.level > 0) a.victories = (a.victories || 0) + 1;
+      if (isPlayerCity && targetCity.governors?.length && api.evacuateGovernors) {
+        const captorAlive = a.level > 0;
+        if (captorAlive) {
+          a.x = targetCity.x;
+          a.y = targetCity.y;
+        }
+        api.evacuateGovernors(g, targetCity, captorAlive);
+      }
+      g.sites = g.sites.filter((s) => s !== targetCity);
+      releaseCityDefense(g, targetCity);
+      if (isPlayerCity || g.seen[idx(targetCity.x, targetCity.y, g)]) {
+        note(
+          g,
+          "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
+          k.name.en + "'s army destroyed " + targetCity.name.en + "!",
+          "siege",
+        );
+      }
+    }
+  };
+  const advanceOrBesiege = (a, k, kind, target, isCrusade = false) => {
+    if (kind === "city" && distance(a, target) <= 1) {
+      besiegeCity(a, k, target, isCrusade);
+      return;
+    }
+    if (kind === "unit" && distance(a, target) <= 1) {
+      const shelter = hostileCityAt(a.factionId, target);
+      if (shelter) {
+        besiegeCity(a, k, shelter, isCrusade);
+        return;
+      }
+    }
+    if (distance(a, target) > 0) {
+      const old = { x: a.x, y: a.y };
+      stepToward(a, target);
+      const blocker = hostileCityAt(a.factionId, a);
+      if (blocker) {
+        a.x = old.x;
+        a.y = old.y;
+        besiegeCity(a, k, blocker, isCrusade);
+      }
+    }
+  };
 
+  const cityOwnerById = new Map(
+    g.sites.filter((s) => s.type === "city").map((c) => [c.id, c.factionId || 0]),
+  );
   const myPlayerTowns = new Set(factionCities(g, 0).map(c => c.id));
   for (const a of g.armies) {
     if (a.level <= 0 || a.defense) continue;
@@ -2086,131 +2240,19 @@ export function kingdomsTurn(g, api) {
       const targetUnit = nearestOf(a, hostileUnits);
       const target = orderCity && targetCity ? targetCity : targetUnit || targetCity;
       if (target) {
-        if (target === targetCity && distance(a, targetCity) <= 1) {
-          const rawDef = defence(g, targetCity);
-          const loss = Math.min(a.level, targetCity.humans);
-          const hit = Math.min(a.level, rawDef);
-          targetCity.humans -= loss;
-          a.level -= hit;
-          if (!a.level) api.playerVictory(g, a);
-          if (hit > 0) {
-            for (const h of garrison(g, targetCity))
-              if (h.groupId === 1) gainExperience(h, hit, () => random(g));
-          }
-          note(
-            g,
-            targetCity.name.ru +
-              " штурмует крестовый поход " +
-              k.name.ru +
-              "! Потери жителей " +
-              loss +
-              " · Урон армии " +
-              hit +
-              ".",
-            targetCity.name.en +
-              " is besieged by " +
-              k.name.en +
-              "'s crusade! Pop lost " +
-              loss +
-              " · Army dmg " +
-              hit +
-              ".",
-            "siege",
-          );
-          if (targetCity.humans <= 0) {
-            if (a.level > 0) a.victories = (a.victories || 0) + 1;
-            if ((targetCity.factionId || 0) === 0 && targetCity.governors?.length && api.evacuateGovernors) {
-              const captorAlive = a.level > 0;
-              if (captorAlive) {
-                a.x = targetCity.x;
-                a.y = targetCity.y;
-              }
-              api.evacuateGovernors(g, targetCity, captorAlive);
-            }
-            g.sites = g.sites.filter((s) => s !== targetCity);
-            releaseCityDefense(g, targetCity);
-            note(
-              g,
-              "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
-              k.name.en + "'s army destroyed " + targetCity.name.en + "!",
-              "siege",
-            );
-          }
-        } else if (distance(a, target) > 0) {
-          stepToward(a, target);
-        }
+        advanceOrBesiege(
+          a,
+          k,
+          target === targetCity ? "city" : "unit",
+          target,
+          true,
+        );
         moved = true;
       }
     } else {
       const plan = armyTargets(k, myCities)(a);
       if (plan) {
-        if (plan.kind === "city" && distance(a, plan.target) <= 1) {
-          const targetCity = plan.target;
-          // Besiege enemy city!
-          if ((targetCity.factionId || 0) > 0) {
-            const targetK = kingdomById(g, targetCity.factionId);
-            if (targetK) targetK.lastSiegeDay = curDay;
-          }
-          const rawDef =
-            (targetCity.factionId || 0) === 0
-              ? defence(g, targetCity)
-              : (targetCity.resourseLevel?.gems || 0) +
-                cityGarrisonPower(g, targetCity);
-          const loss = Math.min(a.level, targetCity.humans);
-          const hit = Math.min(a.level, rawDef);
-          targetCity.humans -= loss;
-          a.level -= hit;
-          if (!a.level && !targetCity.factionId) api.playerVictory(g, a);
-          if ((targetCity.factionId || 0) === 0 && hit > 0) {
-            for (const h of garrison(g, targetCity))
-              if (h.groupId === 1) gainExperience(h, hit, () => random(g));
-          }
-          if ((targetCity.factionId || 0) === 0) {
-            note(
-              g,
-              targetCity.name.ru +
-                " атакует армия " +
-                k.name.ru +
-                "! Потери жителей " +
-                loss +
-                " · Урон армии " +
-                hit +
-                ".",
-              targetCity.name.en +
-                " is besieged by " +
-                k.name.en +
-                "'s army! Pop lost " +
-                loss +
-                " · Army dmg " +
-                hit +
-                ".",
-              "siege",
-            );
-          }
-          if (targetCity.humans <= 0) {
-            if (a.level > 0) a.victories = (a.victories || 0) + 1;
-            if ((targetCity.factionId || 0) === 0 && targetCity.governors?.length && api.evacuateGovernors) {
-              const captorAlive = a.level > 0;
-              if (captorAlive) {
-                a.x = targetCity.x;
-                a.y = targetCity.y;
-              }
-              api.evacuateGovernors(g, targetCity, captorAlive);
-            }
-            g.sites = g.sites.filter((s) => s !== targetCity);
-            releaseCityDefense(g, targetCity);
-            if ((targetCity.factionId || 0) === 0 || g.seen[idx(targetCity.x, targetCity.y, g)]) {
-              note(
-                g,
-                "Армия " + k.name.ru + " разрушила " + targetCity.name.ru + "!",
-                k.name.en + "'s army destroyed " + targetCity.name.en + "!",
-                "siege",
-              );
-            }
-          }
-        } else if (distance(a, plan.target) > 0) {
-          stepToward(a, plan.target);
-        }
+        advanceOrBesiege(a, k, plan.kind, plan.target, false);
         moved = true;
       }
     }
@@ -2219,12 +2261,22 @@ export function kingdomsTurn(g, api) {
       const opts = STEPS.map(([dx, dy]) => ({ x: a.x + dx, y: a.y + dy })).filter(
         (pt) =>
           valid(pt.x, pt.y, g) &&
+          !hostileCityAt(a.factionId, pt) &&
           myCities.some((c) => distance(pt, c) <= 5),
       );
       if (opts.length) Object.assign(a, opts[roll(g, 0, opts.length - 1)]);
       else {
         const home = nearestOf(a, myCities);
-        if (home) stepToward(a, home);
+        if (home) {
+          const old = { x: a.x, y: a.y };
+          stepToward(a, home);
+          const blocker = hostileCityAt(a.factionId, a);
+          if (blocker) {
+            a.x = old.x;
+            a.y = old.y;
+            besiegeCity(a, k, blocker, false);
+          }
+        }
       }
     }
 
@@ -2254,11 +2306,13 @@ export function kingdomsTurn(g, api) {
       const winner = a.level > 0 ? a : o.level > 0 ? o : null;
       if (winner) winner.victories = (winner.victories || 0) + 1;
     }
-    // Resolve tile clash vs hostile Player Militia
-    if (a.level > 0 && isAtWar(g, a.factionId, 0)) {
+    // Resolve tile clash vs hostile Militia (player or enemy kingdom)
+    if (a.level > 0) {
       for (const m of g.militia || []) {
         if (a.level <= 0) break;
         if (m.level <= 0 || m.x !== a.x || m.y !== a.y) continue;
+        const mFid = cityOwnerById.get(m.cityId) ?? 0;
+        if (!isAtWar(g, a.factionId, mFid)) continue;
         const loss = Math.min(a.level, m.level);
         a.level -= loss;
         m.level -= loss;
