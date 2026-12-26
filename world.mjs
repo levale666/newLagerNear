@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15hc";
+export const VERSION = "0.15hd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1520,6 +1520,10 @@ const FAIL = {
   pilgrimageSite: pair(
     "Приведите отряд в столицу одного из 3 крупнейших королевств (в мире с вами).",
     "Bring a company to the capital of one of the 3 largest kingdoms (at peace with you).",
+  ),
+  storeFull: pair(
+    "Хранилище переполнено (400/400). Освободите место во вкладке «Распродажа» в Кузне.",
+    "Storage is full (400/400). Free space in the Mass Sell tab of the Smithy.",
   ),
   noSpot: pair(
     "Нет подходящей свободной клетки.",
@@ -5512,20 +5516,24 @@ function forgeMorning(g, report) {
     power: res.power,
   });
   if (res.recycled) {
+    const fullNoteRu = g.forge.pile.length >= Gear.limit ? " (кузня 150/150)" : "";
+    const fullNoteEn = g.forge.pile.length >= Gear.limit ? " (smithy 150/150)" : "";
     note(
       g,
-      "Кузницы королевства · " + itemTitle(i.equipmentClass, "ru") + " (" + ruTier + ", Т" + i.tier + ") · утилизировано · Золото +" + res.gold,
-      "Kingdom smithies · " + itemTitle(i.equipmentClass, "en") + " (" + enTier + ", T" + i.tier + ") · recycled · Gold +" + res.gold,
+      "Кузницы королевства · " + itemTitle(i.equipmentClass, "ru") + " (" + ruTier + ", Т" + i.tier + ") · автопродано" + fullNoteRu + " · Золото +" + res.gold,
+      "Kingdom smithies · " + itemTitle(i.equipmentClass, "en") + " (" + enTier + ", T" + i.tier + ") · auto-sold" + fullNoteEn + " · Gold +" + res.gold,
       "build",
     );
     return;
   }
   const threshold = g.forge.notifyTier ?? 3;
   const alert = threshold > 0 && i.tier >= threshold && g.forge.pile.includes(i);
+  const ovRu = res.overflowSold ? " · кузня 150/150, слабейший предмет продан (+" + res.gold + " з.)" : "";
+  const ovEn = res.overflowSold ? " · smithy 150/150, weakest item auto-sold (+" + res.gold + " g)" : "";
   const entry = note(
     g,
-    (alert ? "★ " : "") + "Кузницы королевства · Выкован " + ruTier + " предмет · " + itemTitle(i.equipmentClass, "ru") + " (Тир " + i.tier + ")",
-    (alert ? "★ " : "") + "Kingdom smithies · Forged " + enTier + " " + itemTitle(i.equipmentClass, "en") + " (Tier " + i.tier + ")",
+    (alert ? "★ " : "") + "Кузницы королевства · Выкован " + ruTier + " предмет · " + itemTitle(i.equipmentClass, "ru") + " (Тир " + i.tier + ")" + ovRu,
+    (alert ? "★ " : "") + "Kingdom smithies · Forged " + enTier + " " + itemTitle(i.equipmentClass, "en") + " (Tier " + i.tier + ")" + ovEn,
     alert ? "rare" + i.tier : "build",
   );
   if (alert) report.rare.push(entry);
@@ -6908,6 +6916,7 @@ export function forgeDemonicItem(g, cityId) {
   const city = demonicForgeCity(g);
   if (!city || (cityId != null && cityId !== city.id)) return refusal("city");
   if (!Gear.maximum(g)) return refusal("forge");
+  if (Gear.storeFull(g)) return refusal("storeFull");
   if (g.darkEssence < DARK_COSTS.demonicForge.essence) return refusal("essence");
   if (city.humans < DARK_COSTS.demonicForge.humans + 1) return refusal("people");
   const k = roll(g, 1, 6);
@@ -6948,6 +6957,7 @@ export function pilgrimageConsecrate(g, kind = null) {
   if (g.battle) return refusal("active");
   const entry = pilgrimageCapitalAt(g);
   if (!entry) return refusal("pilgrimageSite");
+  if (Gear.storeFull(g)) return refusal("storeFull");
   if ((g.darkEssence || 0) < DARK_COSTS.pilgrimage.essence) return refusal("essence");
   const k = Number.isInteger(kind) && kind >= 1 && kind <= 6 ? kind : roll(g, 1, 6);
   g.darkEssence -= DARK_COSTS.pilgrimage.essence;

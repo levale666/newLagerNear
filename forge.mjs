@@ -139,6 +139,7 @@ const tabNames = () => ({
   pile: t("Кузня", "Smithy"),
   store: t("Хранилище", "Storage"),
   work: t("Мастерская", "Workshop"),
+  sell: t("Распродажа", "Mass sell"),
   demon: t("Демоническая кузня", "Demonic Forge"),
 });
 const selectedHero = (g, u) => I.inTown(g) && (W.crew(g).find(h => h.id === u.hero) || W.crew(g)[0]);
@@ -152,7 +153,7 @@ function find(g, id) {
 }
 
 function filtered(g, u, h) {
-  if ((u.tab === "work" && u.workMode === "reforge") || u.tab === "demon") return [];
+  if ((u.tab === "work" && u.workMode === "reforge") || u.tab === "demon" || u.tab === "sell") return [];
   const wornIds = new Set(h ? I.slots.map(s => h[s]?.id).filter(Boolean) : []);
   const list = u.tab === "work"
     ? [...g.forge.pile, ...g.forge.store, ...(h ? I.slots.map(s => h[s]).filter(i => i.id) : [])]
@@ -364,7 +365,7 @@ function selection(g, u, h, i) {
       ${switching ? button("cancel", t("Отмена", "Cancel")) + button("equip", confirmLabel, "check", !locked, "primary") :
         deleting ? button("delete", t("Подтвердить удаление", "Confirm removal") + " · " + gold(I.salvage(i)), "", !i.locked, "danger") + button("cancel", t("Отмена", "Cancel")) :
         (worn ? button("off", t("Снять", "Unequip"), "bag", !locked) : h ? button(warn ? "ask:equip" : "equip", t("Надеть", "Equip"), "check", !locked, "primary") : "") +
-        (pile ? button("store", t("В хранилище", "Store"), "bag") : "") +
+        (pile ? button("store", I.storeFull(g) ? t("Хранилище полно (400)", "Storage full (400)") : t("В хранилище", "Store"), "bag", !I.storeFull(g)) : "") +
         (I.craftable(i) && I.maximum(g) ? button("craft", t("Слияние статов", "Merge stats"), "hammer") : "") + lock(i) +
         (worn ? "" : button("ask:delete", t("Удалить", "Delete") + " · " + gold(I.salvage(i)), "", !i.locked, "danger"))}
       </div></div></div></div>`;
@@ -501,7 +502,8 @@ function demonicForgePanel(g, u) {
   const lockedBattle = W.unfinishedBattle(g);
   const c = W.demonicForgeCity(g);
   const inOwnCity = !!c, pop = c?.humans || 0;
-  const canForge = !lockedBattle && inOwnCity && I.maximum(g) > 0 && ess >= cost.essence && pop >= cost.humans + 1;
+  const storeIsFull = I.storeFull(g);
+  const canForge = !lockedBattle && inOwnCity && I.maximum(g) > 0 && !storeIsFull && ess >= cost.essence && pop >= cost.humans + 1;
   const created = u.demonForged ? find(g, u.demonForged) : null;
   const resultBox = created
     ? `<div class="ig-inspect ig-forged ig-demon-result">
@@ -519,7 +521,9 @@ function demonicForgePanel(g, u) {
           ? t("Выбранный отряд должен находиться в своём поселении.", "The selected company must be in one of your towns.")
           : !I.maximum(g)
             ? t("В экспедиции должна быть хотя бы одна кузница.", "You need at least one smithy.")
-            : ess < cost.essence
+            : storeIsFull
+              ? t("Хранилище переполнено (" + g.forge.store.length + "/" + I.storeLimit + ") — освободите место во вкладке «Распродажа», чтобы выкованный предмет не пропал.", "Storage is full (" + g.forge.store.length + "/" + I.storeLimit + ") — free space in the Mass Sell tab before forging.")
+              : ess < cost.essence
               ? t("Недостаточно Тёмной Эссенции (" + ess + "/" + cost.essence + ").", "Not enough Dark Essence (" + ess + "/" + cost.essence + ").")
               : pop < cost.humans + 1
                 ? t("В этом городе мало жителей (" + pop + ", нужно от " + (cost.humans + 1) + ").", "Not enough residents here (" + pop + ", need at least " + (cost.humans + 1) + ").")
@@ -664,10 +668,14 @@ function moveToStoragePanel(g, u) {
     if (counts[q.tier] !== undefined) counts[q.tier]++;
     if (tiers.has(q.tier)) total++;
   }
+  const free = I.storeFree(g);
+  const movable = Math.min(total, free);
   return `<div class="ig-rules ig-move-panel" role="region" aria-label="${esc(t("Переместить в Хранилище", "Move to Storage"))}">
     <div class="ig-move-head">
       <b>${icon("bag", 16)} ${t("Переместить из Кузни в Хранилище", "Move from Smithy to Storage")}</b>
-      <small>${t("Выберите тиры (состояние запоминается)", "Select tiers (remembered)")}</small>
+      <small>${free > 0
+        ? t("Свободно в Хранилище: ", "Free in Storage: ") + free + "/" + I.storeLimit
+        : '<span class="ig-full-warn">' + t("Хранилище переполнено (", "Storage full (") + g.forge.store.length + "/" + I.storeLimit + ")</span>"}</small>
     </div>
     <div class="ig-line ig-move-tiers">
       ${MOVE_TIERS.map(n => {
@@ -676,16 +684,160 @@ function moveToStoragePanel(g, u) {
       }).join("")}
     </div>
     <div class="ig-line">
-      ${button("moveBulk", t("Переместить", "Move") + " · " + total, "bag", total > 0, "primary")}
+      ${button("moveBulk", t("Переместить", "Move") + " · " + movable + (total > free ? " / " + total : ""), "bag", movable > 0, "primary")}
       ${button("moveMenu", t("Закрыть", "Close"), "", true, "soft")}
     </div>
+  </div>`;
+}
+
+function ensureSellState(u) {
+  if (!u.sell || typeof u.sell !== "object") {
+    u.sell = { source: "all", tiers: new Set([1, 2, 3, 4]), lowT5: false, picked: new Set(), lastSold: null };
+  }
+  if (!(u.sell.tiers instanceof Set)) u.sell.tiers = new Set(u.sell.tiers || [1, 2, 3, 4]);
+  if (!(u.sell.picked instanceof Set)) u.sell.picked = new Set(u.sell.picked || []);
+  return u.sell;
+}
+
+function sellPool(g, u) {
+  const s = ensureSellState(u);
+  const f = g.forge;
+  const raw =
+    s.source === "pile"
+      ? f.pile
+      : s.source === "store"
+        ? f.store
+        : [...f.pile, ...f.store];
+  const unlocked = raw.filter(q => !q.locked);
+  const byKind = unlocked.filter(q => !u.kind || u.kind === "fit" || q.slot === u.kind || I.type(q) === Number(u.kind));
+  const filteredList = byKind
+    .filter(q => {
+      if (s.lowT5) return I.isLowQualityT5(q);
+      return s.tiers.size === 0 || s.tiers.has(q.tier);
+    })
+    .sort(I.orderByStats);
+  return { unlocked, byKind, filteredList };
+}
+
+function massSellPanel(g, u) {
+  const f = g.forge;
+  const s = ensureSellState(u);
+  const { byKind, filteredList } = sellPool(g, u);
+  const pileUnlocked = f.pile.filter(q => !q.locked).length;
+  const storeUnlocked = f.store.filter(q => !q.locked).length;
+  const allIds = new Set([...f.pile, ...f.store].filter(q => !q.locked).map(q => q.id));
+  for (const id of [...s.picked]) if (!allIds.has(id)) s.picked.delete(id);
+
+  const tierCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  let lowT5Count = 0;
+  for (const q of byKind) {
+    if (tierCounts[q.tier] !== undefined) tierCounts[q.tier]++;
+    if (I.isLowQualityT5(q)) lowT5Count++;
+  }
+
+  let pickedCount = 0, pickedGold = 0;
+  for (const q of [...f.pile, ...f.store]) {
+    if (!q.locked && s.picked.has(q.id)) {
+      pickedCount++;
+      pickedGold += I.salvage(q);
+    }
+  }
+  const confirming = u.confirm === "sellExec";
+  const viewMode = VIEW_MODES.includes(u.view) ? u.view : "compact";
+  const kinds = [t("Все", "All"), t("Оружие", "Weapons"), t("Броня", "Armour"), ...[1, 2, 3, 4, 5, 6].map(title)];
+  const soldBanner = s.lastSold
+    ? `<div class="ig-sell-sold">${t("Продано предметов: ", "Items sold: ")}<b>${s.lastSold.count}</b> · ${gold(s.lastSold.gold)}</div>`
+    : "";
+
+  return `<div class="ig-sell-panel">
+    ${soldBanner}
+    <div class="ig-rules ig-sell-rules">
+      <div class="ig-line">
+        <small>${t("Источник", "Source")}</small>
+        ${chip("sellSource:all", t("Все", "All") + " (" + (pileUnlocked + storeUnlocked) + ")", s.source === "all")}
+        ${I.maximum(g) ? chip("sellSource:pile", t("Кузня", "Smithy") + " (" + pileUnlocked + ")", s.source === "pile") : ""}
+        ${chip("sellSource:store", t("Хранилище", "Storage") + " (" + storeUnlocked + ")", s.source === "store")}
+        <div class="ig-view-modes ig-sell-views" role="group">
+          ${chip("view:full", t("Полный", "Full"), viewMode === "full")}
+          ${chip("view:compact", t("Компакт", "Compact"), viewMode === "compact")}
+          ${chip("view:icons", t("Иконки", "Icons"), viewMode === "icons")}
+        </div>
+      </div>
+      <div class="ig-line">
+        <small>${t("Редкость", "Rarity")}</small>
+        ${[1, 2, 3, 4, 5, 6]
+          .map(n =>
+            chip(
+              "sellTier:" + n,
+              "T" + n + " (" + tierCounts[n] + ")",
+              !s.lowT5 && s.tiers.has(n),
+              false,
+              "tier-" + n,
+            ),
+          )
+          .join("")}
+        ${chip(
+          "sellLowT5",
+          t("Т5: низкое качество", "T5: low quality") + " (" + lowT5Count + ")",
+          s.lowT5,
+          false,
+          "ig-sell-lowt5",
+        )}
+      </div>
+      <div class="ig-line">
+        <small>${t("Тип", "Kind")}</small>
+        ${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"]
+          .map((k, n) => chip("kind:" + k, kinds[n], (u.kind || "") === k))
+          .join("")}
+      </div>
+      <div class="ig-sell-actions">
+        <div class="ig-line">
+          ${button("sellSelectAll", t("Выбрать все по фильтру", "Select all filtered") + " (" + filteredList.length + ")", "check", filteredList.length > 0, "soft")}
+          ${button("sellClear", t("Снять выбор", "Clear selection"), "cross", pickedCount > 0, "soft")}
+        </div>
+        <div class="ig-line ig-sell-commit">
+          <span class="ig-sell-summary">${t("Выбрано: ", "Selected: ")}<b>${pickedCount}</b> · <b>${gold(pickedGold)}</b></span>
+          ${confirming ? button("cancel", t("Отмена", "Cancel")) : ""}
+          ${button(
+            confirming ? "sellExec" : "ask:sellExec",
+            (confirming ? t("Подтвердить продажу", "Confirm sale") : t("Продать выбранное", "Sell selected")) +
+              " (" + pickedCount + ")",
+            "coins",
+            pickedCount > 0,
+            confirming ? "danger" : "primary",
+          )}
+        </div>
+      </div>
+      <small class="ig-sell-note">${
+        s.lowT5
+          ? t(
+              "Фильтр «Т5: низкое качество» показывает только предметы Т5, у которых хотя бы один параметр ниже максимума своей категории. Идеальные Т5 и вещи под замком скрыты.",
+              "The T5 low quality filter shows only T5 items where at least one stat is below its category maximum. Perfect T5 items and locked gear are safely excluded.",
+            )
+          : t(
+              "Отображаются предметы без замка из Кузни и Хранилища. Защищённые замком и надетые вещи не могут быть проданы.",
+              "Shows unlocked items across Smithy and Storage. Locked and equipped items are protected and cannot be sold.",
+            )
+      }</small>
+    </div>
+    <div class="ig-grid ig-view-${viewMode}">${filteredList
+      .map(q => {
+        const on = s.picked.has(q.id);
+        const inPile = f.pile.includes(q);
+        const origin = inPile ? t("Кузня", "Smithy") : t("Хранилище", "Storage");
+        const isPerf = I.isTopQualityT5(q);
+        return `<button class="ig-item ig-batch ig-sell-card" aria-pressed="${on}" data-act="ig:sellToggle:${q.id}" title="${itemTip(q)}">
+          <b class="ig-sell-head"><span>${on ? t("✓ Продать", "✓ Sell") : t("Оставить", "Keep")}</span><small>${origin}${isPerf ? " · ★ " + t("Макс. Т5", "Max T5") : ""}</small></b>${card(q, null, q.slot, false, isPerf)}</button>`;
+      })
+      .join("")}</div>
+    ${filteredList.length ? "" : '<p class="ig-empty">' + t("Нет предметов без замка по выбранным фильтрам.", "No unlocked items match the active filters.") + "</p>"}
   </div>`;
 }
 
 // A selection never changes the order, contents or filters of a normal grid.
 // Keep the cards and company list mounted, including keyboard focus.
 export function updateForgeSelection(dialog, g, u, cmd) {
-  if (u.tab === "work" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
+  if (u.tab === "work" || u.tab === "sell" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
   if (u.confirm === "bulk" || dialog.querySelector('[data-act="ig:bulk"]')) return false;
   const grid = dialog.querySelector(".ig-grid");
   const filters = dialog.querySelector(".ig-filters");
@@ -715,12 +867,27 @@ export function forgeDialog(g, ui) {
   const hasDemonTab = !!(max && (g.magicUnlocked || (g.darkEssence || 0) > 0));
   const visibleTabs = max
     ? hasDemonTab
-      ? ["pile", "store", "work", "demon"]
-      : ["pile", "store", "work"]
-    : ["store"];
+      ? ["pile", "store", "work", "sell", "demon"]
+      : ["pile", "store", "work", "sell"]
+    : ["store", "sell"];
   const tabLabel = k =>
-    tabs[k] + (k === "pile" ? " · " + f.pile.length + "/150" : k === "store" ? " · " + f.store.length : k === "work" && reforgeCount ? " · " + reforgeCount : k === "demon" ? " · " + (g.darkEssence || 0) : "");
-  const toolbar = `<div class="ig-top"><div class="ig-line">${visibleTabs.map(k => chip("tab:" + k, tabLabel(k), u.tab === k, false, k === "demon" ? "ig-tab-demon" : "")).join("")}</div>
+    tabs[k] +
+    (k === "pile"
+      ? " · " + f.pile.length + "/" + I.limit
+      : k === "store"
+        ? " · " + f.store.length + "/" + I.storeLimit
+        : k === "work" && reforgeCount
+          ? " · " + reforgeCount
+          : k === "demon"
+            ? " · " + (g.darkEssence || 0)
+            : "");
+  const tabClass = k => {
+    if (k === "demon") return "ig-tab-demon";
+    if (k === "pile" && f.pile.length >= I.limit) return "ig-tab-full";
+    if (k === "store" && I.storeFull(g)) return "ig-tab-full";
+    return "";
+  };
+  const toolbar = `<div class="ig-top"><div class="ig-line">${visibleTabs.map(k => chip("tab:" + k, tabLabel(k), u.tab === k, false, tabClass(k))).join("")}</div>
     <b>${gold(g.gold)}</b></div>`;
   const storeBar = u.tab === "store"
     ? `<div class="ig-store-bar"><small>${t("Содержимое хранилища переходит в следующий мир.", "Storage travels to the next world.")}</small>${f.store.length ? chip("recycle", batch ? t("Выйти без утилизации", "Exit without recycling") : t("Утилизация", "Recycle"), !!batch) : ""}</div>`
@@ -755,6 +922,7 @@ export function forgeDialog(g, ui) {
     : "";
   const filters = `<div class="ig-filters"><div class="ig-line">${["", "weapon", "armour", "1", "2", "3", "4", "5", "6"].map((k, n) => chip("kind:" + k, kinds[n], kindPressed(k))).join("")}</div>${moveBtn}${viewSwitch}</div>${moveToStoragePanel(g, u)}`;
 
+  if (u.tab === "sell") return `<div class="ig">${toolbar}${massSellPanel(g, u)}</div>`;
   if (u.tab === "demon") return `<div class="ig">${toolbar}${demonicForgePanel(g, u)}</div>`;
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
   if (work && workMode === "reforge") return `<div class="ig">${toolbar}${workBar}${filters}${reforgePanel(g, u)}</div>`;
@@ -798,8 +966,64 @@ export function handleForge(g, ui, cmd, arg) {
   let changed = false;
   switch (cmd) {
     case "tab":
-      if (arg !== "store" && !I.maximum(g)) return;
-      u.tab = arg; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; u.demonForged = 0; reset(u); break;
+      if (!["store", "sell"].includes(arg) && !I.maximum(g)) return;
+      u.tab = arg; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; u.demonForged = 0;
+      if (u.sell) u.sell.lastSold = null;
+      reset(u); break;
+    case "sellSource": {
+      if (u.tab !== "sell" || !["all", "pile", "store"].includes(arg)) return;
+      const s = ensureSellState(u);
+      s.source = arg;
+      s.lastSold = null;
+      break;
+    }
+    case "sellTier": {
+      if (u.tab !== "sell" || !Number.isInteger(n) || n < 1 || n > 6) return;
+      const s = ensureSellState(u);
+      s.lowT5 = false;
+      s.lastSold = null;
+      if (!s.tiers.delete(n)) s.tiers.add(n);
+      break;
+    }
+    case "sellLowT5": {
+      if (u.tab !== "sell") return;
+      const s = ensureSellState(u);
+      s.lowT5 = !s.lowT5;
+      s.lastSold = null;
+      break;
+    }
+    case "sellToggle": {
+      if (u.tab !== "sell") return;
+      const s = ensureSellState(u);
+      s.lastSold = null;
+      if (!s.picked.delete(n)) s.picked.add(n);
+      break;
+    }
+    case "sellSelectAll": {
+      if (u.tab !== "sell") return;
+      const s = ensureSellState(u);
+      s.lastSold = null;
+      const { filteredList } = sellPool(g, u);
+      for (const q of filteredList) s.picked.add(q.id);
+      break;
+    }
+    case "sellClear": {
+      if (u.tab !== "sell") return;
+      const s = ensureSellState(u);
+      s.picked.clear();
+      s.lastSold = null;
+      break;
+    }
+    case "sellExec": {
+      if (confirm !== "sellExec" || u.tab !== "sell") return;
+      const s = ensureSellState(u);
+      if (!s.picked.size) return;
+      const res = I.recycleMany(g, s.picked);
+      s.picked.clear();
+      s.lastSold = res.count ? res : null;
+      if (res.count > 0) changed = true;
+      break;
+    }
     case "moveMenu":
       if (u.tab !== "pile") return;
       u.moveOpen = !u.moveOpen;
@@ -814,7 +1038,9 @@ export function handleForge(g, ui, cmd, arg) {
     case "moveBulk": {
       if (u.tab !== "pile") return;
       const tiers = u.moveTiers instanceof Set ? u.moveTiers : (u.moveTiers = readMoveTiers());
-      const targets = f.pile.filter(q => tiers.has(q.tier));
+      const free = I.storeFree(g);
+      if (free <= 0) return;
+      const targets = f.pile.filter(q => tiers.has(q.tier)).slice(0, free);
       if (!targets.length) return;
       for (const q of targets) I.storeItem(g, q);
       u.moveOpen = false;

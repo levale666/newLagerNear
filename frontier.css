@@ -6440,3 +6440,81 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* v0.15hd: Storage 400 cap warnings & Forge Mass Sell tab */
+.ig-tab-full {
+  border-color: #ef4444aa !important;
+  color: #ffb3be !important;
+  background: linear-gradient(180deg, #4b1420cc, #2d0d16dd) !important;
+}
+.ig-full-warn,
+.pilg-store-warn {
+  color: #ff8093;
+  font-weight: 600;
+}
+.ig-sell-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ig-sell-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ig-sell-views {
+  margin-left: auto;
+}
+.ig-sell-lowt5 {
+  border-color: #f59e0b88 !important;
+  color: #fde68a !important;
+}
+.ig-sell-lowt5[aria-pressed="true"] {
+  background: linear-gradient(180deg, #633c0f, #3f2408) !important;
+  border-color: #fbbf24 !important;
+  color: #fff3c4 !important;
+}
+.ig-sell-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-top: 6px;
+  border-top: 1px solid #8eb1d922;
+}
+.ig-sell-commit {
+  margin-left: auto;
+}
+.ig-sell-summary {
+  font-size: 0.92em;
+  color: #d6e4f4;
+}
+.ig-sell-summary b {
+  color: #f6e7c3;
+}
+.ig-sell-note {
+  color: #8ea9c7;
+  font-size: 0.82em;
+  line-height: 1.35;
+}
+.ig-sell-sold {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #102a24;
+  border: 1px solid #34d39977;
+  color: #c3f5dc;
+  font-size: 0.92em;
+}
+.ig-sell-head {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+.ig-sell-head small {
+  color: #9bb5d0;
+  font-weight: 500;
+  font-size: 0.82em;
+}

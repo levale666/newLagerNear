@@ -154,8 +154,8 @@ export function shell(g, ui, body) {
       const forgeFull = pileLen >= I.limit;
       const tip = forgeFull
         ? t(
-            "Кузня переполнена (" + pileLen + "/" + I.limit + ") — новые предметы не помещаются и уходят в переработку",
-            "Smithy full (" + pileLen + "/" + I.limit + ") — new items overflow into salvage",
+            "Кузня заполнена (" + pileLen + "/" + I.limit + ") — лишние предметы автоматически продаются за золото",
+            "Smithy full (" + pileLen + "/" + I.limit + ") — overflow items are auto-sold for gold",
           )
         : "";
       return btn(
@@ -740,20 +740,29 @@ function field(g, ui) {
   const foreignHostile = !!(foreignCity && W.isAtWar(g, foreignCity.factionId, 0));
   const pilgEntry = !shadow ? W.pilgrimageCapitalAt(g, p) : null;
   const pilgCost = W.DARK_COSTS.pilgrimage;
+  const pilgStoreFull = I.storeFull(g);
+  const pilgDisabled = (g.darkEssence || 0) < pilgCost.essence || pilgStoreFull;
   const pilgrimageBtn = pilgEntry
     ? '<button type="button" class="action-card priority pilgrimage-card' +
-      ((g.darkEssence || 0) < pilgCost.essence ? " unavailable" : "") +
+      (pilgDisabled ? " unavailable" : "") +
       '" data-act="doPilgrimage"' +
-      ((g.darkEssence || 0) < pilgCost.essence ? ' disabled aria-disabled="true"' : "") +
+      (pilgDisabled ? ' disabled aria-disabled="true"' : "") +
       '><span class="action-ic">' +
       icon("star", 22) +
       '</span><span class="action-name"><b>' +
       t("Освятить Пелену (Паломничество)", "Consecrate Veil (Pilgrimage)") +
       "</b><small>" +
-      t(
-        "Столица Топ-3 · Священная вещь Т6 в хранилище · репутация −25%",
-        "Top-3 capital · Sacred T6 item to Storage · reputation −25%",
-      ) +
+      (pilgStoreFull
+        ? '<span class="pilg-store-warn">' +
+          t(
+            "Хранилище переполнено (" + g.forge.store.length + "/" + I.storeLimit + ") — освободите место для Священной вещи Т6",
+            "Storage full (" + g.forge.store.length + "/" + I.storeLimit + ") — free space for Sacred T6 item",
+          ) +
+          "</span>"
+        : t(
+            "Столица Топ-3 · Священная вещь Т6 в хранилище · репутация −25%",
+            "Top-3 capital · Sacred T6 item to Storage · reputation −25%",
+          )) +
       '</small></span><span class="cost">' +
       (g.darkEssence || 0) +
       "/" +
@@ -3544,7 +3553,8 @@ function pilgrimageSection(g) {
       tops
         .map((e, i) => {
           const atHere = herePilg && herePilg.capital.id === e.capital.id;
-          const canOffer = atHere && ess >= cost.essence;
+          const storeIsFull = I.storeFull(g);
+          const canOffer = atHere && ess >= cost.essence && !storeIsFull;
           return (
             "<tr><td><b>#" +
             (i + 1) +
@@ -3571,7 +3581,9 @@ function pilgrimageSection(g) {
             (atHere
               ? btn(
                   "doPilgrimage",
-                  t("Освятить (", "Consecrate (") + cost.essence + ")",
+                  storeIsFull
+                    ? t("Хранилище полно (400)", "Storage full (400)")
+                    : t("Освятить (", "Consecrate (") + cost.essence + ")",
                   "star",
                   "tiny-btn primary",
                   canOffer ? "" : "disabled",

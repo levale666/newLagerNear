@@ -2,6 +2,9 @@
 // base power scales smoothly with the wearer's hero level plus the tier's own weight.
 export const slots = ["weapon", "armour"];
 export const limit = 150;
+export const storeLimit = 400;
+export const storeFull = g => (g?.forge?.store?.length || 0) >= storeLimit;
+export const storeFree = g => Math.max(0, storeLimit - (g?.forge?.store?.length || 0));
 export const tierBonus = [0, 0, 1, 3, 6, 10, 15];
 export const percents = [0, 0, 5, 10, 20, 50, 75];
 export const tierRelief = [0, 0, 10, 20, 30, 40, 50];
@@ -324,6 +327,22 @@ export function stats(i, slot, h) {
 export const salvage = i => (i?.tier ? salvageGold[i.tier] || 0 : 0);
 export const matches = (f, i) => !i.locked && (f.autoTier || 0) > 0 && i.tier <= f.autoTier;
 
+// True when a T5 item has all 4 rolled stats at the exact T5 ceiling for its category.
+export function isTopQualityT5(i) {
+  if (!i || i.tier !== 5 || i.demonic || i.sacred) return false;
+  const list = Array.isArray(i.bonuses) ? i.bonuses : [];
+  if (list.length < 4) return false;
+  const slotRanges = ranges[i.slot];
+  if (!slotRanges) return false;
+  return list.every(b => {
+    const maxVal = slotRanges[b.key]?.[5]?.[1];
+    return maxVal != null && b.value >= maxVal;
+  });
+}
+
+// Low-quality T5: any standard T5 item missing max rolls on at least one stat.
+export const isLowQualityT5 = i => !!(i && i.tier === 5 && !i.demonic && !i.sacred && !isTopQualityT5(i));
+
 export function recycle(g, list, selected) {
   if (g.battle || ![g.forge.store, g.forge.pile].includes(list)) return 0;
   const set = new Set(selected);
@@ -338,10 +357,29 @@ export function recycle(g, list, selected) {
   return total;
 }
 
+export function recycleMany(g, ids) {
+  if (g.battle || !ids) return { count: 0, gold: 0 };
+  const set = ids instanceof Set ? ids : new Set(ids);
+  if (!set.size) return { count: 0, gold: 0 };
+  let count = 0;
+  let total = 0;
+  for (const list of [g.forge.pile, g.forge.store]) {
+    for (let j = list.length - 1; j >= 0; j--) {
+      if (!list[j].locked && set.has(list[j].id)) {
+        total += salvage(list[j]);
+        list.splice(j, 1);
+        count++;
+      }
+    }
+  }
+  g.gold += total;
+  return { count, gold: total };
+}
+
 function overflow(f, i) {
   if (matches(f, i)) return i;
   if (f.pile.length <= limit) return null;
-  return f.pile.reduce((worst, v) => (!v.locked && (!worst || order(v, worst) > 0) ? v : worst), null);
+  return f.pile.reduce((worst, v) => (!v.locked && (!worst || order(v, worst) > 0) ? v : worst), null) || i;
 }
 
 export function deposit(g, i) {
@@ -354,21 +392,23 @@ export function deposit(g, i) {
 
 export function produceKingdom(g, rng) {
   const kp = kingdomPower(g);
-  if (kp.power <= 0) return { made: false, item: null, recycled: false, gold: 0, power: 0 };
+  if (kp.power <= 0) return { made: false, item: null, recycled: false, overflowSold: false, gold: 0, power: 0 };
   const profile = tierProfile(kp.power);
   const total = (g.forge.work || 0) + profile.daily;
   if (total + 1e-9 < 100) {
     g.forge.work = total;
-    return { made: false, item: null, recycled: false, gold: 0, power: kp.power };
+    return { made: false, item: null, recycled: false, overflowSold: false, gold: 0, power: kp.power };
   }
   g.forge.work = Math.max(0, total - 100);
   const created = rollItem(g, rng, kp.power);
   const removed = deposit(g, created);
   const recycled = removed === created;
+  const overflowSold = !!(removed && removed !== created);
   return {
     made: true,
     item: created,
     recycled,
+    overflowSold,
     gold: removed ? salvage(removed) : 0,
     power: kp.power,
   };
@@ -382,7 +422,7 @@ export const listOf = (g, i) => [g.forge.pile, g.forge.store].find(list => list.
 function remove(list, i) { list.splice(list.indexOf(i), 1); }
 
 export function storeItem(g, i) {
-  if (g.battle || !g.forge.pile.includes(i)) return false;
+  if (g.battle || storeFull(g) || !g.forge.pile.includes(i)) return false;
   remove(g.forge.pile, i);
   g.forge.store.push(i);
   return true;
@@ -592,6 +632,8 @@ export function reforge(g, ids, rng) {
   const first = chosen[0];
   if (first.tier < 1 || first.tier >= 5) return null;
   if (chosen.some(q => q.slot !== first.slot || q.tier !== first.tier)) return null;
+  const fromStore = chosen.filter(q => g.forge.store.includes(q)).length;
+  if (1 - fromStore > 0 && g.forge.store.length + (1 - fromStore) > storeLimit) return null;
   for (const q of chosen) remove(listOf(g, q), q);
   const picked = chosen[Math.floor(rng() * 3)];
   const kind = type(picked);
