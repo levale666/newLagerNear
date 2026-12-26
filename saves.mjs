@@ -489,6 +489,7 @@ function validImport(g) {
   if (g.epoch !== undefined && !number(g.epoch, 3)) return false;
   if (g.chaosTotalDay !== undefined && g.chaosTotalDay !== null && !number(g.chaosTotalDay)) return false;
   if (g.hegemonId !== undefined && g.hegemonId !== null && !number(g.hegemonId)) return false;
+  if (g.coalitionTargetId !== undefined && g.coalitionTargetId !== null && !number(g.coalitionTargetId)) return false;
   if (g.destroyedWorlds !== undefined && (!Array.isArray(g.destroyedWorlds) || !g.destroyedWorlds.every(i => number(i, 100)))) return false;
   if (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||

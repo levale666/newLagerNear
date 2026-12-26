@@ -441,6 +441,7 @@ export function ensureKingdomState(g) {
   if (!Number.isInteger(g.nextKingdom) || g.nextKingdom < 1) g.nextKingdom = 1;
   if (!Number.isInteger(g.nextArmy) || g.nextArmy < 1) g.nextArmy = 1;
   if (!Array.isArray(g.usedKingdomNames)) g.usedKingdomNames = [];
+  if (g.coalitionTargetId === undefined) g.coalitionTargetId = null;
   if (g.kingdoms.length) {
     const have = new Set(g.usedKingdomNames);
     for (const k of g.kingdoms) {
@@ -2027,7 +2028,92 @@ export function kingdomsTurn(g, api) {
     }
   }
 
-  // 4b. Border wars & peace checks using post-partition borders
+  // 4b. Anti-hegemony coalition (>60% of AI population triggers, <40% dissolves; Variant B):
+  // All AI kingdoms >= 1,500 pop cease infighting (even across touching borders) and unite against the dominant Empire.
+  // Small realms (< 1,500 pop) are NOT pulled into distant war with the target, and normal 5-tile protectorate absorption stays active.
+  const COALITION_START_SHARE = 0.6;
+  const COALITION_END_SHARE = 0.4;
+  let coalTarget = null;
+  if (!crusade) {
+    const aliveAi = factionIds.filter(
+      (id) => id > 0 && !annexed.has(id) && (dipCities.get(id)?.length || 0) > 0,
+    );
+    let totalAiPop = 0;
+    let topId = null,
+      topPop = 0;
+    for (const id of aliveAi) {
+      const pop = dipPopOf(id);
+      totalAiPop += pop;
+      if (pop > topPop || (pop === topPop && topId != null && id < topId)) {
+        topPop = pop;
+        topId = id;
+      }
+    }
+    if (g.coalitionTargetId != null) {
+      const curId = g.coalitionTargetId;
+      const curPop =
+        !annexed.has(curId) && (dipCities.get(curId)?.length || 0) > 0
+          ? dipPopOf(curId)
+          : 0;
+      const curK = kingdomById(g, curId);
+      if (!curK || curPop <= 0) {
+        g.coalitionTargetId = null;
+      } else if (totalAiPop > 0 && curPop < totalAiPop * COALITION_END_SHARE) {
+        note(
+          g,
+          "Коалиция распущена: влияние державы «" +
+            curK.name.ru +
+            "» упало ниже 40%.",
+          'The coalition has dissolved: "' +
+            curK.name.en +
+            '" fell below 40% of realm population.',
+          "build",
+        );
+        g.coalitionTargetId = null;
+      }
+    }
+    if (
+      g.coalitionTargetId == null &&
+      topId != null &&
+      topPop >= EMPIRE_MIN_POP &&
+      totalAiPop > 0 &&
+      topPop > totalAiPop * COALITION_START_SHARE
+    ) {
+      const coalitionMemberCount = aliveAi.filter(
+        (id) => id !== topId && dipPopOf(id) >= PROTECTORATE_MAX_POP,
+      ).length;
+      if (coalitionMemberCount >= 2) {
+        g.coalitionTargetId = topId;
+        const kTop = kingdomById(g, topId);
+        if (kTop) {
+          note(
+            g,
+            "Коалиция против гегемонии! Королевства мира прекратили междоусобицы и объединились против державы «" +
+              kTop.name.ru +
+              "»!",
+            'Coalition against hegemony! The kingdoms of the world ceased infighting and united against "' +
+              kTop.name.en +
+              '"!',
+            "siege",
+          );
+        }
+      }
+    }
+    coalTarget = g.coalitionTargetId;
+    if (coalTarget != null) {
+      const members = aliveAi.filter(
+        (id) => id !== coalTarget && dipPopOf(id) >= PROTECTORATE_MAX_POP,
+      );
+      for (let i = 0; i < members.length; i++) {
+        for (let j = i + 1; j < members.length; j++) {
+          setWar(g, members[i], members[j], false);
+        }
+        setWar(g, members[i], coalTarget, true);
+      }
+    }
+  }
+
+  // 4c. Border wars & peace checks using post-partition borders and coalition status
   for (let i = 0; i < factionIds.length; i++) {
     const aId = factionIds[i];
     if (annexed.has(aId)) continue;
@@ -2042,6 +2128,15 @@ export function kingdomsTurn(g, api) {
         if (fk && (fk.favor || 0) >= 100) continue;
       }
       if (crusade && aId > 0 && bId > 0) continue;
+      const isCoalitionAllies =
+        coalTarget != null &&
+        aId > 0 &&
+        bId > 0 &&
+        aId !== coalTarget &&
+        bId !== coalTarget &&
+        dipPopOf(aId) >= PROTECTORATE_MAX_POP &&
+        dipPopOf(bId) >= PROTECTORATE_MAX_POP;
+      if (isCoalitionAllies) continue;
       const d = minFactionDist(aId, bId);
       if (d <= BORDER_RANGE) {
         // Kingdoms (1500+), Empires, comparable AI, or AI vs Player: declare border war!
@@ -2073,11 +2168,15 @@ export function kingdomsTurn(g, api) {
           }
         }
       } else if (isAtWar(g, aId, bId) && aId > 0 && bId > 0) {
-        // AI-AI war: Empires (10k+) do not stop just because border cleared; war ends only when foe falls <1500 pop (protectorate) or is destroyed.
+        // AI-AI war: Empires (10k+) and active coalition wars persist beyond 5-tile border until foe falls <1500 pop or coalition dissolves.
         const popA = dipPopOf(aId),
           popB = dipPopOf(bId);
         const bigPop = Math.max(popA, popB);
-        if (bigPop < EMPIRE_MIN_POP) {
+        const isCoalitionWar =
+          coalTarget != null &&
+          ((aId === coalTarget && popB >= PROTECTORATE_MAX_POP) ||
+            (bId === coalTarget && popA >= PROTECTORATE_MAX_POP));
+        if (bigPop < EMPIRE_MIN_POP && !isCoalitionWar) {
           // Smaller AI-AI border conflict resolved -> peace!
           setWar(g, aId, bId, false);
         }

@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15fa";
+export const VERSION = "0.15ga";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -173,6 +173,7 @@ export function ensureEpochState(g) {
   if (!Array.isArray(g.destroyedWorlds)) g.destroyedWorlds = [];
   if (g.hegemonId === undefined) g.hegemonId = null;
   if (g.hegemonName === undefined) g.hegemonName = null;
+  if (g.coalitionTargetId === undefined) g.coalitionTargetId = null;
   if (g.chaosTotalDay === undefined) g.chaosTotalDay = null;
   if (g.epoch === 3 && !Number.isInteger(g.chaosTotalDay)) {
     g.chaosTotalDay = Math.max(1, g.day || 1);
@@ -1243,6 +1244,7 @@ export function newGame(
     epochDays: [0, null, null, null],
     hegemonId: null,
     hegemonName: null,
+    coalitionTargetId: null,
     chaosTotalDay: null,
     allWorldsDestroyed: false,
     veilSealed: false,
@@ -2905,6 +2907,7 @@ function snapshotCurrentWorld(g) {
     epochDays: [...(g.epochDays || [0, null, null, null])],
     hegemonId: g.hegemonId ?? null,
     hegemonName: g.hegemonName ? { ...g.hegemonName } : null,
+    coalitionTargetId: g.coalitionTargetId ?? null,
     chaosTotalDay: g.chaosTotalDay ?? null,
     destroyed: isWorldDestroyed(g, curIdx),
     size: g.size,
@@ -2947,6 +2950,7 @@ function restoreWorldSnapshot(g, snap) {
     : [0, snap.finished ? (snap.victoryDay ?? snap.day ?? 0) : null, null, null];
   g.hegemonId = snap.hegemonId ?? null;
   g.hegemonName = snap.hegemonName ? { ...snap.hegemonName } : null;
+  g.coalitionTargetId = snap.coalitionTargetId ?? null;
   g.chaosTotalDay = snap.chaosTotalDay ?? null;
   g.size = snap.size;
   g.biome = snap.biome ?? null;
@@ -3246,6 +3250,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.epochDays = [0, null, null, null];
   g.hegemonId = null;
   g.hegemonName = null;
+  g.coalitionTargetId = null;
   g.chaosTotalDay = null;
   g.allWorldsDestroyed = false;
   delete g.victoryDay;
@@ -6992,6 +6997,7 @@ function collapseCurrentWorld(g) {
     g.epochDays = [0, null, null, null];
     g.hegemonId = null;
     g.hegemonName = null;
+    g.coalitionTargetId = null;
     g.chaosTotalDay = null;
     g.allWorldsDestroyed = false;
     delete g.victoryDay;
