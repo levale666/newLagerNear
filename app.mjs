@@ -27,7 +27,7 @@ import {
   kingdomsView,
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
-  restoreVeilDialog, awakenVeilHelpDialog, epochEventDialog,
+  restoreVeilDialog, confirmRestoreVeilDialog, awakenVeilHelpDialog, epochEventDialog,
   guide,
   cityAt,
   cityDetail,
@@ -1917,6 +1917,15 @@ function drawDialog() {
       body = restoreVeilDialog(g, ui);
       break;
     }
+    case "confirmRestoreVeil": {
+      if (!W.canRestoreVeil(g)) {
+        close();
+        return;
+      }
+      title = t("Подтверждение обряда", "Confirm the Ritual");
+      body = confirmRestoreVeilDialog(g, ui);
+      break;
+    }
     case "awakenVeilHelp": {
       wide = true;
       title = t("Как пробудить Пелену", "How to Awaken the Veil");
@@ -2843,24 +2852,39 @@ function action(value) {
     }
     case "openRestoreVeil": {
       if (!W.canRestoreVeil(g)) return;
-      ui.restoreVeil = { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" };
+      ui.restoreVeil = { souls: 0, cityPop: {} };
       modal("restoreVeil");
+      return;
+    }
+    case "backToRestoreVeil": {
+      if (!W.canRestoreVeil(g)) return;
+      ui.restoreVeil ??= { souls: 0, cityPop: {} };
+      modal("restoreVeil");
+      return;
+    }
+    case "askConfirmRestoreVeil": {
+      if (ui.modal !== "restoreVeil" || !W.canRestoreVeil(g)) return;
+      const q = W.restoreVeilQuote(g, ui.restoreVeil || {});
+      if (!q.ok) return;
+      modal("confirmRestoreVeil");
       return;
     }
     case "rvSouls": {
       if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-      const avail = Math.max(0, Math.floor(g.souls || 0));
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
+      const S = W.RESTORE_SOULS_PER_PT;
+      const availPts = Math.floor(Math.max(0, Math.floor(g.souls || 0)) / S);
       const base = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-      const cap = Math.min(avail, Math.max(0, base.required - base.total));
+      const capPts = Math.min(availPts, Math.max(0, base.required - base.popPts));
+      const cap = capPts * S;
       if (arg === "need" || arg === "max") rv.souls = cap;
-      else rv.souls = Math.max(0, Math.min(cap, Math.trunc(Number(arg) || 0)));
+      else rv.souls = Math.floor(Math.max(0, Math.min(cap, Math.trunc(Number(arg) || 0))) / S) * S;
       drawDialog();
       return;
     }
     case "rvCity": {
       if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
       rv.cityPop ??= {};
       const cid = Number(arg);
       const city = W.cities(g).find((c) => c.id === cid);
@@ -2869,7 +2893,7 @@ function action(value) {
       const curK = rv.cityPop[cid] || 0;
       const curQuote = W.restoreVeilQuote(g, rv);
       const rem = Math.max(0, curQuote.required - curQuote.total);
-      const capK = Math.min(maxK, curK + rem);
+      const capK = Math.min(maxK, curK + Math.ceil(rem / W.RESTORE_POP_PTS_PER_K));
       let nextK = curK;
       if (extra === "need" || extra === "max") nextK = capK;
       else if (extra === "0") nextK = 0;
@@ -2879,72 +2903,38 @@ function action(value) {
       }
       if (nextK > 0) rv.cityPop[cid] = nextK;
       else delete rv.cityPop[cid];
+      const afterPop = W.restoreVeilQuote(g, { ...rv, souls: 0 });
+      const maxSouls = Math.max(0, afterPop.required - afterPop.popPts) * W.RESTORE_SOULS_PER_PT;
+      if (rv.souls > maxSouls) rv.souls = maxSouls;
       drawDialog();
       return;
     }
     case "rvCityAll": {
       if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
       rv.cityPop = {};
       if (arg === "need") {
         const base = W.restoreVeilQuote(g, rv);
-        let need = Math.max(0, base.required - base.total);
+        let needK = Math.ceil(Math.max(0, base.required - base.total) / W.RESTORE_POP_PTS_PER_K);
         const own = W.cities(g).sort((a, b) => b.humans - a.humans);
         for (const c of own) {
-          if (need <= 0) break;
+          if (needK <= 0) break;
           const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
-          const take = Math.min(maxK, need);
+          const take = Math.min(maxK, needK);
           if (take > 0) {
             rv.cityPop[c.id] = take;
-            need -= take;
+            needK -= take;
           }
         }
+        const afterPop = W.restoreVeilQuote(g, { ...rv, souls: 0 });
+        const maxSouls = Math.max(0, afterPop.required - afterPop.popPts) * W.RESTORE_SOULS_PER_PT;
+        if (rv.souls > maxSouls) rv.souls = maxSouls;
       }
-      drawDialog();
-      return;
-    }
-    case "rvParty": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-      rv.partyFilter = Number(arg) || 0;
-      drawDialog();
-      return;
-    }
-    case "rvSort": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-      rv.sort = rv.sort === "party" ? "asc" : "party";
-      drawDialog();
-      return;
-    }
-    case "rvHero": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-      rv.heroIds = Array.isArray(rv.heroIds) ? [...rv.heroIds] : [];
-      const hid = Number(arg);
-      const idxH = rv.heroIds.indexOf(hid);
-      if (idxH >= 0) {
-        rv.heroIds.splice(idxH, 1);
-      } else {
-        const curQuote = W.restoreVeilQuote(g, rv);
-        if (curQuote.total < curQuote.required && rv.heroIds.length < Math.max(0, g.heroes.length - 1)) {
-          rv.heroIds.push(hid);
-          const after = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-          const maxSouls = Math.max(0, after.required - after.total);
-          if (rv.souls > maxSouls) rv.souls = maxSouls;
-        }
-      }
-      drawDialog();
-      return;
-    }
-    case "rvHeroClear": {
-      if (ui.modal !== "restoreVeil") return;
-      if (ui.restoreVeil) ui.restoreVeil.heroIds = [];
       drawDialog();
       return;
     }
     case "confirmRestoreVeil": {
-      if (ui.modal !== "restoreVeil") return;
+      if (ui.modal !== "confirmRestoreVeil" && ui.modal !== "restoreVeil") return;
       const r = W.castRestoreVeil(g, ui.restoreVeil || {});
       if (!showResult(r)) return;
       close();
@@ -4178,18 +4168,23 @@ dialog.addEventListener("cancel", (e) => {
 document.addEventListener("input", (e) => {
   const input = e.target;
   if (input.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
-    const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
+    const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
+    const S = W.RESTORE_SOULS_PER_PT;
     const req = Math.max(1, Number(input.dataset.rvReq) || 1);
     const other = Math.max(0, Number(input.dataset.rvOther) || 0);
-    const cap = Math.min(Math.max(0, Math.floor(g.souls || 0)), Math.max(0, req - other));
-    const val = Math.max(0, Math.min(cap, Math.trunc(Number(input.value) || 0)));
+    const capPts = Math.min(Math.floor(Math.max(0, Math.floor(g.souls || 0)) / S), Math.max(0, req - other));
+    const cap = capPts * S;
+    const soulPts = Math.max(0, Math.min(capPts, Math.floor(Math.max(0, Math.trunc(Number(input.value) || 0)) / S)));
+    const val = soulPts * S;
     rv.souls = val;
-    const total = val + other;
+    const total = soulPts + other;
     const rem = Math.max(0, req - total);
     const ok = total >= req;
     const pct = Math.min(100, Math.round((total / req) * 100));
     const outEl = dialog.querySelector("[data-rv-souls-out]");
     if (outEl) outEl.textContent = val.toLocaleString(lang);
+    const ptsEl = dialog.querySelector("[data-rv-souls-pts]");
+    if (ptsEl) ptsEl.textContent = "+" + soulPts.toLocaleString(lang);
     const totEl = dialog.querySelector("[data-rv-total]");
     if (totEl) {
       totEl.textContent =
@@ -4212,7 +4207,7 @@ document.addEventListener("input", (e) => {
     if (btn0) btn0.disabled = val <= 0;
     const btnNeed = dialog.querySelector('[data-act="rvSouls:need"]');
     if (btnNeed) btnNeed.disabled = cap <= 0 || val >= cap;
-    const btnConfirm = dialog.querySelector('[data-act="confirmRestoreVeil"]');
+    const btnConfirm = dialog.querySelector('[data-act="askConfirmRestoreVeil"]');
     if (btnConfirm) btnConfirm.disabled = !ok;
     return;
   }

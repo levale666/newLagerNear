@@ -4683,6 +4683,31 @@
 .rv-souls-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 .rv-souls-row input[type="range"] { flex:1; min-width:180px; accent-color:#c084fc }
 .rv-list { max-height:170px; overflow:auto; display:grid; gap:6px }
+.rv-list-tall { max-height:320px }
+#overlay[data-view="confirmRestoreVeil"] { width:min(620px, 94vw); max-width:none }
+.rv-confirm { display:flex; flex-direction:column; gap:14px }
+.rv-confirm-lead { margin:0; color:#f3dce8; font-size:1.04rem; line-height:1.52 }
+.rv-confirm-box {
+  padding:14px 16px; border-radius:11px; background:#151226; border:1px solid #d946ef66;
+  display:flex; flex-direction:column; gap:8px;
+}
+.rv-confirm-box h4 { margin:0 0 2px; color:#ffe6ad; font-size:1rem }
+.rv-confirm-row {
+  display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:1rem; color:#cddcef;
+}
+.rv-confirm-row b { margin-left:auto; color:#fff2d4 }
+.rv-confirm-row b.is-cost { color:#fca5a5 }
+.rv-confirm-row small { color:#96b0cc; font-size:.86rem }
+.rv-confirm-cities {
+  list-style:none; margin:4px 0 0; padding:8px 10px; border-radius:8px;
+  background:#0d1729; border:1px solid #8eb1da26;
+  max-height:180px; overflow:auto; display:flex; flex-direction:column; gap:5px;
+}
+.rv-confirm-cities li {
+  display:flex; justify-content:space-between; gap:10px; font-size:.9rem; color:#bfd3e8;
+}
+.rv-confirm-cities li b { color:#f0f6ff }
+.rv-confirm-cities li span { color:#fca5a5; white-space:nowrap }
 .rv-row {
   display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
   padding:6px 9px; border-radius:8px; background:#0e1e33; border:1px solid #8eb1da22;

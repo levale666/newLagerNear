@@ -4648,40 +4648,39 @@ export function guide(page = "basics") {
 }
 
 export function restoreVeilDialog(g, ui) {
-  const rv = ui.restoreVeil || { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" };
+  const rv = ui.restoreVeil || { souls: 0, cityPop: {} };
+  const S_PER_PT = W.RESTORE_SOULS_PER_PT;
+  const PTS_PER_K = W.RESTORE_POP_PTS_PER_K;
   const quote = W.restoreVeilQuote(g, rv);
   const pct = Math.max(0, Math.min(100, Math.round((quote.total / Math.max(1, quote.required)) * 100)));
   const rem = Math.max(0, quote.required - quote.total);
   const soulsAvail = Math.max(0, Math.floor(g.souls || 0));
-  const otherPts = quote.popPts + quote.heroPts;
-  const soulsCap = Math.min(soulsAvail, Math.max(0, quote.required - otherPts));
-  const curSouls = Math.min(quote.souls, soulsCap);
+  const soulsCapPts = Math.min(
+    Math.floor(soulsAvail / S_PER_PT),
+    Math.max(0, quote.required - quote.popPts),
+  );
+  const soulsCap = soulsCapPts * S_PER_PT;
+  const curSoulPts = Math.min(quote.soulPts, soulsCapPts);
+  const curSouls = curSoulPts * S_PER_PT;
   const ownCities = W.cities(g)
     .filter((c) => Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000) > 0)
     .sort((a, b) => b.humans - a.humans);
-  const selectedSet = new Set(quote.heroIds);
-  const canPickMoreHeroes = rem > 0 && quote.heroIds.length < Math.max(0, g.heroes.length - 1);
-
-  const partyFilter = Number(rv.partyFilter) || 0;
-  const heroSort = rv.sort === "party" ? "party" : "asc";
-  const heroList = g.heroes
-    .filter((h) => !partyFilter || h.partyId === partyFilter)
-    .sort((a, b) =>
-      heroSort === "party"
-        ? a.partyId - b.partyId || a.level - b.level || a.id - b.id
-        : a.level - b.level || a.partyId - b.partyId || a.id - b.id,
-    );
 
   const soulsCard =
     '<section class="rv-section"><div class="rv-sec-head"><h4>' +
     icon("skull", 16) +
-    t("Души (1 очко = 1 Душа)", "Souls (1 pt = 1 Soul)") +
+    t("Души (3 Души = 1 очко)", "Souls (3 Souls = 1 pt)") +
     '</h4><span>' +
     t("Вложено: ", "Pledged: ") +
     '<b data-rv-souls-out>' +
     curSouls.toLocaleString(lang) +
     "</b> / " +
     soulsCap.toLocaleString(lang) +
+    ' (<span data-rv-souls-pts>+' +
+    curSoulPts.toLocaleString(lang) +
+    "</span> " +
+    t("очк.", "pts") +
+    ")" +
     (soulsAvail > soulsCap
       ? ' <small class="rv-avail">(' +
         t("всего ", "total ") +
@@ -4691,12 +4690,14 @@ export function restoreVeilDialog(g, ui) {
     '</span></div><div class="rv-souls-row">' +
     '<input type="range" min="0" max="' +
     soulsCap +
-    '" step="1" value="' +
+    '" step="' +
+    S_PER_PT +
+    '" value="' +
     curSouls +
     '" data-rv-souls="1" data-rv-req="' +
     quote.required +
     '" data-rv-other="' +
-    otherPts +
+    quote.popPts +
     '"' +
     (soulsCap <= 0 ? " disabled" : "") +
     ">" +
@@ -4710,7 +4711,8 @@ export function restoreVeilDialog(g, ui) {
         .map((c) => {
           const maxK = Math.floor(Math.max(0, c.humans - 1) / 1000);
           const curK = quote.cityPledges[c.id] || 0;
-          const capK = Math.min(maxK, curK + rem);
+          const needK = Math.ceil(rem / PTS_PER_K);
+          const capK = Math.min(maxK, curK + needK);
           const canAdd = rem > 0 && curK < capK;
           return (
             '<div class="rv-row"><div><b>' +
@@ -4720,15 +4722,15 @@ export function restoreVeilDialog(g, ui) {
             c.humans.toLocaleString(lang) +
             " · " +
             t("до ", "up to ") +
-            maxK +
+            (maxK * PTS_PER_K).toLocaleString(lang) +
             t(" очк.", " pts") +
             '</small></div><div class="rv-step">' +
             btn("rvCity:" + c.id + ":0", "0", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":-10", "−10", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":-1", "−1", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":-10", "−10k", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":-1", "−1k", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
             '<b class="' + (curK > 0 ? "on" : "") + '">' + curK + "k</b>" +
-            btn("rvCity:" + c.id + ":1", "+1", "", "tiny-btn", !canAdd ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":10", "+10", "", "tiny-btn", !canAdd ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":1", "+1k", "", "tiny-btn", !canAdd ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":10", "+10k", "", "tiny-btn", !canAdd ? "disabled" : "") +
             btn("rvCity:" + c.id + ":need", t("Добрать", "Fill"), "", "tiny-btn", !canAdd ? "disabled" : "") +
             "</div></div>"
           );
@@ -4741,118 +4743,13 @@ export function restoreVeilDialog(g, ui) {
   const citiesCard =
     '<section class="rv-section"><div class="rv-sec-head"><h4>' +
     icon("castle", 16) +
-    t("Жители городов (1 очко = 1 000 жителей)", "City residents (1 pt = 1,000 residents)") +
+    t("Жители городов (10 жителей = 1 очко · 1k = 100 очк.)", "City residents (10 residents = 1 pt · 1k = 100 pts)") +
     '</h4><div class="rv-quick">' +
     "<span><b>+" + quote.popPts.toLocaleString(lang) + "</b> " + t("очк.", "pts") + "</span>" +
     btn("rvCityAll:0", t("Сброс", "Clear"), "", "tiny-btn", quote.popPts <= 0 ? "disabled" : "") +
     btn("rvCityAll:need", t("Добрать", "Fill need"), "", "tiny-btn", !ownCities.length || rem <= 0 ? "disabled" : "") +
-    '</div></div><div class="rv-list">' +
+    '</div></div><div class="rv-list rv-list-tall">' +
     cityRows +
-    "</div></section>";
-
-  const partyFilters =
-    '<div class="rv-filters">' +
-    btn("rvParty:0", t("Все отряды", "All companies"), "", "tiny-btn " + (!partyFilter ? "on" : "")) +
-    g.parties
-      .map((q) =>
-        btn(
-          "rvParty:" + q.id,
-          esc(W.partyName(q, lang)),
-          "",
-          "tiny-btn " + (partyFilter === q.id ? "on" : ""),
-        ),
-      )
-      .join("") +
-    btn(
-      "rvSort",
-      heroSort === "asc"
-        ? "⇅ " + t("Сначала младшие", "Lowest level first")
-        : "⇅ " + t("По отрядам", "By company"),
-      "",
-      "tiny-btn rv-sort-btn",
-    ) +
-    "</div>";
-
-  const heroRows = heroList
-    .map((h) => {
-      const picked = selectedSet.has(h.id);
-      const pts = Math.max(0, h.level || 0) * 10;
-      const partyObj = g.parties.find((q) => q.id === h.partyId);
-      const hasT6 = (h.weapon?.tier || 0) >= 6 || (h.armour?.tier || 0) >= 6;
-      const isHigh = (h.level || 0) >= 25;
-      const tourLocked = W.isTournamentLockedHero(g, h.id);
-      const warn = tourLocked
-        ? '<span class="rv-warn" title="' +
-          esc(W.refusal("tournamentLock")[lang]) +
-          '">🏆 ' +
-          t("Турнир", "Tourney") +
-          "</span>"
-        : hasT6 || isHigh
-          ? '<span class="rv-warn" title="' +
-            esc(
-              t(
-                "Осторожно: сильный герой или экипировка T6!",
-                "Caution: high-level hero or T6 gear!",
-              ),
-            ) +
-            '">⚠ ' +
-            (hasT6 ? "T6" : t("Топ", "Top")) +
-            "</span>"
-          : "";
-      const disabled = tourLocked || (!picked && !canPickMoreHeroes);
-      return (
-        '<button type="button" class="rv-hero' +
-        (picked ? " is-picked" : "") +
-        (hasT6 || isHigh ? " is-valuable" : "") +
-        '" data-act="rvHero:' +
-        h.id +
-        '" aria-pressed="' +
-        picked +
-        '" ' +
-        (disabled ? "disabled" : "") +
-        ">" +
-        portrait(h) +
-        '<span class="rv-hero-name"><b>' +
-        esc(h.name + (h.surname ? " " + h.surname : "")) +
-        "</b><small>" +
-        esc(W.partyName(partyObj, lang)) +
-        " · " +
-        t("ур. ", "Lv. ") +
-        h.level +
-        "</small></span>" +
-        warn +
-        '<b class="rv-pts">+' +
-        pts.toLocaleString(lang) +
-        "</b></button>"
-      );
-    })
-    .join("");
-
-  const heroesCard =
-    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
-    icon("heroes", 16) +
-    t("Жертва героев (10 очков = 1 уровень)", "Hero sacrifice (10 pts = 1 level)") +
-    '</h4><div class="rv-quick">' +
-    "<span>" +
-    t("Выбрано: ", "Selected: ") +
-    "<b>" +
-    quote.heroIds.length +
-    "</b> (+" +
-    quote.heroPts.toLocaleString(lang) +
-    " " +
-    t("очк.", "pts") +
-    ")</span>" +
-    btn("rvHeroClear", t("Снять всех", "Clear"), "", "tiny-btn", !quote.heroIds.length ? "disabled" : "") +
-    "</div></div>" +
-    '<small class="rv-note">' +
-    t(
-      "По умолчанию показаны от младших к старшим, чтобы не задеть топовых бойцов. Надетое снаряжение жертвуемых героев автоматически попадёт в Хранилище.",
-      "Sorted lowest-level first to protect top fighters. Equipped gear of sacrificed heroes automatically moves to Storage.",
-    ) +
-    "</small>" +
-    partyFilters +
-    '<div class="rv-hero-list">' +
-    heroRows +
     "</div></section>";
 
   return (
@@ -4860,8 +4757,8 @@ export function restoreVeilDialog(g, ui) {
     '<div class="rv-banner" style="--ep-art:url(\'assets/epoch-chaos.webp\')">' +
     '<div class="rv-banner-body"><p>' +
     t(
-      "Чтобы восстановить мир Пелены из Изнанки и обрушить на мир Эпоху Хаоса, заполните пустые клетки жертвенной силой. Все три источника можно комбинировать.",
-      "To restore the Veil world from the Shadow and unleash the Age of Chaos, fill the empty tiles with sacrificial power. All three sources can be combined.",
+      "Чтобы восстановить мир Пелены из Изнанки, заполните пустые клетки жертвенной силой. Души и жителей городов можно свободно комбинировать.",
+      "To restore the Veil world from the Shadow, fill the empty tiles with sacrificial power. Souls and city residents can be freely combined.",
     ) +
     '</p><div class="rv-progress-row"><b data-rv-total>' +
     t("Набрано: ", "Gathered: ") +
@@ -4875,14 +4772,13 @@ export function restoreVeilDialog(g, ui) {
       ? t("Достаточно для обряда!", "Ready for the ritual!")
       : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang)) +
     '</span></div><div class="rv-bar"><i data-rv-bar style="transform:scaleX(' +
-    (pct / 100) +
+    pct / 100 +
     ')"></i></div></div></div>' +
     soulsCard +
     citiesCard +
-    heroesCard +
     '<div class="dialog-actions confirm-actions">' +
     btn(
-      "confirmRestoreVeil",
+      "askConfirmRestoreVeil",
       t("Восстановить мир Пелены", "Restore the Veil World"),
       "portal",
       "danger",
@@ -4893,11 +4789,83 @@ export function restoreVeilDialog(g, ui) {
   );
 }
 
+export function confirmRestoreVeilDialog(g, ui) {
+  const rv = ui?.restoreVeil || { souls: 0, cityPop: {} };
+  const quote = W.restoreVeilQuote(g, rv);
+  const soulsBefore = Math.max(0, Math.floor(g.souls || 0));
+  const soulsAfter = Math.max(0, soulsBefore - quote.souls);
+  const cityEntries = Object.entries(quote.cityPledges)
+    .map(([cid, k]) => {
+      const c = W.cities(g).find((x) => x.id === Number(cid));
+      return { name: c ? W.siteName(c, lang) : "#" + cid, k, left: c ? Math.max(1, c.humans - k * 1000) : 0 };
+    })
+    .sort((a, b) => b.k - a.k);
+
+  return (
+    '<div class="rv-confirm">' +
+    '<p class="rv-confirm-lead">' +
+    t(
+      "Вы уверены, что хотите восстановить мир Пелены? Пелена вновь накроет все земли, начнутся ежедневные Разрывы, а время мира пойдёт вспять. Это действие необратимо.",
+      "Are you sure you want to restore the Veil world? The Veil will cover all lands once more, Tears will open daily, and world time will run backward. This cannot be undone.",
+    ) +
+    "</p>" +
+    '<div class="rv-confirm-box"><h4>' +
+    t("Расход на обряд", "Ritual cost") +
+    "</h4>" +
+    '<div class="rv-confirm-row"><span>' +
+    t("Покрыто клеток", "Tiles covered") +
+    "</span><b>" +
+    quote.total.toLocaleString(lang) +
+    " / " +
+    quote.required.toLocaleString(lang) +
+    "</b></div>" +
+    (quote.souls > 0
+      ? '<div class="rv-confirm-row"><span>' +
+        t("Души", "Souls") +
+        '</span><b class="is-cost">−' +
+        quote.souls.toLocaleString(lang) +
+        '</b><small>(' +
+        t("останется ", "remaining ") +
+        soulsAfter.toLocaleString(lang) +
+        ")</small></div>"
+      : "") +
+    (quote.popHumans > 0
+      ? '<div class="rv-confirm-row"><span>' +
+        t("Жители городов", "City residents") +
+        '</span><b class="is-cost">−' +
+        quote.popHumans.toLocaleString(lang) +
+        "</b></div>" +
+        '<ul class="rv-confirm-cities">' +
+        cityEntries
+          .map(
+            (e) =>
+              "<li><b>" +
+              esc(e.name) +
+              "</b><span>−" +
+              (e.k * 1000).toLocaleString(lang) +
+              " (" +
+              t("останется ", "left ") +
+              e.left.toLocaleString(lang) +
+              ")</span></li>",
+          )
+          .join("") +
+        "</ul>"
+      : "") +
+    "</div>" +
+    '<div class="dialog-actions confirm-actions">' +
+    btn("confirmRestoreVeil", t("Да, восстановить Пелену", "Yes, restore the Veil"), "portal", "danger", quote.ok ? "" : "disabled") +
+    btn("backToRestoreVeil", t("Назад", "Back"), "", "soft") +
+    "</div></div>"
+  );
+}
+
 export function awakenVeilHelpDialog(g) {
   const required = Math.max(1, W.emptyVeilTiles(g));
+  const soulsNeeded = required * W.RESTORE_SOULS_PER_PT;
   const souls = Math.max(0, Math.floor(g.souls || 0));
   const essence = Math.max(0, Math.floor(g.darkEssence || 0));
-  const soulsEnough = souls >= required;
+  const soulsPtsAvail = Math.floor(souls / W.RESTORE_SOULS_PER_PT);
+  const soulsEnough = soulsPtsAvail >= required;
   const freeSquads = (g.parties || [])
     .filter((p) => !p.plane && W.enterVeilCost(g, p).free)
     .map((p) => W.partyName(p, lang));
@@ -4915,7 +4883,7 @@ export function awakenVeilHelpDialog(g) {
     ) +
     "</p>" +
     '<ol class="aw-steps">' +
-    "<li><span class=\"aw-num\">1</span><div><b>" +
+    '<li><span class="aw-num">1</span><div><b>' +
     t("Заведите любой живой отряд в свой город", "Bring any living company into one of your cities") +
     "</b><small>" +
     t(
@@ -4923,7 +4891,7 @@ export function awakenVeilHelpDialog(g) {
       "A company with any hero carrying Demon Blood (Child of the Veil) enters the Veil for free (0 Essence). Regular companies pay 10 Dark Essence.",
     ) +
     "</small></div></li>" +
-    "<li><span class=\"aw-num\">2</span><div><b>" +
+    '<li><span class="aw-num">2</span><div><b>' +
     t("Шагните в мир Пелены (Изнанку)", "Step into the Veil world (the Shadow)") +
     "</b><small>" +
     t(
@@ -4931,21 +4899,23 @@ export function awakenVeilHelpDialog(g) {
       "Open “The Veil → Veil Sorcery” and cast “Enter the Veil” — the selected company will cross into the Shadow plane.",
     ) +
     "</small></div></li>" +
-    "<li><span class=\"aw-num\">3</span><div><b>" +
+    '<li><span class="aw-num">3</span><div><b>' +
     t("Нажмите «Восстановить мир Пелены» на панели карты", "Press “Restore the Veil World” on the map sidebar") +
     "</b><small>" +
     t(
-      "Когда выбранный отряд окажется в Изнанке, на правой панели карты появится красная кнопка ритуала. Нужно покрыть все пустые клетки мира (1 Душа = 1 клетка; при нехватке можно добавить жителей городов или жертвы героев).",
-      "Once your selected company is in the Shadow, a red ritual button appears on the right map panel. You must cover every empty tile in the world (1 Soul = 1 tile; any shortfall can be covered with town residents or hero sacrifices).",
+      "Когда выбранный отряд окажется в Изнанке, на правой панели карты появится красная кнопка ритуала. Нужно покрыть все пустые клетки мира: 3 Души = 1 клетка или 10 жителей городов = 1 клетка (источники можно комбинировать).",
+      "Once your selected company is in the Shadow, a red ritual button appears on the right map panel. You must cover every empty tile in the world: 3 Souls = 1 tile or 10 city residents = 1 tile (both can be combined).",
     ) +
     "</small></div></li>" +
     "</ol>" +
     '<div class="aw-status">' +
     '<div class="aw-stat"><span>' +
-    t("Нужно покрыть клеток", "Empty tiles to cover") +
+    t("Пустых клеток (нужно Душ)", "Empty tiles (Souls needed)") +
     "</span><b>" +
     required.toLocaleString(lang) +
-    "</b></div>" +
+    " (" +
+    soulsNeeded.toLocaleString(lang) +
+    ")</b></div>" +
     '<div class="aw-stat"><span>' +
     t("Ваши Души", "Your Souls") +
     '</span><b class="' +
@@ -4963,24 +4933,36 @@ export function awakenVeilHelpDialog(g) {
     '<div class="aw-note">' +
     (soulsEnough
       ? t(
-          "Накопленных Душ уже достаточно, чтобы провести обряд без жертв городов и героев.",
-          "Your harvested Souls are already enough to complete the rite without sacrificing towns or heroes.",
+          "Накопленных Душ уже достаточно (" +
+            soulsNeeded.toLocaleString(lang) +
+            " из " +
+            souls.toLocaleString(lang) +
+            "), чтобы провести обряд без жертвы жителей городов.",
+          "Your harvested Souls are already enough (" +
+            soulsNeeded.toLocaleString(lang) +
+            " of " +
+            souls.toLocaleString(lang) +
+            ") to complete the rite without sacrificing city residents.",
         )
       : t(
-          "Душами покрыто " +
-            souls.toLocaleString(lang) +
+          "Душами покрывается " +
+            soulsPtsAvail.toLocaleString(lang) +
             " из " +
             required.toLocaleString(lang) +
-            " — остаток (" +
-            (required - souls).toLocaleString(lang) +
-            ") можно добрать жителями городов или героями в окне ритуала.",
+            " клеток — остаток (" +
+            (required - soulsPtsAvail).toLocaleString(lang) +
+            " очк. ≈ " +
+            (Math.ceil((required - soulsPtsAvail) / W.RESTORE_POP_PTS_PER_K) * 1000).toLocaleString(lang) +
+            " жит.) можно добрать жителями городов в окне ритуала.",
           "Souls cover " +
-            souls.toLocaleString(lang) +
+            soulsPtsAvail.toLocaleString(lang) +
             " of " +
             required.toLocaleString(lang) +
-            " — the remaining " +
-            (required - souls).toLocaleString(lang) +
-            " can be covered with town residents or heroes inside the ritual dialog.",
+            " tiles — the remaining " +
+            (required - soulsPtsAvail).toLocaleString(lang) +
+            " pts (≈ " +
+            (Math.ceil((required - soulsPtsAvail) / W.RESTORE_POP_PTS_PER_K) * 1000).toLocaleString(lang) +
+            " residents) can be covered by city residents inside the ritual dialog.",
         )) +
     (freeSquads.length
       ? "<br>" +

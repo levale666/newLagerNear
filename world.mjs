@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jh";
+export const VERSION = "0.15ji";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -7460,80 +7460,56 @@ export function canRestoreVeil(g) {
   return !!(p && isShadow(p) && !isSouls(g, p));
 }
 
+export const RESTORE_SOULS_PER_PT = 3;
+export const RESTORE_POP_PTS_PER_K = 100; // 10 residents = 1 pt -> 1,000 residents = 100 pts
+
 export function restoreVeilQuote(g, offer = {}) {
   const required = Math.max(1, emptyVeilTiles(g));
-  const soulsMax = Math.min(required, Math.max(0, Math.floor(g.souls || 0)));
-  const souls = Math.max(0, Math.min(soulsMax, Math.trunc(offer.souls || 0)));
   const ownCities = cities(g);
   const cityPledges = {};
   let popPts = 0;
+  let popHumans = 0;
   for (const c of ownCities) {
     const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
     const reqK = Math.max(0, Math.min(maxK, Math.trunc(offer.cityPop?.[c.id] || 0)));
     if (reqK > 0) {
       cityPledges[c.id] = reqK;
-      popPts += reqK;
+      popPts += reqK * RESTORE_POP_PTS_PER_K;
+      popHumans += reqK * 1000;
     }
   }
-  const heroSet = new Set(
-    (offer.heroIds || [])
-      .map(Number)
-      .filter((id) => !isTournamentLockedHero(g, id) && g.heroes.some((h) => h.id === id)),
+  const soulsAvail = Math.max(0, Math.floor(g.souls || 0));
+  const soulsMaxPts = Math.min(required, Math.floor(soulsAvail / RESTORE_SOULS_PER_PT));
+  const soulPts = Math.max(
+    0,
+    Math.min(soulsMaxPts, Math.floor(Math.max(0, Math.trunc(offer.souls || 0)) / RESTORE_SOULS_PER_PT)),
   );
-  // Keep at least 1 hero alive in the expedition
-  const maxSacrifice = Math.max(0, g.heroes.length - 1);
-  const heroIds = [...heroSet].slice(0, maxSacrifice);
-  let heroPts = 0;
-  for (const id of heroIds) {
-    const h = g.heroes.find((x) => x.id === id);
-    if (h) heroPts += Math.max(0, h.level || 0) * 10;
-  }
-  const total = souls + popPts + heroPts;
-  return { required, souls, popPts, heroPts, total, cityPledges, heroIds, ok: total >= required };
+  const souls = soulPts * RESTORE_SOULS_PER_PT;
+  const total = soulPts + popPts;
+  return {
+    required,
+    souls,
+    soulPts,
+    popPts,
+    popHumans,
+    heroPts: 0,
+    total,
+    cityPledges,
+    heroIds: [],
+    ok: total >= required,
+  };
 }
 
 export function castRestoreVeil(g, offer = {}) {
   ensureDarkState(g);
   if (!canRestoreVeil(g)) return refusal("stage");
   const q = restoreVeilQuote(g, offer);
-  if (q.heroIds.length >= g.heroes.length) return refusal("lastHero");
   if (!q.ok) return refusal("ritualShort");
 
   if (q.souls > 0) g.souls = Math.max(0, (g.souls || 0) - q.souls);
   for (const [cid, k] of Object.entries(q.cityPledges)) {
     const c = cities(g).find((x) => x.id === Number(cid));
     if (c) c.humans = Math.max(1, c.humans - k * 1000);
-  }
-  if (q.heroIds.length > 0) {
-    const dropSet = new Set(q.heroIds);
-    const affectedParties = new Set();
-    for (const h of g.heroes) {
-      if (!dropSet.has(h.id)) continue;
-      affectedParties.add(h.partyId);
-      for (const slot of Gear.slots) {
-        if (h[slot]?.id) g.forge.store.push(h[slot]);
-      }
-    }
-    g.heroes = g.heroes.filter((h) => !dropSet.has(h.id));
-    // Clean up any company emptied by hero sacrifice
-    const survivorParty = g.parties.find((p) => crew(g, p.id).length > 0);
-    for (const pid of affectedParties) {
-      if (crew(g, pid).length > 0) {
-        fillRanks(g, pid);
-        syncHealth(crew(g, pid));
-      } else {
-        const emptyP = g.parties.find((p) => p.id === pid);
-        if (emptyP && survivorParty) {
-          for (const rk of RES) survivorParty.res[rk] += emptyP.res[rk] || 0;
-          survivorParty.blood = Math.max(survivorParty.blood || 0, emptyP.blood || 0);
-        }
-        g.parties = g.parties.filter((p) => p.id !== pid);
-      }
-    }
-    if (!g.parties.some((p) => p.id === g.selected) && g.parties[0]) {
-      g.selected = g.parties[0].id;
-    }
-    pruneArmies(g);
   }
   const ev = enterChaos(g, "ritual");
   return done(
