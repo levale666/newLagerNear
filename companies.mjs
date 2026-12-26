@@ -1500,3 +1500,367 @@ export function battleReport(g, r) {
 ${won ? "<p>" + t("Здоровье после боя без временных HP перевязок. Отдых сначала снимает красные ранения.", "Health after temporary bandages expire. Rest clears red wounds first.") + "</p>" : T.rescue(g)}
 ${W.captured(g) ? "" : btn("close", t("Продолжить поход", "Continue expedition"), "flag", "primary")}`;
 }
+
+function fmtSigned(n) {
+  if (!n) return "0";
+  return (n > 0 ? "+" : "−") + Math.abs(n).toLocaleString();
+}
+
+function plannerTalentChips(slot, mode) {
+  const activeChips = (slot.talents?.list || []).map((x) => {
+    const isNew = (slot.gainedTalents || []).some((g) => g.key === x.key);
+    const kind =
+      x.talent.bonusType === 2
+        ? "hit"
+        : x.talent.bonusType === 1
+          ? "dmg"
+          : x.talent.bonusType === 4
+            ? "hp"
+            : "def";
+    return `<span class="pl-chip is-${kind}${isNew ? " is-new" : ""}">${isNew ? "★ " : ""}${esc(H.talentText(x.talent, lang))}</span>`;
+  });
+  const lostChips =
+    mode === "now"
+      ? (slot.lostTalents || []).map(
+          (x) =>
+            `<span class="pl-chip is-lost">⚠ ${t("потеряет", "loses")}: ${esc(H.talentText(x.talent, lang))}</span>`,
+        )
+      : [];
+  const all = [...activeChips, ...lostChips];
+  if (!all.length) {
+    return `<span class="pl-muted">${t("Активных позиционных/соседних талантов нет", "No active slot/adjacency talents")}</span>`;
+  }
+  return all.join("");
+}
+
+function plannerSlotRow(s, mode) {
+  const h = s.hero;
+  const isLeader = s.pos === 5;
+  const clsIcon = icon(["", "sword", "bow", "wand"][s.targetClass] || "sword", 14);
+  const origRole = H.roleName(s.origClass, lang);
+  const newRole = H.roleName(s.targetClass, lang);
+  const posMove =
+    s.origPos === 0
+      ? `<span class="pl-tag is-reserve">${t("из резерва", "from reserve")} → ${isLeader ? t("Лидер", "Leader") : t("поз. ", "slot ") + s.pos}</span>`
+      : s.origPos !== s.pos
+        ? `<span class="pl-tag is-move">${s.origPos === 5 ? t("Лидер", "Leader") : t("поз. ", "slot ") + s.origPos} → ${isLeader ? t("Лидер", "Leader") : t("поз. ", "slot ") + s.pos}</span>`
+        : `<span class="pl-tag is-same">${t("на месте", "unchanged")}</span>`;
+
+  let roleMeta = "";
+  if (mode === "potential") {
+    if (isLeader) {
+      roleMeta = `<span class="pl-metric">${t("Лидерство рост", "Leadership growth")}: <b>+${s.leadGrowth.plus}</b> / −${s.leadGrowth.minus}</span>`;
+    } else {
+      const sk = h[H.ATTACK_SKILLS[s.targetClass]];
+      const pVal = sk?.expingPlus || 0;
+      const mVal = sk?.expingMinus || 0;
+      const classBadge = s.classChanged
+        ? `<span class="pl-tag is-reclass">${esc(origRole)} → <b>${esc(newRole)}</b>${s.hasGear ? " · " + t("снимет вещи", "unequips gear") : ""}</span>`
+        : `<span class="pl-role-pill">${clsIcon} ${esc(newRole)}</span>`;
+      roleMeta = `${classBadge}<span class="pl-metric">${t("Рост атаки", "Attack growth")}: <b>${pVal + mVal}</b> (${pVal}/${mVal})</span>`;
+    }
+  } else {
+    const slotFit = isLeader
+      ? `<span class="pl-metric">${t("Командование", "Command")}: <b>+${H.commandBonus(h)}%</b></span>`
+      : s.preferred
+        ? `<span class="pl-role-pill is-fit">${clsIcon} ${esc(newRole)} · +50%</span>`
+        : `<span class="pl-role-pill is-off">${clsIcon} ${esc(newRole)} · ${t("не свой слот", "off-slot")}</span>`;
+    const hpNote =
+      s.hpDelta
+        ? `<span class="pl-metric ${s.hpDelta > 0 ? "is-up" : "is-down"}">HP ${fmtSigned(s.hpDelta)}</span>`
+        : `<span class="pl-metric">HP ${s.maxHp.toLocaleString()}</span>`;
+    roleMeta = `${slotFit}${hpNote}`;
+  }
+
+  const slotLabel = isLeader
+    ? `<span class="pl-pos is-lead">⚑ 5</span>`
+    : `<span class="pl-pos${s.preferred ? " is-fit" : " is-off"}">${s.pos}</span>`;
+
+  return `<article class="pl-row${s.classChanged ? " is-reclass" : ""}">
+    ${slotLabel}
+    <div class="pl-hero-cell">${portrait(h)}<div><b>${nm(h)}</b><small>${t("ур. ", "Lv. ")}${h.level} · ${posMove}</small></div></div>
+    <div class="pl-detail-cell">
+      <div class="pl-meta-line">${roleMeta}</div>
+      <div class="pl-talents">${plannerTalentChips(s, mode)}</div>
+    </div>
+  </article>`;
+}
+
+export function plannerDialog(g, ui) {
+  const p = W.party(g);
+  const roster = W.crew(g);
+  const activeCount = roster.filter((h) => h.groupId === 1).length;
+  const reserveCount = roster.length - activeCount;
+  const st = (ui.planner ??= {
+    tab: "now",
+    useReserve: false,
+    allowOffSlot: false,
+    trials: 10,
+    combat: null,
+    combatPick: 0,
+    running: false,
+  });
+  if (reserveCount <= 0) st.useReserve = false;
+
+  const tabs = [
+    ["now", t("1. Прямо сейчас", "1. Right now")],
+    ["potential", t("2. Потенциал", "2. Potential")],
+    ["combat", t("3. Боевой подбор", "3. Combat trial")],
+  ];
+
+  const tabBar = `<div class="pl-tabs" role="tablist">${tabs
+    .map(
+      ([id, label]) =>
+        `<button type="button" role="tab" aria-selected="${st.tab === id}" class="pl-tab${st.tab === id ? " active" : ""}" data-act="plannerTab:${id}"${st.running ? " disabled" : ""}>${label}</button>`,
+    )
+    .join("")}</div>`;
+
+  let controls = "";
+  let body = "";
+  let canConfirm = false;
+  let confirmLabel = t("Подтвердить и применить", "Confirm & apply");
+  let confirmNote = "";
+
+  if (st.tab === "now" || st.tab === "potential") {
+    const planRes =
+      st.tab === "now"
+        ? T.planSmartNow(g, { useReserve: st.useReserve, allowOffSlot: st.allowOffSlot })
+        : T.planSmartPotential(g, { useReserve: st.useReserve, allowOffSlot: st.allowOffSlot });
+
+    const scopeHtml =
+      reserveCount > 0
+        ? `<div class="pl-scope">
+            <button type="button" class="tiny-btn${!st.useReserve ? " primary" : ""}" data-act="plannerScope:0">${t("Текущий строй", "Active line")} (${activeCount})</button>
+            <button type="button" class="tiny-btn${st.useReserve ? " primary" : ""}" data-act="plannerScope:1">${t("С резервом", "With reserve")} (${roster.length})</button>
+          </div>`
+        : "";
+
+    controls = `<div class="pl-controls">
+      ${scopeHtml}
+      <label class="pl-check">
+        <input type="checkbox" data-change="plannerOffSlot"${st.allowOffSlot ? " checked" : ""} />
+        <span>${t("Разрешить выбор не своей позиции", "Allow off-role positions")}</span>
+      </label>
+    </div>`;
+
+    if (!planRes) {
+      body = `<p class="pl-empty">${t("В отряде нет героев для расчёта строя.", "No heroes available for formation planning.")}</p>`;
+    } else {
+      const m = planRes.metrics;
+      const b = planRes.baseline;
+      const summaryItems =
+        st.tab === "now"
+          ? [
+              [
+                t("Лидерство", "Leadership"),
+                `${b ? "+" + b.leadBonus + "% → " : ""}<b>+${m.leadBonus}%</b>`,
+              ],
+              [
+                t("Макс. здоровье", "Max HP"),
+                `<b>${m.totalMaxHp.toLocaleString()}</b>${planRes.hpDelta ? ` <small class="${planRes.hpDelta > 0 ? "is-up" : "is-down"}">(${fmtSigned(planRes.hpDelta)})</small>` : ""}`,
+              ],
+              [
+                t("Профильные места", "Preferred slots"),
+                `<b>${m.preferredCount} / ${Math.min(4, planRes.slots.filter((s) => s.pos < 5).length)}</b>`,
+              ],
+              [
+                t("Таланты строя", "Active talents"),
+                `<b>${t("поп.", "hit")} +${m.totalHit}% · ${t("урон", "dmg")} +${m.totalDmg}% · HP +${m.totalHpPct}%</b>`,
+              ],
+            ]
+          : [
+              [
+                t("Лидер (рост)", "Leader (growth)"),
+                planRes.slots.find((s) => s.pos === 5)
+                  ? `<b>+${planRes.slots.find((s) => s.pos === 5).leadGrowth.plus}</b> / −${planRes.slots.find((s) => s.pos === 5).leadGrowth.minus}`
+                  : "—",
+              ],
+              [
+                t("Сумма роста атаки (4 бойца)", "Attack growth sum (4 fighters)"),
+                `${b ? b.totalAtkGrowth + " → " : ""}<b>${m.totalAtkGrowth}</b>`,
+              ],
+              [
+                t("Профильные места", "Preferred slots"),
+                `<b>${m.preferredCount} / ${Math.min(4, planRes.slots.filter((s) => s.pos < 5).length)}</b>`,
+              ],
+              [
+                t("Таланты строя", "Active talents"),
+                `<b>${t("поп.", "hit")} +${m.totalHit}% · ${t("урон", "dmg")} +${m.totalDmg}% · HP +${m.totalHpPct}%</b>`,
+              ],
+            ];
+
+      const summary = `<div class="pl-summary">${summaryItems
+        .map(([k, v]) => `<div><small>${k}</small><span>${v}</span></div>`)
+        .join("")}</div>`;
+
+      const explain =
+        st.tab === "now"
+          ? `<p class="pl-hint">${t(
+              "Оптимизирует текущую боевую силу без смены классов и снаряжения: учитывает лидерство, урон, точность, здоровье и все активные таланты (включая соседство слота 4 с лидером в слоте 5).",
+              "Optimizes immediate combat power without changing classes or gear: accounts for leadership, damage, accuracy, HP, and all active talents (including slot 4 adjacency with the leader in slot 5).",
+            )}</p>`
+          : `<p class="pl-hint">${t(
+              "Долгосрочный потенциал без привязки к текущим статам: лидер выбирается строго по удачному росту лидерства (при равенстве — по неудачному), бойцы — по сумме удачного и неудачного роста атаки. Затем позиции подбираются под таланты (попадание → урон → здоровье → защита).",
+              "Long-term potential independent of current stats: leader is chosen strictly by successful leadership growth (tie-break: failed growth), fighters by total attack growth (hit + miss). Positions are then tuned for talents (hit → damage → HP → defence).",
+            )}</p>`;
+
+      let warnHtml = "";
+      if (st.tab === "potential" && planRes.gearStrippedHeroes.length > 0) {
+        const names = planRes.gearStrippedHeroes
+          .map((s) => `${nm(s.hero)} (${H.roleName(s.origClass, lang)} → ${H.roleName(s.targetClass, lang)})`)
+          .join(", ");
+        const line1 = `<p class="pl-warn-line">⚠ ${t(
+          "ВНИМАНИЕ: смена класса снимет текущее оружие и доспех у следующих героев и переключит их на пустые слоты (снятые вещи отправятся на Склад, новое снаряжение нужно надеть вручную): ",
+          "WARNING: changing class will unequip current weapon and armour from these heroes, leaving empty gear slots (removed items move to Storage; new gear is not equipped automatically): ",
+        )}<b>${names}</b>.</p>`;
+        let line2 = "";
+        if (planRes.noForgeInWorld) {
+          line2 = `<p class="pl-warn-line is-critical">⛔ ${t(
+            "КУЗНЯ НЕДОСТУПНА: в этом мире ещё нет городов с кузницей — герои останутся без снаряжения до постройки кузни!",
+            "FORGE UNAVAILABLE: there are no towns with a smithy in this world yet — these heroes will stay unarmed until a smithy is built!",
+          )}</p>`;
+        } else if (planRes.notInTown) {
+          line2 = `<p class="pl-warn-line is-critical">⛔ ${t(
+            "КУЗНЯ СЕЙЧАС НЕДОСТУПНА: отряд находится вне своего поселения на поверхности — надеть новое снаряжение со Склада можно только вернувшись в город!",
+            "FORGE CURRENTLY UNAVAILABLE: the company is outside your surface settlements — you can only equip replacement gear from Storage after returning to a town!",
+          )}</p>`;
+        }
+        warnHtml = `<div class="pl-warn-box">${line1}${line2}</div>`;
+      }
+
+      const rows = `<div class="pl-slots">${planRes.slots.map((s) => plannerSlotRow(s, st.tab)).join("")}</div>`;
+      body = explain + summary + warnHtml + rows;
+
+      const blockedByBattle = st.tab === "potential" && planRes.equipmentLocked && planRes.slots.some((s) => s.classChanged);
+      canConfirm = planRes.changed && !blockedByBattle;
+      if (blockedByBattle) {
+        confirmNote = t("Смена класса недоступна во время активного боя.", "Class changes are locked during an active battle.");
+      } else if (!planRes.changed) {
+        confirmNote = t("Текущий строй уже совпадает с этим вариантом.", "Current formation already matches this recommendation.");
+      }
+    }
+  } else {
+    // Tab 3: Combat Trial
+    const c = st.combat;
+    const totalPerms = activeCount >= 2 ? [1, 1, 2, 6, 24, 120][activeCount] || 120 : 0;
+    const sliderHtml = `<div class="pl-combat-bar">
+      <div class="pl-slider-wrap">
+        <label for="pl-trials-range">${t("Прогонов на уровень", "Trials per level")}: <b data-pl-trials-out>${st.trials}</b></label>
+        <input id="pl-trials-range" type="range" min="5" max="25" step="1" value="${st.trials}" data-planner-trials${st.running ? " disabled" : ""} />
+        <small>${t(
+          "Больше прогонов — точнее потолок 100%-побед, но дольше расчёт (перебираются все " + totalPerms + " расстановок текущего строя, включая любые позиции и лидера).",
+          "More trials give a tighter 100%-win ceiling at a longer runtime (tests all " + totalPerms + " permutations of the active line across all slots & leaders).",
+        )}</small>
+      </div>
+      <div class="pl-combat-btns">
+        ${
+          st.running
+            ? btn("plannerCombatStop", t("Остановить", "Stop"), "cross", "soft")
+            : btn(
+                "plannerCombatRun",
+                c ? t("Пересчитать", "Recalculate") : t("Провести расчёт", "Run calculation"),
+                "swords",
+                "primary",
+                activeCount < 2 ? "disabled" : "",
+              )
+        }
+      </div>
+    </div>`;
+
+    const progressHtml = `<div class="pl-progress" data-pl-progress${st.running ? "" : " hidden"}>
+      <div class="pl-progress-head">
+        <span data-pl-progress-text>${t("Перебор расстановок…", "Testing formations…")}</span>
+        <b data-pl-progress-pct>0%</b>
+      </div>
+      <div class="pl-progress-bar"><i data-pl-progress-fill style="width:0%"></i></div>
+    </div>`;
+
+    let resultsHtml = "";
+    if (activeCount < 2) {
+      resultsHtml = `<div class="pl-empty-box">${t("Для боевого подбора нужно минимум 2 героя в боевом строю.", "At least 2 active fighters are required for combat trials.")}</div>`;
+    } else if (!c && !st.running) {
+      resultsHtml = `<div class="pl-empty-box">
+        <b>${t("Боевой подбор по реальному потолку побед", "Combat trial by real 100%-win ceiling")}</b>
+        <p>${t(
+          "Алгоритм берёт текущие классы и снаряжение вашего строя, перебирает все возможные перестановки позиций и лидера без ограничений, и находит Топ-3 разных строя с самым высоким уровнем побеждённого противника.",
+          "Uses your current line's classes and gear, searches all possible slot and leader permutations without slot restrictions, and finds the Top 3 distinct formations with the highest 100%-win enemy strength.",
+        )}</p>
+        <p class="pl-muted">${t(
+          "Настройте число прогонов ползунком выше и нажмите «Провести расчёт». Расчёт идёт для здорового строя.",
+          "Adjust trial count with the slider above and press Run calculation. Simulated at full health.",
+        )}</p>
+      </div>`;
+    } else if (c && c.top3.length > 0) {
+      const baseNote = `<div class="pl-combat-base">
+        <span>${t("Текущий строй", "Current formation")}: <b>${t("победил ур. ", "beat Lv. ")}${c.currentCeiling}</b>${c.currentCeiling < 2000 ? ` <small>(${t("проиграл ур. ", "lost at Lv. ")}${c.currentCeiling + 1})</small>` : ""}</span>
+        <span>${t("Проверено расстановок", "Formations tested")}: <b>${c.tested} / ${c.total}</b> · ${t("прогонов", "trials")}: <b>${c.trials}</b></span>
+      </div>`;
+
+      const cards = c.top3
+        .map((entry, idx) => {
+          const picked = st.combatPick === idx;
+          const delta = entry.ceiling - c.currentCeiling;
+          const deltaTxt =
+            delta > 0
+              ? `<span class="pl-delta is-up">+${delta}</span>`
+              : delta < 0
+                ? `<span class="pl-delta is-down">${delta}</span>`
+                : `<span class="pl-delta">${t("как сейчас", "same")}</span>`;
+          const lineupHtml = entry.slots
+            .map((s) => {
+              const clsIcon = icon(["", "sword", "bow", "wand"][s.targetClass] || "sword", 13);
+              return `<div class="pl-mini-slot${s.pos === 5 ? " is-lead" : s.preferred ? " is-fit" : " is-off"}">
+                <span class="pl-mini-pos">${s.pos === 5 ? "⚑ 5" : s.pos}</span>
+                ${portrait(s.hero)}
+                <div><b>${esc(H.heroName(s.hero, lang).split(" ")[0])}</b><small>${clsIcon} ${esc(H.roleName(s.targetClass, lang))}</small></div>
+              </div>`;
+            })
+            .join("");
+          return `<div class="pl-top-card${picked ? " selected" : ""}" data-act="plannerPick:${idx}" role="button" tabindex="0">
+            <div class="pl-top-head">
+              <div class="pl-top-rank">
+                <span class="pl-rank-badge">#${idx + 1}</span>
+                <b>${t("Топ ", "Top ")}${idx + 1}${entry.isCurrent ? " · " + t("текущий строй", "current") : ""}</b>
+              </div>
+              <div class="pl-top-ceil">
+                <strong>${t("Победил врага ур. ", "Beat enemy Lv. ")}${entry.ceiling}</strong>
+                ${entry.failedAt ? `<small>${t("проиграл ур. ", "lost at Lv. ")}${entry.failedAt} (${entry.nextWins}/${entry.trials})</small>` : ""}
+                ${deltaTxt}
+              </div>
+            </div>
+            <div class="pl-mini-line">${lineupHtml}</div>
+            <div class="pl-top-foot">
+              <span>${t("Лидерство", "Leadership")} +${entry.metrics.leadBonus}%</span>
+              <span>HP ${entry.metrics.totalMaxHp.toLocaleString()}</span>
+              <span>${t("Проф. слотов", "Preferred")} ${entry.preferredCount}/${Math.min(4, entry.slots.filter((x) => x.pos < 5).length)}</span>
+              <span>${t("Таланты", "Talents")}: ${t("поп.", "hit")} +${entry.metrics.totalHit}%, ${t("урон", "dmg")} +${entry.metrics.totalDmg}%, HP +${entry.metrics.totalHpPct}%</span>
+            </div>
+          </div>`;
+        })
+        .join("");
+      resultsHtml = baseNote + `<div class="pl-top-list">${cards}</div>`;
+
+      const pickedEntry = c.top3[st.combatPick];
+      canConfirm = !st.running && !!pickedEntry && !pickedEntry.isCurrent;
+      if (pickedEntry?.isCurrent) {
+        confirmNote = t("Выбранный вариант совпадает с текущим строем.", "Selected top option matches your current formation.");
+      }
+    }
+
+    body = sliderHtml + progressHtml + resultsHtml;
+  }
+
+  return `<div class="planner-modal">
+    <div class="pl-company-head"><b>${esc(W.partyName(p, lang))}</b><small>${t("В строю", "Active")} ${activeCount}/5${reserveCount ? " · " + t("В резерве", "Reserve") + " " + reserveCount : ""}</small></div>
+    ${tabBar}
+    ${controls}
+    <div class="pl-body">${body}</div>
+    <div class="pl-footer">
+      <span class="pl-foot-note">${confirmNote}</span>
+      <div class="pl-foot-actions">
+        ${btn("close", t("Закрыть", "Close"), "cross", "soft")}
+        ${btn("plannerApply", confirmLabel, "check", "primary", canConfirm && !st.running ? "" : "disabled")}
+      </div>
+    </div>
+  </div>`;
+}

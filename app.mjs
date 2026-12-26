@@ -43,6 +43,7 @@ import {
   rebirthDialog,
   rebirthWorkshopDialog,
   dummyDialog,
+  plannerDialog,
   groupBattleDialog,
   groupForecastBadge,
   prepareDialog,
@@ -152,6 +153,7 @@ let combatTimer = 0,
   toastTimer = 0,
   gbForecastTimer = 0,
   gbAutoBalanceRunId = 0,
+  plannerRunId = 0,
   scrollTarget = "";
 function msg(text) {
   if (!text) return;
@@ -249,8 +251,16 @@ function persist() {
 }
 function close() {
   gbAutoBalanceRunId++;
+  plannerRunId++;
+  if (ui.planner) ui.planner.running = false;
   clearTimeout(gbForecastTimer);
   const prev = ui.modal;
+  if (prev === "planner" && ui.plannerReturn === "prepare") {
+    ui.plannerReturn = null;
+    modal("prepare");
+    return;
+  }
+  if (prev === "planner") ui.plannerReturn = null;
   if (prev === "passiveRank" && ui.rankFamily) {
     const { top, lists } = ui.rankFamily;
     ui.rankFamily = null;
@@ -1729,6 +1739,11 @@ function drawDialog() {
     case "dummy":
       title = t("Тренировочный манекен", "Training dummy");
       body = dummyDialog(g, ui);
+      break;
+    case "planner":
+      title = t("Умный планировщик", "Smart planner");
+      body = plannerDialog(g, ui);
+      wide = true;
       break;
     case "groupBattle":
       title = t("Групповая битва", "Group assault");
@@ -3706,6 +3721,164 @@ function action(value) {
       if (ui.view === "map" && ui.heroesOpen) updateMap();
       else render();
       return;
+    case "openPlanner": {
+      plannerRunId++;
+      const sig = W.crew(g)
+        .filter((h) => h.groupId === 1)
+        .sort((a, b) => a.partyPosition - b.partyPosition)
+        .map((h) => `${h.id}:${h.partyPosition}:${h.weapon.equipmentClass}:${h.weapon.level}:${h.armour.level}`)
+        .join("|");
+      const prevSt = ui.planner;
+      const sameSig = prevSt && prevSt.partyId === g.selected && prevSt.sig === sig;
+      ui.planner = {
+        tab: prevSt?.tab || "now",
+        useReserve: sameSig ? !!prevSt.useReserve : false,
+        allowOffSlot: !!prevSt?.allowOffSlot,
+        trials: prevSt?.trials || 10,
+        partyId: g.selected,
+        sig,
+        combat: sameSig ? prevSt.combat : null,
+        combatPick: sameSig ? (prevSt.combatPick || 0) : 0,
+        running: false,
+      };
+      if (ui.modal === "prepare") ui.plannerReturn = "prepare";
+      else ui.plannerReturn = null;
+      modal("planner");
+      return;
+    }
+    case "plannerTab": {
+      if (!ui.planner || ui.planner.running) return;
+      if (["now", "potential", "combat"].includes(arg)) {
+        ui.planner.tab = arg;
+        drawDialog();
+      }
+      return;
+    }
+    case "plannerScope": {
+      if (!ui.planner || ui.planner.running) return;
+      ui.planner.useReserve = arg === "1";
+      drawDialog();
+      return;
+    }
+    case "plannerPick": {
+      if (!ui.planner || ui.planner.running) return;
+      const idx = Number(arg);
+      if (ui.planner.combat?.top3?.[idx]) {
+        ui.planner.combatPick = idx;
+        drawDialog();
+      }
+      return;
+    }
+    case "plannerCombatStop": {
+      plannerRunId++;
+      if (ui.planner) {
+        ui.planner.running = false;
+        drawDialog();
+      }
+      return;
+    }
+    case "plannerCombatRun": {
+      if (!ui.planner || ui.planner.running) return;
+      const runId = ++plannerRunId;
+      const st = ui.planner;
+      st.running = true;
+      st.combat = null;
+      st.combatPick = 0;
+      const search = T.createCombatSearch(g, { trials: st.trials });
+      if (search.done) {
+        st.running = false;
+        drawDialog();
+        return;
+      }
+      drawDialog();
+      const yieldUi = () => new Promise((resolve) => setTimeout(resolve, 0));
+      (async () => {
+        while (!search.done) {
+          if (runId !== plannerRunId || ui.modal !== "planner" || ui.planner !== st) return;
+          const chunkStart = performance.now();
+          let snap = null;
+          while (!search.done && performance.now() - chunkStart < 28) {
+            snap = search.step();
+          }
+          if (snap) {
+            st.combat = {
+              currentCeiling: snap.currentCeiling,
+              top3: snap.top3.slice(),
+              tested: snap.index,
+              total: snap.total,
+              trials: search.trials,
+            };
+            const pct = Math.round((100 * snap.index) / Math.max(1, snap.total));
+            const progBox = dialog.querySelector("[data-pl-progress]");
+            const progText = dialog.querySelector("[data-pl-progress-text]");
+            const progPct = dialog.querySelector("[data-pl-progress-pct]");
+            const progFill = dialog.querySelector("[data-pl-progress-fill]");
+            if (progBox) progBox.hidden = false;
+            if (progPct) progPct.textContent = pct + "%";
+            if (progFill) progFill.style.width = pct + "%";
+            if (progText) {
+              const bestC = snap.top3[0]?.ceiling ?? snap.currentCeiling;
+              progText.textContent =
+                t("Проверено расстановок: ", "Formations tested: ") +
+                snap.index +
+                " / " +
+                snap.total +
+                t(" · Лучший потолок: ур. ", " · Best ceiling: Lv. ") +
+                bestC;
+            }
+          }
+          await yieldUi();
+        }
+        if (runId !== plannerRunId || ui.modal !== "planner" || ui.planner !== st) return;
+        st.running = false;
+        st.combatPick = 0;
+        drawDialog();
+      })();
+      return;
+    }
+    case "plannerApply": {
+      if (!ui.planner || ui.planner.running) return;
+      const st = ui.planner;
+      let spec = null;
+      if (st.tab === "now") {
+        const res = T.planSmartNow(g, { useReserve: st.useReserve, allowOffSlot: st.allowOffSlot });
+        if (res && res.changed) {
+          spec = {
+            partyId: g.selected,
+            slots: res.slots.map((s) => ({ heroId: s.heroId, pos: s.pos })),
+          };
+        }
+      } else if (st.tab === "potential") {
+        const res = T.planSmartPotential(g, { useReserve: st.useReserve, allowOffSlot: st.allowOffSlot });
+        if (res && res.changed) {
+          spec = {
+            partyId: g.selected,
+            slots: res.slots.map((s) => ({ heroId: s.heroId, pos: s.pos, targetClass: s.targetClass })),
+          };
+        }
+      } else if (st.tab === "combat") {
+        const pick = st.combat?.top3?.[st.combatPick];
+        if (pick && !pick.isCurrent) {
+          spec = {
+            partyId: g.selected,
+            slots: pick.slots.map((s) => ({ heroId: s.heroId, pos: s.pos })),
+          };
+        }
+      }
+      if (!spec) return;
+      const out = W.applySmartFormation(g, spec);
+      if (!out.ok) {
+        msg(out[lang] || t("Не удалось применить строй.", "Could not apply formation."));
+        return;
+      }
+      persist();
+      msg(out[lang]);
+      close();
+      if (ui.view === "map" && ui.heroesOpen) updateMap();
+      else if (ui.modal === "prepare") drawDialog();
+      else render();
+      return;
+    }
     case "rate":
       ui.speed = Number(arg);
       try {
@@ -3815,6 +3988,12 @@ document.addEventListener("input", (e) => {
     }
     return;
   }
+  if (input.hasAttribute("data-planner-trials") && ui.planner) {
+    ui.planner.trials = Math.max(5, Math.min(25, Math.trunc(Number(input.value) || 10)));
+    const out = dialog.querySelector("[data-pl-trials-out]");
+    if (out) out.textContent = String(ui.planner.trials);
+    return;
+  }
   if (!input.dataset.scale) return;
   D.setDisplay(input.dataset.scale, input.value);
   input.previousElementSibling.textContent = input.value + "%";
@@ -3844,6 +4023,11 @@ document.addEventListener("change", (e) => {
     try {
       localStorage.setItem(pauseKey, String(pauseHidden));
     } catch {}
+    return;
+  }
+  if (k === "plannerOffSlot" && ui.planner) {
+    ui.planner.allowOffSlot = c.checked;
+    drawDialog();
     return;
   }
   if (k === "workshopReadyOnly") {

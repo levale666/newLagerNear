@@ -3,6 +3,7 @@ import { mapJobs } from "./jobs.mjs";
 import * as W from "./world.mjs";
 import * as B from "./combat.mjs";
 import * as H from "./hero.mjs";
+import * as Gear from "./gear.mjs";
 import { t, lang, esc, meter, btn, ib, icon } from "./ui.mjs";
 const severe = (h) => h.health.damage >= h.health.mainStat * 100;
 export const level = (g, p) => W.crew(g, p.id).reduce((a, h) => a + h.level, 0);
@@ -442,7 +443,739 @@ export function counsel(g) {
   return `<div class="counsel">${t("Лидер", "Leader")} · +${current}%${leadWounded} ${t("к здоровью на старте и базовому урону. Бонус = 2 × (обаяние + лидерство).", "starting HP and base damage. Bonus = 2 × (charisma + leadership).")}
 ${t("+50% от базы за позицию. Меч 1–2, лук 2–3, магия 3–4.", "+50% of base damage in preferred slots. Blade 1–2, bow 2–3, magic 3–4.")}
 <p>${reason} · <b>${t("На своих местах","Preferred slots")} ${ready}/4</b></p>
-${changed ? btn("lineup", t("Применить строй", "Apply formation"), "people", "tiny-btn") : ""} ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
+<div class="counsel-actions">${changed ? btn("lineup", t("Применить строй", "Apply formation"), "people", "tiny-btn") : ""}${btn("openPlanner", t("Умный планировщик", "Smart planner"), "spark", "tiny-btn planner-open-btn")}</div> ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
+}
+
+// ============================================================================
+// Smart Formation Planner (v0.15ha):
+//   Tab 1: Best right now (current classes/gear + real combat math + talents)
+//   Tab 2: Long-term potential (leader by leadership expingPlus -> expingMinus;
+//          fighters strictly by attack expingPlus + expingMinus, zero attr;
+//          stage-2 talent synergy with Hit > Damage > HP > Typed Defence)
+//   Tab 3: Combat trial (branch-and-bound top-3 distinct permutations by
+//          maximum 100%-win enemy strength ceiling)
+// ============================================================================
+
+const fitsSlot = (cls, pos) => pos === cls || pos === cls + 1;
+const ATK_ATTR = ["", "str", "dex", "mag"];
+
+export function attackGrowth(h, cls) {
+  const sk = h?.[H.ATTACK_SKILLS[cls]];
+  return sk ? (sk.expingPlus || 0) + (sk.expingMinus || 0) : 0;
+}
+
+export function leaderGrowth(h) {
+  const sk = h?.leadership;
+  return { plus: sk?.expingPlus || 0, minus: sk?.expingMinus || 0 };
+}
+
+function collectHeroTalents(hero, allies) {
+  const list = [];
+  let hit = 0, dmg = 0, hp = 0, def = 0;
+  for (let slot = 1; slot <= H.TALENT_SLOTS; slot++) {
+    const tl = hero.talentList?.[slot];
+    if (!tl?.bonusLevel) continue;
+    // talentType 2 ("attacking pos N") does not depend on hero's own position or neighbours
+    if (tl.talentType === 2) continue;
+    const mockTarget =
+      tl.bonusType === 3
+        ? { weapon: { equipmentClass: tl.secondCondition || 1 }, partyPosition: tl.firstCondition }
+        : null;
+    if (!H.compatibleTalent(tl, hero, allies, mockTarget)) continue;
+    const amt = H.talentAmount(tl.bonusType, tl.bonusLevel);
+    if (tl.bonusType === 2) hit += amt;
+    else if (tl.bonusType === 1) dmg += amt;
+    else if (tl.bonusType === 4) hp += amt;
+    else if (tl.bonusType === 3) def += amt;
+    list.push({
+      slot,
+      talent: tl,
+      amount: amt,
+      key: `${slot}:${tl.talentType}:${tl.firstCondition}:${tl.bonusType}:${tl.secondCondition}`,
+    });
+  }
+  return { list, hit, dmg, hp, def };
+}
+
+// Talent priority score: Hit (Tier 1) > Damage (Tier 2) > HP (Tier 3) > Typed Defence (Tier 4)
+function heroTalentScore(tInfo, isLeader) {
+  if (isLeader) return tInfo.hp * 0.25;
+  return tInfo.hit * 4.0 + tInfo.dmg * 1.2 + tInfo.hp * 0.5 + tInfo.def * 0.25;
+}
+
+export function evaluateFormationMetrics(entries, { healthy = false, prospectiveArmour = false } = {}) {
+  // Shallow 1-level clone (read-only evaluation; avoids expensive structuredClone in inner search loops)
+  const clones = entries.map(({ hero, pos, cls }) => {
+    const targetCls = cls ?? hero.weapon.equipmentClass;
+    let weapon = hero.weapon;
+    let armour = hero.armour;
+    if (targetCls !== hero.weapon.equipmentClass) {
+      weapon = { level: 0, equipmentClass: targetCls };
+      armour = { level: 0, equipmentClass: prospectiveArmour ? targetCls : 0 };
+    } else if (prospectiveArmour && !hero.armour?.equipmentClass) {
+      armour = { ...(hero.armour || { level: 0 }), equipmentClass: targetCls };
+    }
+    return {
+      ...hero,
+      groupId: 1,
+      partyPosition: pos,
+      currentHp: healthy ? 1 : severe(hero) ? 0 : 1,
+      weapon,
+      armour,
+    };
+  });
+
+  const leadBonus = H.leadershipBonus(clones);
+  const fighters = clones.filter((c) => c.partyPosition < 5 && c.currentHp > 0);
+  const avgAtk = fighters.length
+    ? fighters.reduce((s, c) => {
+        const w = c.weapon.equipmentClass;
+        return s + B.effectiveAttr(c, ATK_ATTR[w]) + B.effectiveSkill(c, H.ATTACK_SKILLS[w]);
+      }, 0) / fighters.length
+    : 10;
+
+  let totalMaxHp = 0;
+  let totalEffHp = 0;
+  let totalDps = 0;
+  let totalTalentScore = 0;
+  let preferredCount = 0;
+  let totalHit = 0, totalDmg = 0, totalHpPct = 0, totalDef = 0;
+  let totalAtkGrowth = 0;
+  const perHero = new Map();
+
+  for (let i = 0; i < clones.length; i++) {
+    const c = clones[i];
+    const orig = entries[i].hero;
+    const pos = c.partyPosition;
+    const w = c.weapon.equipmentClass;
+    const isLeader = pos === 5;
+    const preferred = !isLeader && fitsSlot(w, pos);
+    if (preferred) preferredCount++;
+
+    const tInfo = collectHeroTalents(c, clones);
+    const tScore = heroTalentScore(tInfo, isLeader);
+    totalTalentScore += tScore;
+    if (!isLeader) {
+      totalHit += tInfo.hit;
+      totalDmg += tInfo.dmg;
+      totalHpPct += tInfo.hp;
+      totalDef += tInfo.def;
+      totalAtkGrowth += attackGrowth(orig, w);
+    }
+
+    const maxHp = H.maxHealth(c, clones);
+    const avail = healthy ? maxHp : H.availableHp(c, maxHp);
+    totalMaxHp += maxHp;
+
+    // Effective HP includes typed defence (~1/3 uptime against 3 weapon types) and ward/evasion
+    const ward = Gear.value(c.armour, "ward");
+    const eva = Gear.value(c.weapon, "evasion") + Gear.value(c.armour, "evasion");
+    const defFactor = 1 + (tInfo.def / 3 + eva) / 140 + ward / 100;
+    const effHp = avail * defFactor;
+    totalEffHp += isLeader ? effHp * 0.25 : effHp;
+
+    let dps = 0;
+    if (!isLeader && c.currentHp > 0) {
+      const base = Gear.stats(c.weapon, "weapon", c).base;
+      const attrAtk = B.effectiveAttr(c, ATK_ATTR[w]) + B.effectiveSkill(c, H.ATTACK_SKILLS[w]);
+      const dmgBonusPct = 10 * attrAtk + (preferred ? 50 : 0) + leadBonus + tInfo.dmg;
+      let dmg = base + Math.trunc((base * dmgBonusPct) / 100);
+      if (c.armour.level > 0 && c.armour.equipmentClass === w) {
+        dmg = Math.floor(dmg * (w === 3 ? 2 : 1.5));
+      }
+      const gearDmg = Gear.value(c.weapon, "damage") + Gear.value(c.armour, "fervor");
+      dmg = Math.floor((dmg * (100 + gearDmg)) / 100);
+      if (Gear.hasDemonEffect(c, 3)) dmg = Math.floor(dmg * 0.7 * 2.4); // AoE flame hits up to 4 targets
+      const crit = Gear.value(c.weapon, "crit");
+      const accRaw =
+        55 +
+        5 * (attrAtk - avgAtk) +
+        tInfo.hit +
+        Gear.value(c.weapon, "accuracy") +
+        B.setAccuracy(c) +
+        (Gear.hasDemonEffect(c, 3) ? -20 : 0);
+      const hitChance =
+        accRaw > 90
+          ? Math.min(99, 90 + (accRaw - 90) / 5)
+          : accRaw < 10
+            ? Math.max(1, 10 - (10 - accRaw) / 5)
+            : accRaw;
+      const speed = B.turnSpeed(c) / 100;
+      dps = dmg * (hitChance / 100) * (1 + crit / 100) * speed;
+      totalDps += dps;
+    }
+
+    perHero.set(orig.id, {
+      heroId: orig.id,
+      pos,
+      cls: w,
+      origCls: orig.weapon.equipmentClass,
+      origPos: orig.groupId === 1 ? orig.partyPosition : 0,
+      preferred,
+      maxHp,
+      dps: Math.round(dps),
+      talents: tInfo,
+      talentScore: tScore,
+      atkGrowth: isLeader ? 0 : attackGrowth(orig, w),
+      leadGrowth: leaderGrowth(orig),
+    });
+  }
+
+  // Lanchester-grounded combat score: DPS × EffHP^0.75 (naturally values Hit > Damage > HP > TypedDef
+  // and automatically scales +50% additive slot damage from +18% early to +4% late!)
+  const combatScore = totalDps * Math.pow(Math.max(1, totalEffHp), 0.75);
+  return {
+    leadBonus,
+    totalMaxHp,
+    totalDps: Math.round(totalDps),
+    preferredCount,
+    totalTalentScore,
+    totalHit,
+    totalDmg,
+    totalHpPct,
+    totalDef,
+    totalAtkGrowth,
+    combatScore,
+    perHero,
+  };
+}
+
+function permutations(arr) {
+  if (arr.length <= 1) return [arr.slice()];
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+    for (const sub of permutations(rest)) out.push([arr[i], ...sub]);
+  }
+  return out;
+}
+
+function combinations(arr, k) {
+  if (k === 0) return [[]];
+  if (arr.length < k) return [];
+  const out = [];
+  function rec(start, cur) {
+    if (cur.length === k) {
+      out.push(cur.slice());
+      return;
+    }
+    for (let i = start; i <= arr.length - (k - cur.length); i++) {
+      cur.push(arr[i]);
+      rec(i + 1, cur);
+      cur.pop();
+    }
+  }
+  rec(0, []);
+  return out;
+}
+
+function buildDiff(g, entries, metrics, { healthy = false } = {}) {
+  const active = W.crew(g).filter((h) => h.groupId === 1).sort((a, b) => a.partyPosition - b.partyPosition);
+  const baseEntries = active.map((h) => ({ hero: h, pos: h.partyPosition, cls: h.weapon.equipmentClass }));
+  const baseline = baseEntries.length ? evaluateFormationMetrics(baseEntries, { healthy }) : null;
+
+  const slotDetails = entries
+    .slice()
+    .sort((a, b) => a.pos - b.pos)
+    .map(({ hero, pos, cls }) => {
+      const m = metrics.perHero.get(hero.id);
+      const b = baseline?.perHero.get(hero.id) || null;
+      const prevKeys = new Set((b?.talents.list || []).map((x) => x.key));
+      const nextKeys = new Set((m?.talents.list || []).map((x) => x.key));
+      const gained = (m?.talents.list || []).filter((x) => !prevKeys.has(x.key));
+      const lost = (b?.talents.list || []).filter((x) => !nextKeys.has(x.key));
+      return {
+        heroId: hero.id,
+        hero,
+        pos,
+        targetClass: cls,
+        origClass: hero.weapon.equipmentClass,
+        origPos: hero.groupId === 1 ? hero.partyPosition : 0,
+        classChanged: cls !== hero.weapon.equipmentClass,
+        hasGear: !!(hero.weapon?.id || hero.armour?.id || hero.weapon?.level > 0 || hero.armour?.level > 0),
+        preferred: m.preferred,
+        maxHp: m.maxHp,
+        hpDelta: b ? m.maxHp - b.maxHp : 0,
+        dps: m.dps,
+        talents: m.talents,
+        gainedTalents: gained,
+        lostTalents: lost,
+        atkGrowth: m.atkGrowth,
+        leadGrowth: m.leadGrowth,
+      };
+    });
+
+  const changed =
+    slotDetails.length !== active.length ||
+    slotDetails.some((s) => s.origPos !== s.pos || s.classChanged);
+
+  return {
+    partyId: g.selected,
+    slots: slotDetails,
+    metrics,
+    baseline,
+    changed,
+    hpDelta: baseline ? metrics.totalMaxHp - baseline.totalMaxHp : 0,
+    leadDelta: baseline ? metrics.leadBonus - baseline.leadBonus : metrics.leadBonus,
+    dpsDelta: baseline ? metrics.totalDps - baseline.totalDps : metrics.totalDps,
+  };
+}
+
+export function planSmartNow(g, { useReserve = false, allowOffSlot = false } = {}) {
+  const roster = W.crew(g);
+  const pool = useReserve ? roster : roster.filter((h) => h.groupId === 1);
+  if (!pool.length) return null;
+  const count = Math.min(5, pool.length);
+  const hasLeaderSlot = count === 5;
+  const fighterSlots = hasLeaderSlot ? 4 : count;
+
+  const maxPreferredFor = (fighters) => {
+    let bestP = 0;
+    for (const ord of permutations(fighters)) {
+      let c = 0;
+      for (let i = 0; i < ord.length; i++) if (fitsSlot(ord[i].weapon.equipmentClass, i + 1)) c++;
+      if (c > bestP) bestP = c;
+      if (bestP === fighters.length) break;
+    }
+    return bestP;
+  };
+
+  const isBetter = (cand, best) => {
+    if (!best) return true;
+    if (Math.abs(cand.m.combatScore - best.m.combatScore) > 1e-6) {
+      return cand.m.combatScore > best.m.combatScore;
+    }
+    if (cand.m.preferredCount !== best.m.preferredCount) {
+      return cand.m.preferredCount > best.m.preferredCount;
+    }
+    return cand.kept > best.kept;
+  };
+
+  const evalTeamGroup = (fighters, leader) => {
+    const reqPref = allowOffSlot ? 0 : maxPreferredFor(fighters);
+    for (const ord of permutations(fighters)) {
+      if (!allowOffSlot) {
+        let pc = 0;
+        for (let i = 0; i < ord.length; i++) if (fitsSlot(ord[i].weapon.equipmentClass, i + 1)) pc++;
+        if (pc < reqPref) continue;
+      }
+      const entries = ord.map((h, i) => ({ hero: h, pos: i + 1, cls: h.weapon.equipmentClass }));
+      if (leader) entries.push({ hero: leader, pos: 5, cls: leader.weapon.equipmentClass });
+      const m = evaluateFormationMetrics(entries, { healthy: false });
+      const kept = entries.filter((e) => e.hero.groupId === 1 && e.hero.partyPosition === e.pos).length;
+      const cand = { entries, m, kept };
+      if (isBetter(cand, best)) best = cand;
+    }
+  };
+
+  let best = null;
+  if (pool.length <= 5) {
+    if (hasLeaderSlot) {
+      for (const leader of pool) {
+        evalTeamGroup(pool.filter((h) => h.id !== leader.id), leader);
+      }
+    } else {
+      evalTeamGroup(pool, null);
+    }
+  } else {
+    // Shortlist leaders & fighters to stay <20ms even for 30+ heroes
+    const leaderPool = pool
+      .slice()
+      .sort((a, b) => Number(severe(a)) - Number(severe(b)) || H.commandBonus(b) - H.commandBonus(a) || b.level - a.level)
+      .slice(0, 2);
+    const soloPower = (h) => {
+      if (severe(h)) return -1e6;
+      const w = h.weapon.equipmentClass;
+      const base = Gear.stats(h.weapon, "weapon", h).base;
+      const attrAtk = B.effectiveAttr(h, ATK_ATTR[w]) + B.effectiveSkill(h, H.ATTACK_SKILLS[w]);
+      const setM = h.armour.level > 0 && h.armour.equipmentClass === w ? (w === 3 ? 2 : 1.5) : 1;
+      const dmg = base * (1 + (10 * attrAtk) / 100) * setM * (B.turnSpeed(h) / 100);
+      const hp = H.availableHp(h, H.maxHealth(h, [h]));
+      return dmg * Math.pow(Math.max(1, hp), 0.65);
+    };
+    const fighterSet = new Set();
+    const sortedFighters = pool.slice().sort((a, b) => soloPower(b) - soloPower(a));
+    for (const h of sortedFighters.slice(0, 6)) fighterSet.add(h);
+    for (const cls of [1, 2, 3]) {
+      for (const h of sortedFighters.filter((x) => x.weapon.equipmentClass === cls).slice(0, 2)) {
+        if (fighterSet.size < 8) fighterSet.add(h);
+      }
+    }
+    const fighterPool = [...fighterSet];
+    for (const leader of leaderPool) {
+      const rest = fighterPool.filter((h) => h.id !== leader.id);
+      for (const group of combinations(rest, fighterSlots)) {
+        evalTeamGroup(group, leader);
+      }
+    }
+  }
+  if (!best) return null;
+  return {
+    mode: "now",
+    useReserve,
+    allowOffSlot,
+    ...buildDiff(g, best.entries, best.m, { healthy: false }),
+  };
+}
+
+const LEGAL_SLOT_TEMPLATES = {
+  1: [[1]],
+  2: [[1, 1], [1, 2]],
+  3: [[1, 1, 2], [1, 1, 3], [1, 2, 2], [1, 2, 3]],
+  4: [[1, 1, 2, 3], [1, 1, 3, 3], [1, 2, 2, 3], [1, 2, 3, 3]],
+};
+
+export function planSmartPotential(g, { useReserve = false, allowOffSlot = false } = {}) {
+  const roster = W.crew(g);
+  const pool = useReserve ? roster : roster.filter((h) => h.groupId === 1);
+  if (!pool.length) return null;
+  const count = Math.min(5, pool.length);
+  const hasLeaderSlot = count === 5;
+  const fighterSlots = hasLeaderSlot ? 4 : count;
+
+  // Step 1: Pick leader strictly by leadership.expingPlus, tie-break by leadership.expingMinus.
+  // If multiple heroes tie on BOTH plus & minus, keep the one with weaker max attack growth as leader
+  // so stronger attackers stay available for frontline slots 1-4.
+  const maxAtkG = (h) => Math.max(attackGrowth(h, 1), attackGrowth(h, 2), attackGrowth(h, 3));
+  let leader = null;
+  let rest = pool;
+  if (hasLeaderSlot) {
+    const sortedLeaders = pool.slice().sort((a, b) => {
+      const la = leaderGrowth(a), lb = leaderGrowth(b);
+      if (lb.plus !== la.plus) return lb.plus - la.plus;
+      if (lb.minus !== la.minus) return lb.minus - la.minus;
+      const ma = maxAtkG(a), mb = maxAtkG(b);
+      if (ma !== mb) return ma - mb;
+      const aLead = a.groupId === 1 && a.partyPosition === 5 ? 1 : 0;
+      const bLead = b.groupId === 1 && b.partyPosition === 5 ? 1 : 0;
+      return bLead - aLead || a.id - b.id;
+    });
+    leader = sortedLeaders[0];
+    rest = pool.filter((h) => h.id !== leader.id);
+  }
+
+  // Step 2 & 3: Assign 4 fighters + classes strictly by attack (expingPlus + expingMinus), ZERO attr!
+  // Then Stage 2 optimizes slot positions for talents (Hit > Damage > HP > TypedDef), including Leader slot 5 adjacency.
+  const evalAssignment = (entries) => {
+    const m = evaluateFormationMetrics(entries, { healthy: true, prospectiveArmour: true });
+    const classChanges = entries.filter((e) => e.pos < 5 && e.cls !== e.hero.weapon.equipmentClass).length;
+    const kept = entries.filter((e) => e.hero.groupId === 1 && e.hero.partyPosition === e.pos).length;
+    // When allowOffSlot is checked, +50% additive slot damage is worth 50*1.2 = 60 talent points;
+    // an off-slot swap wins whenever its extra talents strictly exceed 60 points.
+    const stage2Score = allowOffSlot
+      ? m.preferredCount * 60 + m.totalTalentScore
+      : m.totalTalentScore;
+    return { entries, m, growth: m.totalAtkGrowth, stage2Score, classChanges, kept };
+  };
+
+  const isBetterPot = (cand, best) => {
+    if (!best) return true;
+    if (cand.growth !== best.growth) return cand.growth > best.growth;
+    if (Math.abs(cand.stage2Score - best.stage2Score) > 1e-6) {
+      return cand.stage2Score > best.stage2Score;
+    }
+    if (cand.m.preferredCount !== best.m.preferredCount) {
+      return cand.m.preferredCount > best.m.preferredCount;
+    }
+    if (cand.classChanges !== best.classChanges) {
+      return cand.classChanges < best.classChanges;
+    }
+    return cand.kept > best.kept;
+  };
+
+  let best = null;
+  const leaderEntry = leader ? [{ hero: leader, pos: 5, cls: leader.weapon.equipmentClass }] : [];
+
+  if (!allowOffSlot) {
+    // Check all legal preferred-slot templates so we never stack 4 archers without slots!
+    const templates = LEGAL_SLOT_TEMPLATES[fighterSlots] || [];
+    // Shortlist per class (top 6 by attackGrowth, tie-breaking by self-talent density & current class)
+    const selfTalentWeight = (h) =>
+      (h.talentList || []).reduce((s, tl) => {
+        if (!tl?.bonusLevel) return s;
+        const w = tl.bonusType === 2 ? 4 : tl.bonusType === 1 ? 1.2 : tl.bonusType === 4 ? 0.5 : 0.25;
+        return s + H.talentAmount(tl.bonusType, tl.bonusLevel) * w;
+      }, 0);
+    const byClass = [null, 1, 2, 3].map((cls) =>
+      cls
+        ? rest
+            .slice()
+            .sort(
+              (a, b) =>
+                attackGrowth(b, cls) - attackGrowth(a, cls) ||
+                selfTalentWeight(b) - selfTalentWeight(a) ||
+                Number(b.weapon.equipmentClass === cls) - Number(a.weapon.equipmentClass === cls) ||
+                a.id - b.id,
+            )
+            .slice(0, Math.min(rest.length, 6))
+        : [],
+    );
+
+    let maxGrowthFound = -1;
+    for (const tpl of templates) {
+      // Exact branch-and-bound assignment of `fighterSlots` distinct heroes to `tpl`
+      const maxPerPos = tpl.map((cls) => (byClass[cls][0] ? attackGrowth(byClass[cls][0], cls) : 0));
+      const suffixMax = Array(fighterSlots + 1).fill(0);
+      for (let i = fighterSlots - 1; i >= 0; i--) suffixMax[i] = suffixMax[i + 1] + maxPerPos[i];
+
+      const chosen = [];
+      const used = new Set();
+      const dfs = (slotIdx, curSum) => {
+        if (curSum + suffixMax[slotIdx] < maxGrowthFound) return;
+        if (slotIdx === fighterSlots) {
+          if (curSum < maxGrowthFound) return;
+          maxGrowthFound = curSum;
+          const entries = [
+            ...chosen.map((c, idx) => ({ hero: c.hero, pos: idx + 1, cls: c.cls })),
+            ...leaderEntry,
+          ];
+          const cand = evalAssignment(entries);
+          if (isBetterPot(cand, best)) best = cand;
+          return;
+        }
+        const cls = tpl[slotIdx];
+        for (const h of byClass[cls]) {
+          if (used.has(h.id)) continue;
+          used.add(h.id);
+          chosen.push({ hero: h, cls });
+          dfs(slotIdx + 1, curSum + attackGrowth(h, cls));
+          chosen.pop();
+          used.delete(h.id);
+        }
+      };
+      dfs(0, 0);
+    }
+  } else {
+    // allowOffSlot = true: each fighter may take any class (maximizing atkGrowth) and sit in any slot 1..4
+    const selfTalentWeight = (h) =>
+      (h.talentList || []).reduce((s, tl) => {
+        if (!tl?.bonusLevel) return s;
+        const w = tl.bonusType === 2 ? 4 : tl.bonusType === 1 ? 1.2 : tl.bonusType === 4 ? 0.5 : 0.25;
+        return s + H.talentAmount(tl.bonusType, tl.bonusLevel) * w;
+      }, 0);
+    const ranked = rest
+      .slice()
+      .sort((a, b) => maxAtkG(b) - maxAtkG(a) || selfTalentWeight(b) - selfTalentWeight(a) || a.id - b.id);
+    const topPool = ranked.slice(0, Math.min(ranked.length, 9));
+    let maxGrowthFound = -1;
+    for (const group of combinations(topPool, fighterSlots)) {
+      const gSum = group.reduce((s, h) => s + maxAtkG(h), 0);
+      if (gSum < maxGrowthFound) continue;
+      maxGrowthFound = gSum;
+      // For each hero in group, allow all classes achieving their max attack growth
+      const classChoices = group.map((h) => {
+        const mx = maxAtkG(h);
+        return [1, 2, 3].filter((c) => attackGrowth(h, c) === mx);
+      });
+      const classCombos = [];
+      const genC = (idx, cur) => {
+        if (idx === group.length) {
+          classCombos.push(cur.slice());
+          return;
+        }
+        for (const c of classChoices[idx]) {
+          cur.push(c);
+          genC(idx + 1, cur);
+          cur.pop();
+        }
+      };
+      genC(0, []);
+      for (const cc of classCombos) {
+        const pairs = group.map((h, i) => ({ hero: h, cls: cc[i] }));
+        for (const ord of permutations(pairs)) {
+          const entries = [
+            ...ord.map((x, idx) => ({ hero: x.hero, pos: idx + 1, cls: x.cls })),
+            ...leaderEntry,
+          ];
+          const cand = evalAssignment(entries);
+          if (isBetterPot(cand, best)) best = cand;
+        }
+      }
+    }
+  }
+
+  if (!best) return null;
+  const diff = buildDiff(g, best.entries, best.m, { healthy: true });
+  const gearStrippedHeroes = diff.slots.filter((s) => s.classChanged && s.hasGear);
+  const noForgeInWorld = !Gear.maximum(g);
+  const notInTown = !Gear.inTown(g);
+  const equipmentLocked = Gear.equipmentLocked(g, g.selected);
+  return {
+    mode: "potential",
+    useReserve,
+    allowOffSlot,
+    ...diff,
+    gearStrippedHeroes,
+    noForgeInWorld,
+    notInTown,
+    equipmentLocked,
+  };
+}
+
+// Algorithm 3: Combat Trial — incremental Branch-and-Bound Top-3 ceiling search over all k! permutations
+export function createCombatSearch(g, { trials = 10 } = {}) {
+  const pid = g.selected;
+  const active = W.crew(g)
+    .filter((h) => h.groupId === 1)
+    .sort((a, b) => a.partyPosition - b.partyPosition);
+  const cleanTrials = Math.max(5, Math.min(30, Math.trunc(Number(trials) || 10)));
+  if (active.length < 2) {
+    return {
+      total: 0,
+      index: 0,
+      done: true,
+      trials: cleanTrials,
+      currentCeiling: 0,
+      top3: [],
+      step() {
+        return { done: true, index: 0, total: 0, currentCeiling: 0, top3: [] };
+      },
+    };
+  }
+
+  const keyOf = (ord) => ord.map((h) => h.id).join(",");
+  const allPerms = permutations(active);
+  const seen = new Set();
+  const queue = [];
+  const pushUnique = (ord) => {
+    if (!ord || ord.length !== active.length) return;
+    const k = keyOf(ord);
+    if (seen.has(k)) return;
+    seen.add(k);
+    queue.push(ord);
+  };
+
+  // Seed best heuristics first so branch-and-bound cutoff rises immediately!
+  pushUnique(active);
+  const smartNow = planSmartNow(g, { useReserve: false, allowOffSlot: false });
+  if (smartNow?.slots) pushUnique(smartNow.slots.map((s) => s.hero));
+  const smartOff = planSmartNow(g, { useReserve: false, allowOffSlot: true });
+  if (smartOff?.slots) pushUnique(smartOff.slots.map((s) => s.hero));
+  const legacyPlan = plan(g);
+  if (legacyPlan?.length === active.length) pushUnique(legacyPlan);
+  for (const ord of allPerms) pushUnique(ord);
+
+  const makeHealthyTeam = (ord) =>
+    ord.map((h, i) => {
+      const c = structuredClone(h);
+      c.groupId = 1;
+      c.partyPosition = i + 1;
+      c.health.damage = 0;
+      c.health.bonusDamage = 0;
+      delete c.health.peakDebt;
+      return c;
+    });
+
+  const runTrials = (team, lvl, k, stopOnFail = true) => {
+    let wins = 0;
+    for (let i = 0; i < k; i++) {
+      const seed = i < 10 ? 17533 + 1107 * i : 49157 + 2713 * (i - 10);
+      const state = { seed };
+      const rng = () => W.random(state);
+      const b = B.createBattle(team, lvl, { partyId: pid, rng });
+      for (let j = 0; j < 180 && b.status === "active"; j++) {
+        B.takeAction(b, "auto", null, rng);
+      }
+      if (b.status === "victory") wins++;
+      else if (stopOnFail) return { ok: false, wins };
+    }
+    return { ok: wins === k, wins };
+  };
+
+  const findCeiling = (ord, minAllowed) => {
+    const team = makeHealthyTeam(ord);
+    const probeLo = Math.max(1, minAllowed);
+    if (!runTrials(team, probeLo, cleanTrials, true).ok) {
+      return minAllowed <= 1 ? { ceiling: 0, nextWins: runTrials(team, 1, cleanTrials, false).wins } : null;
+    }
+    let lo = probeLo;
+    let step = Math.max(8, Math.round(lo * 0.15));
+    let hi = Math.min(2000, lo + step);
+    const fastK = Math.min(cleanTrials, 4);
+    while (hi < 2000 && runTrials(team, hi, fastK, true).ok) {
+      lo = hi;
+      step *= 2;
+      hi = Math.min(2000, lo + step);
+    }
+    if (hi === 2000 && runTrials(team, 2000, cleanTrials, true).ok) {
+      return { ceiling: 2000, nextWins: cleanTrials };
+    }
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const k = hi - lo <= 6 ? cleanTrials : fastK;
+      if (runTrials(team, mid, k, true).ok) lo = mid;
+      else hi = mid - 1;
+    }
+    while (lo >= probeLo && !runTrials(team, lo, cleanTrials, true).ok) lo--;
+    if (lo < probeLo) return null;
+    const nextWins = lo < 2000 ? runTrials(team, lo + 1, cleanTrials, false).wins : cleanTrials;
+    return { ceiling: lo, nextWins };
+  };
+
+  let index = 0;
+  let currentCeiling = 0;
+  let currentKey = keyOf(active);
+  const top3 = [];
+
+  const insertTop = (ord, res) => {
+    const entries = ord.map((h, i) => ({ hero: h, pos: i + 1, cls: h.weapon.equipmentClass }));
+    const metrics = evaluateFormationMetrics(entries, { healthy: true });
+    const k = keyOf(ord);
+    top3.push({
+      key: k,
+      isCurrent: k === currentKey,
+      ceiling: res.ceiling,
+      failedAt: res.ceiling < 2000 ? res.ceiling + 1 : null,
+      nextWins: res.nextWins,
+      trials: cleanTrials,
+      preferredCount: metrics.preferredCount,
+      metrics,
+      slots: entries.map(({ hero, pos, cls }) => {
+        const hm = metrics.perHero.get(hero.id);
+        return {
+          heroId: hero.id,
+          hero,
+          pos,
+          targetClass: cls,
+          origPos: hero.partyPosition,
+          preferred: hm.preferred,
+          talents: hm.talents,
+          maxHp: hm.maxHp,
+        };
+      }),
+    });
+    top3.sort(
+      (a, b) =>
+        b.ceiling - a.ceiling ||
+        b.nextWins - a.nextWins ||
+        b.preferredCount - a.preferredCount ||
+        Number(b.isCurrent) - Number(a.isCurrent),
+    );
+    if (top3.length > 3) top3.length = 3;
+  };
+
+  return {
+    partyId: pid,
+    total: queue.length,
+    trials: cleanTrials,
+    get index() { return index; },
+    get done() { return index >= queue.length; },
+    get currentCeiling() { return currentCeiling; },
+    get top3() { return top3; },
+    step() {
+      if (index >= queue.length) {
+        return { done: true, index, total: queue.length, currentCeiling, top3 };
+      }
+      const ord = queue[index];
+      const isBaseline = index === 0;
+      const minAllowed = isBaseline || top3.length < 3 ? 1 : top3[2].ceiling;
+      const res = findCeiling(ord, minAllowed);
+      if (isBaseline) currentCeiling = res ? res.ceiling : 0;
+      if (res) insertTop(ord, res);
+      index++;
+      return { done: index >= queue.length, index, total: queue.length, currentCeiling, top3 };
+    },
+  };
 }
 export function attributes(h) {
   let scores = [1, 2, 3].map((n) => H.weaponRating(h, n)),

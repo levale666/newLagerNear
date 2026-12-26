@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15gc";
+export const VERSION = "0.15ha";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -7213,4 +7213,85 @@ export function castRestoreVeil(g, offer = {}) {
     "The Veil world has been restored! The Age of Chaos begins.",
     { kind: "veil", epochEvent: ev },
   );
+}
+
+export function applySmartFormation(g, spec) {
+  if (!g || !spec || !Array.isArray(spec.slots) || !spec.slots.length) {
+    return refusal("stage");
+  }
+  if (unfinishedBattle(g)) return refusal("active");
+  const pid = spec.partyId ?? g.selected;
+  const p = g.parties.find((q) => q.id === pid);
+  if (!p) return refusal("stage");
+  const roster = crew(g, p.id);
+  const byId = new Map(roster.map((h) => [h.id, h]));
+  const usedIds = new Set();
+  const usedPos = new Set();
+  for (const s of spec.slots) {
+    const h = byId.get(s.heroId);
+    const pos = Math.trunc(Number(s.pos));
+    if (!h || usedIds.has(h.id) || pos < 1 || pos > 5 || usedPos.has(pos)) {
+      return refusal("stage");
+    }
+    if (s.targetClass != null && ![1, 2, 3].includes(s.targetClass)) {
+      return refusal("stage");
+    }
+    usedIds.add(h.id);
+    usedPos.add(pos);
+  }
+  const hasClassChange = spec.slots.some(
+    (s) => s.targetClass && s.targetClass !== byId.get(s.heroId).weapon.equipmentClass,
+  );
+  if (hasClassChange && Gear.equipmentLocked(g, p.id)) {
+    return refusal("active");
+  }
+  let changedSlots = 0;
+  let changedClasses = 0;
+  let unequipped = 0;
+  for (const h of roster) {
+    if (!usedIds.has(h.id) && (h.groupId === 1 || h.partyPosition !== 0)) {
+      h.groupId = 0;
+      h.partyPosition = 0;
+      changedSlots++;
+    }
+  }
+  for (const s of spec.slots) {
+    const h = byId.get(s.heroId);
+    const pos = Math.trunc(Number(s.pos));
+    if (h.groupId !== 1 || h.partyPosition !== pos) changedSlots++;
+    h.groupId = 1;
+    h.partyPosition = pos;
+    if (s.targetClass && s.targetClass !== h.weapon.equipmentClass) {
+      changedClasses++;
+      if (h.weapon?.id) {
+        g.forge.store.push(h.weapon);
+        unequipped++;
+      }
+      if (h.armour?.id) {
+        g.forge.store.push(h.armour);
+        unequipped++;
+      }
+      h.weapon = { level: 0, equipmentClass: s.targetClass };
+      h.armour = { level: 0, equipmentClass: 0 };
+    }
+  }
+  syncHealth(crew(g, p.id));
+  const ruParts = ["Строй отряда обновлён."];
+  const enParts = ["Company formation updated."];
+  if (changedClasses) {
+    ruParts.push("Сменено классов: " + changedClasses + ".");
+    enParts.push("Classes changed: " + changedClasses + ".");
+  }
+  if (unequipped) {
+    ruParts.push("Снятое снаряжение (" + unequipped + ") отправлено на Склад.");
+    enParts.push("Unequipped gear (" + unequipped + ") moved to Storage.");
+  }
+  return {
+    ok: true,
+    changedSlots,
+    changedClasses,
+    unequipped,
+    ru: ruParts.join(" "),
+    en: enParts.join(" "),
+  };
 }
