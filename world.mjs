@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ji";
+export const VERSION = "0.15jj";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -5814,10 +5814,11 @@ function endDay(g) {
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===worldNumber(g) && e.kind==="siege"));
   musterMilitia(g);
   veilTurn(g);
-  if (g.epoch === 2) checkEpochTransitions(g);
   if (!g.finished) spawnerTurn(g);
   if (g.finished || g.epoch === 3) {
     tearTurn(g);
+    // Finish the Empire's Veil and Tear turns before switching to Chaos.
+    if (g.epoch === 2) checkEpochTransitions(g);
     let names;
     kingdomsTurn(g, {
       valid,
@@ -7213,10 +7214,6 @@ export function enterChaos(g, cause = "empire") {
   g.closed = 0;
   g.crisis = null;
   if (g.shadow) g.shadow.nextBossAt = 0;
-  for (let i = 0; i < (g.veil?.length || 0); i++) {
-    if ((g.veil[i] || 0) <= 0) g.veil[i] = 1;
-  }
-  spawnTear(g, true);
   const heg = g.hegemonName ? { ...g.hegemonName } : null;
   g.pendingEpochEvent = {
     type: cause === "empire" ? "chaosEmpire" : "chaosRitual",
