@@ -46,6 +46,7 @@ import {
   plannerDialog,
   groupBattleDialog,
   groupForecastBadge,
+  groupActionCell,
   prepareDialog,
   battleView,
   battleReport,
@@ -2396,14 +2397,14 @@ function action(value) {
       const mode = arg === "bottom" ? "bottom" : "top";
       const gb = g?.groupBattle;
       if (!gb || gb.finishedDefeat) return;
-      const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
-      if (active.length < 2) return;
+      const pending = gb.members.filter((m) => m.status === "pending");
+      if (pending.length < 2) return;
       const enemy = gb.isArmy
         ? (g.armies || []).find((q) => q.id === gb.enemyId)
         : g.enemies.find((q) => q.id === gb.enemyId);
       const runId = ++gbAutoBalanceRunId;
       clearTimeout(gbForecastTimer);
-      const order = mode === "bottom" ? [...active].reverse() : [...active];
+      const order = mode === "bottom" ? [...pending].reverse() : [...pending];
       const progBox = dialog.querySelector("[data-gb-progress]");
       const progText = dialog.querySelector("[data-gb-progress-text]");
       const progPct = dialog.querySelector("[data-gb-progress-pct]");
@@ -2432,6 +2433,11 @@ function action(value) {
         let pool = gb.remaining;
         const assigned = new Map();
         for (let i = 0; i < order.length; i++) {
+          const m = order[i];
+          if (pool <= 0) {
+            assigned.set(m.partyId, 0);
+            continue;
+          }
           await new Promise((r) => setTimeout(r, 0));
           if (
             runId !== gbAutoBalanceRunId ||
@@ -2441,7 +2447,6 @@ function action(value) {
           ) {
             return;
           }
-          const m = order[i];
           const pObj = g.parties.find((q) => q.id === m.partyId);
           const pLabel = pObj ? W.partyName(pObj, lang) : "#" + m.partyId;
           setProgress(
@@ -2464,16 +2469,14 @@ function action(value) {
             return;
           }
           const leftCount = order.length - 1 - i;
-          const maxAllowed = Math.max(1, pool - leftCount);
-          let take = 1;
-          if (maxAllowed <= 1) {
-            take = 1;
-          } else if (mode === "bottom" && leftCount === 0) {
+          const maxAllowed = pool;
+          let take = 0;
+          if (mode === "bottom" && leftCount === 0) {
             // Topmost (strongest) company receives whatever remains in bottom-up mode
             take = maxAllowed;
           } else {
             take = Math.max(
-              1,
+              0,
               Math.min(maxAllowed, T.findSafeGroupSlice(g, m.partyId, maxAllowed, enemy)),
             );
           }
@@ -2489,8 +2492,8 @@ function action(value) {
           return;
         }
         if (pool > 0) {
-          const topId = active[0].partyId;
-          assigned.set(topId, (assigned.get(topId) || 1) + pool);
+          const topId = pending[0].partyId;
+          assigned.set(topId, (assigned.get(topId) || 0) + pool);
         }
         W.applyGroupSlices(g, assigned);
         persist();
@@ -2499,13 +2502,18 @@ function action(value) {
           order.length,
           t("Автобаланс завершён", "Auto-balance complete"),
         );
-        for (const m of active) {
+        const next = W.nextGroupFighter(g, gb);
+        for (const m of pending) {
+          const row = dialog.querySelector('[data-gb-row="' + m.partyId + '"]');
           const sEl = dialog.querySelector('[data-gb-slider="' + m.partyId + '"]');
           const oEl = dialog.querySelector('[data-gb-val="' + m.partyId + '"]');
           const cell = dialog.querySelector('[data-gb-forecast="' + m.partyId + '"]');
+          const actCell = row?.querySelector(".gb-col-act");
+          if (row) row.classList.toggle("is-next", !!(next && next.partyId === m.partyId));
           if (sEl) sEl.value = String(m.slice);
           if (oEl) oEl.textContent = String(m.slice);
           if (cell) cell.innerHTML = groupForecastBadge(g, m.partyId, m.slice);
+          if (actCell) actCell.innerHTML = groupActionCell(g, m, next);
         }
         setBusy(false);
         setTimeout(() => {
@@ -4166,18 +4174,27 @@ document.addEventListener("input", (e) => {
   if (input.dataset.gbSlider && g?.groupBattle) {
     const pid = Number(input.dataset.gbSlider);
     if (W.adjustGroupSlider(g, pid, input.value)) {
+      const next = W.nextGroupFighter(g, g.groupBattle);
       for (const m of g.groupBattle.members) {
         if (m.status !== "pending") continue;
+        const row = dialog.querySelector('[data-gb-row="' + m.partyId + '"]');
         const sEl = dialog.querySelector('[data-gb-slider="' + m.partyId + '"]');
         const oEl = dialog.querySelector('[data-gb-val="' + m.partyId + '"]');
+        const actCell = row?.querySelector(".gb-col-act");
+        if (row) row.classList.toggle("is-next", !!(next && next.partyId === m.partyId));
         if (sEl && sEl !== input) sEl.value = String(m.slice);
         if (oEl) oEl.textContent = String(m.slice);
+        if (actCell) actCell.innerHTML = groupActionCell(g, m, next);
+        if (m.slice <= 0) {
+          const cell = dialog.querySelector('[data-gb-forecast="' + m.partyId + '"]');
+          if (cell) cell.innerHTML = groupForecastBadge(g, m.partyId, 0);
+        }
       }
       clearTimeout(gbForecastTimer);
       gbForecastTimer = setTimeout(() => {
         if (ui.modal !== "groupBattle" || !g?.groupBattle) return;
         for (const m of g.groupBattle.members) {
-          if (m.status !== "pending" || m.slice <= 0) continue;
+          if (m.status !== "pending") continue;
           const cell = dialog.querySelector('[data-gb-forecast="' + m.partyId + '"]');
           if (cell) cell.innerHTML = groupForecastBadge(g, m.partyId, m.slice);
         }

@@ -283,12 +283,14 @@ export function estimateParty(g, partyId, enemyLevel, enemy = null) {
   return remember(key, { n, wins, pending, invalid });
 }
 export function findSafeGroupSlice(g, partyId, maxLevel, enemy = null) {
-  const cap = Math.min(2000, Math.max(1, Math.floor(Number(maxLevel) || 1)));
+  const rawMax = Math.floor(Number(maxLevel) || 0);
+  if (rawMax <= 0) return 0;
+  const cap = Math.min(2000, rawMax);
   const p = g.parties.find((q) => q.id === partyId);
-  if (!p) return 1;
+  if (!p) return 0;
   const team = ranks(g, p);
   const invalid = B.validateFormation(team, partyId).error;
-  if (invalid) return 1;
+  if (invalid) return 0;
   const kingdomArmy = !!(enemy?.factionId > 0);
   const victories = enemy?.victories || 0;
 
@@ -327,7 +329,8 @@ export function findSafeGroupSlice(g, partyId, maxLevel, enemy = null) {
 
   // Fast path: check full cap with high confidence (40 trials)
   if (isSafe100(cap, 40)) return cap;
-  if (cap <= 1 || !isSafe100(1, 16)) return 1;
+  if (!isSafe100(1, 16)) return 0;
+  if (cap <= 1) return 1;
 
   // Binary search for upper 100% boundary (8 trials far, 16 trials near boundary, then 40-trial edge verification)
   let lo = 1,

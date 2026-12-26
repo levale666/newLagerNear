@@ -866,6 +866,35 @@ export function groupForecastBadge(g, partyId, slice) {
     "</span>"
   );
 }
+export function groupActionCell(g, m, next) {
+  if (!m) return "";
+  if (m.status === "won") {
+    return (
+      '<span class="gb-status gb-status-won">' +
+      t("Бой закончен · Победа", "Fight done · Victory") +
+      "</span>"
+    );
+  }
+  if (m.status === "lost") {
+    return (
+      '<span class="gb-status gb-status-lost">' +
+      t("Поражение", "Defeat") +
+      "</span>"
+    );
+  }
+  if (m.slice > 0) {
+    return next && next.partyId === m.partyId
+      ? btn("groupFight:" + m.partyId, t("В бой", "Battle"), "swords", "primary")
+      : '<span class="gb-status gb-status-wait">' +
+          t("Ждёт очереди", "Waiting turn") +
+          "</span>";
+  }
+  return (
+    '<span class="gb-status gb-status-wait">' +
+    t("В резерве", "Standby") +
+    "</span>"
+  );
+}
 export function groupBattleDialog(g) {
   const gb = g.groupBattle;
   if (!gb) return "";
@@ -873,11 +902,9 @@ export function groupBattleDialog(g) {
     ? (g.armies || []).find((q) => q.id === gb.enemyId)
     : g.enemies.find((q) => q.id === gb.enemyId);
   const next = W.nextGroupFighter(g, gb);
-  const activePending = gb.members.filter(
-    (m) => m.status === "pending" && m.slice > 0,
-  );
-  const canSlide = !gb.finishedDefeat && activePending.length >= 2;
-  const maxFor = () => Math.max(1, gb.remaining - (activePending.length - 1));
+  const pending = gb.members.filter((m) => m.status === "pending");
+  const canSlide = !gb.finishedDefeat && pending.length >= 2;
+  const maxFor = () => Math.max(1, gb.remaining);
   const rows = gb.members
     .map((m) => {
       const p = g.parties.find((q) => q.id === m.partyId);
@@ -891,7 +918,7 @@ export function groupBattleDialog(g) {
       const isNext = !!(next && next.partyId === m.partyId);
       let chanceHtml = '<span class="gb-chance gb-risk-4">—</span>';
       let sliderHtml = '<span class="gb-muted">—</span>';
-      let actHtml = "";
+      const actHtml = groupActionCell(g, m, next);
       if (m.status === "won") {
         chanceHtml =
           '<span class="gb-chance gb-won">' +
@@ -899,24 +926,19 @@ export function groupBattleDialog(g) {
           "</span>";
         sliderHtml =
           '<span class="gb-defeated-slice">−' + m.defeatedSlice + "</span>";
-        actHtml =
-          '<span class="gb-status gb-status-won">' +
-          t("Бой закончен · Победа", "Fight done · Victory") +
-          "</span>";
       } else if (m.status === "lost") {
         chanceHtml =
           '<span class="gb-chance gb-lost">' +
           t("Поражение", "Defeat") +
           "</span>";
         sliderHtml = '<span class="gb-muted">—</span>';
-        actHtml =
-          '<span class="gb-status gb-status-lost">' +
-          t("Поражение", "Defeat") +
-          "</span>";
-      } else if (m.slice > 0) {
-        chanceHtml = groupForecastBadge(g, p.id, m.slice);
+      } else {
+        chanceHtml =
+          m.slice > 0
+            ? groupForecastBadge(g, p.id, m.slice)
+            : '<span class="gb-chance gb-risk-4">—</span>';
         sliderHtml = canSlide
-          ? '<div class="gb-slider-wrap"><input type="range" class="gb-slider" min="1" max="' +
+          ? '<div class="gb-slider-wrap"><input type="range" class="gb-slider" min="0" max="' +
             maxFor() +
             '" step="1" value="' +
             m.slice +
@@ -932,21 +954,6 @@ export function groupBattleDialog(g) {
             '">' +
             m.slice +
             "</output></div>";
-        actHtml = isNext
-          ? btn(
-              "groupFight:" + p.id,
-              t("В бой", "Battle"),
-              "swords",
-              "primary",
-            )
-          : '<span class="gb-status gb-status-wait">' +
-            t("Ждёт очереди", "Waiting turn") +
-            "</span>";
-      } else {
-        actHtml =
-          '<span class="gb-status gb-status-wait">' +
-          t("В резерве", "Standby") +
-          "</span>";
       }
       return (
         '<div class="gb-row' +

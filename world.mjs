@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15je";
+export const VERSION = "0.15jf";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -6126,48 +6126,78 @@ export function nextGroupFighter(g, gb = g.groupBattle) {
   const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
   return active.length ? active[active.length - 1] : null;
 }
+function allocateZeroAllowed(total, items, weightFn) {
+  const n = items.length;
+  if (!n || total <= 0) {
+    for (const item of items) item.slice = 0;
+    return;
+  }
+  const weights = items.map((item) => Math.max(1, weightFn(item)));
+  const sumW = weights.reduce((a, b) => a + b, 0);
+  const raw = weights.map((w) => (total * w) / sumW);
+  const floors = raw.map((v) => Math.floor(v));
+  let rem = total - floors.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((v, i) => ({ i, frac: v - floors[i] }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; k < rem; k++) floors[order[k].i]++;
+  for (let i = 0; i < n; i++) items[i].slice = floors[i];
+}
 export function adjustGroupSlider(g, partyId, rawValue) {
   const gb = g?.groupBattle;
   if (!gb || gb.finishedDefeat) return false;
-  const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
-  if (active.length < 2) return false;
-  const target = active.find((m) => m.partyId === partyId);
+  const pending = gb.members.filter((m) => m.status === "pending");
+  if (pending.length < 2) return false;
+  const target = pending.find((m) => m.partyId === partyId);
   if (!target) return false;
-  const others = active.filter((m) => m !== target);
-  const maxVal = gb.remaining - others.length;
-  const nextVal = Math.max(1, Math.min(maxVal, Math.round(Number(rawValue) || 1)));
+  const others = pending.filter((m) => m !== target);
+  const maxVal = Math.max(0, gb.remaining);
+  const parsed = Math.round(Number(rawValue));
+  const nextVal = Math.max(0, Math.min(maxVal, Number.isFinite(parsed) ? parsed : 0));
   if (nextVal === target.slice) return false;
   target.slice = nextVal;
   const otherPool = gb.remaining - nextVal;
-  if (others.length === 1) {
-    others[0].slice = otherPool;
+  if (otherPool <= 0) {
+    for (const m of others) m.slice = 0;
+    return true;
+  }
+  const nonZeroOthers = others.filter((m) => m.slice > 0);
+  const recipients = nonZeroOthers.length ? nonZeroOthers : others;
+  if (recipients.length === 1) {
+    for (const m of others) m.slice = 0;
+    recipients[0].slice = otherPool;
   } else {
-    const prev = others.map((m) => Math.max(1, m.slice));
-    allocateByWeights(otherPool, others, (m) => prev[others.indexOf(m)]);
+    const byId = new Map(g.parties.map((p) => [p.id, p]));
+    const prev = nonZeroOthers.length
+      ? recipients.map((m) => Math.max(1, m.slice))
+      : recipients.map((m) => Math.max(1, partyLineLevel(g, byId.get(m.partyId))));
+    for (const m of others) m.slice = 0;
+    allocateZeroAllowed(otherPool, recipients, (m) => prev[recipients.indexOf(m)]);
   }
   return true;
 }
 export function applyGroupSlices(g, slicesByPartyId) {
   const gb = g?.groupBattle;
   if (!gb || gb.finishedDefeat) return false;
-  const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
-  if (active.length < 2) return false;
+  const pending = gb.members.filter((m) => m.status === "pending");
+  if (pending.length < 2) return false;
   let sum = 0;
-  for (const m of active) {
-    const v = Math.max(1, Math.floor(Number(slicesByPartyId.get(m.partyId)) || 1));
+  for (const m of pending) {
+    const raw = slicesByPartyId.get(m.partyId);
+    const v = Math.max(0, Math.floor(Number(raw) || 0));
     m.slice = v;
     sum += v;
   }
-  // Enforce exact invariant sum === gb.remaining (excess/deficit lands on strongest active company active[0])
+  // Enforce exact invariant sum === gb.remaining (excess/deficit lands on strongest pending company pending[0])
   if (sum !== gb.remaining) {
     const diff = gb.remaining - sum;
     if (diff > 0) {
-      active[0].slice += diff;
+      pending[0].slice += diff;
     } else {
       let cut = -diff;
-      for (const m of active) {
+      for (const m of pending) {
         if (cut <= 0) break;
-        const take = Math.min(m.slice - 1, cut);
+        const take = Math.min(m.slice, cut);
         m.slice -= take;
         cut -= take;
       }
@@ -6298,7 +6328,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
         result.bounty = playerVictory(g, enemy, gb.checkpointEnemy || battle.monsterLevel);
         if (enemy.factionId > 0) {
           const totalKilled = gb.checkpointEnemy || battle.monsterLevel;
-          if (gb.members.some((m) => crew(g, m.partyId).some((h) => (h.demonBlood || 0) >= 100))) {
+          if (gb.members.some((m) => m.status === "won" && crew(g, m.partyId).some((h) => (h.demonBlood || 0) >= 100))) {
             seedVeilFromMonsterHuman(g, partyObj.id, totalKilled, true);
           }
           g.armies = (g.armies || []).filter((q) => q !== enemy);
