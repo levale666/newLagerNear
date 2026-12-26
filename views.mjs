@@ -871,7 +871,22 @@ function field(g, ui) {
         t("Управлять поселением", "Manage settlement"),
         "castle",
         "soft full",
-      )
+      ) +
+      (c.metropolis
+        ? btn(
+            "openTournament",
+            g.tournament
+              ? t("Продолжить турнир", "Continue tournament")
+              : t("Королевский турнир", "Royal Tournament"),
+            "swords",
+            g.tournament ? "primary full" : "soft full",
+            !g.tournament && g.parties.length < 2
+              ? 'disabled title="' +
+                esc(t("Нужно минимум 2 отряда", "At least 2 companies required")) +
+                '"'
+              : "",
+          )
+        : "")
     : "";
   if (!here) return "";
   const buildStock = W.constructionStock(g);
@@ -1701,6 +1716,45 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
       target.metropolis ? "priority" : "",
     ) +
     "</section>";
+  const tourCard = target.metropolis
+    ? card(
+        "openTournament",
+        g.tournament
+          ? t("Продолжить турнир", "Continue tournament")
+          : t("Королевский турнир", "Royal Tournament"),
+        "swords",
+        g.tournament
+          ? t(
+              "Турнир #" +
+                g.tournament.id +
+                " · Раунд " +
+                g.tournament.round +
+                " · в сетке " +
+                g.tournament.activeIds.length +
+                " отр.",
+              "Tournament #" +
+                g.tournament.id +
+                " · Round " +
+                g.tournament.round +
+                " · " +
+                g.tournament.activeIds.length +
+                " left",
+            )
+          : g.parties.length < 2
+            ? t("Нужно минимум 2 отряда.", "At least 2 companies are required.")
+            : t(
+                "Сетка на выбывание среди всех отрядов в Столице. Реальные раны, усталость и опыт.",
+                "Elimination bracket for all companies in the Capital. Real wounds, fatigue, and XP.",
+              ),
+        g.tournament
+          ? t("Раунд ", "Rd ") + g.tournament.round
+          : g.parties.length >= 2
+            ? g.parties.length + " " + t("отр.", "co.")
+            : "",
+        !!g.battle || (!g.tournament && g.parties.length < 2),
+        g.tournament ? "priority" : "",
+      )
+    : "";
   const abandon =
     '<section class="town-danger-zone">' +
     btn(
@@ -1710,7 +1764,7 @@ function townOrders(g, ui, target, isLocal, list, cost, rec) {
       "abandon-btn full",
     ) +
     "</section>";
-  return primary + net + abandon;
+  return tourCard + primary + net + abandon;
 }
 function routesPanel(g, ui, city, list) {
   if (!city) {
@@ -4452,6 +4506,10 @@ export function guide(page = "basics") {
         "Group battles & armies: when multiple companies (or a merged army) stand on an enemy tile, the Group Assault window opens so you can split the enemy's strength across companies with sliders. Map colours and forecasts always evaluate a single selected company — in group assaults you judge splits and risks yourself. Companies fight bottom-up (weakest first), and individual slice victories remain provisional until the entire enemy pack falls.",
       ) +
       txt(
+        "Королевский турнир: открывается в Столице (город ур. 200+, нужно минимум 2 отряда). В случайную сетку на выбывание попадают все отряды похода, а их боевые пятёрки фиксируются до вылета или финала (порядок 1–5, классы и снаряжение менять можно). Для матча оба отряда должны быть в Столице, с полностью восстановленной пятёркой и не менее 24 часами. Бои проходят в режиме наблюдения по равному ИИ лидера без золота, Душ, крови и исцеления Каннибала, но с реальными ранами, усталостью, опытом и пассивками. При затянутом бое с 10-го раунда можно завершить матч принудительно (по числу выживших или вничью — при ничьей оба отряда проходят дальше, включая финал).",
+        "Royal Tournament: hosted from any Capital (town Lv. 200+, requires at least 2 companies). All companies enter a random elimination bracket with their active lineups locked until eliminated or finished (slot order 1–5, classes, and gear may still change). Both companies must be in the Capital at full active HP with at least 24 hours. Matches run in pure spectator mode with symmetric leader AI — no gold, Souls, monster blood, or Cannibal healing, while real wounds, fatigue, XP, and skill-ups apply. From Round 10 onward you may force-finish a prolonged match (by surviving fighters, or a draw where both advance, including the Final).",
+      ) +
+      txt(
         "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",
         "Family lets you pair heroes from different companies in town. Choose a man and woman of the same generation who are not close relatives. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
       ) + randomTalents();
@@ -4702,8 +4760,14 @@ export function restoreVeilDialog(g, ui) {
       const partyObj = g.parties.find((q) => q.id === h.partyId);
       const hasT6 = (h.weapon?.tier || 0) >= 6 || (h.armour?.tier || 0) >= 6;
       const isHigh = (h.level || 0) >= 25;
-      const warn =
-        hasT6 || isHigh
+      const tourLocked = W.isTournamentLockedHero(g, h.id);
+      const warn = tourLocked
+        ? '<span class="rv-warn" title="' +
+          esc(W.refusal("tournamentLock")[lang]) +
+          '">🏆 ' +
+          t("Турнир", "Tourney") +
+          "</span>"
+        : hasT6 || isHigh
           ? '<span class="rv-warn" title="' +
             esc(
               t(
@@ -4715,7 +4779,7 @@ export function restoreVeilDialog(g, ui) {
             (hasT6 ? "T6" : t("Топ", "Top")) +
             "</span>"
           : "";
-      const disabled = !picked && !canPickMoreHeroes;
+      const disabled = tourLocked || (!picked && !canPickMoreHeroes);
       return (
         '<button type="button" class="rv-hero' +
         (picked ? " is-picked" : "") +

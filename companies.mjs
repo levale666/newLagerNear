@@ -152,6 +152,14 @@ export function heroesView(g, ui) {
     '</h2><span class="quiet">' +
     team.filter((q) => q.groupId === 1).length +
     " / 5</span></div>" +
+    (W.isTournamentLockedParty(g, p.id)
+      ? '<p class="tr-lock-banner">🏆 ' +
+        t(
+          "Отряд участвует в Королевском турнире: состав активной пятёрки зафиксирован до вылета или финала (порядок 1–5, классы и снаряжение менять можно).",
+          "This company is in the Royal Tournament: active lineup is locked until eliminated or finished (slot order 1–5, classes, and gear may still change).",
+        ) +
+        "</p>"
+      : "") +
     formationSlots(g, ui) +
     '</section><div class="roster-grid"><section class="panel"><div class="section-title"><h2>' +
     t("Состав", "Roster") +
@@ -1207,13 +1215,17 @@ export function unitDetails(g, id) {
 }
 export function battleView(g, ui) {
   const b = g.battle,
+    tour = !!b.tournament,
     actor = B.currentUnit(b),
-    turn = actor?.groupId === 1,
+    turn = !tour && actor?.groupId === 1,
     over = b.status !== "active";
-  const targets = actor
-    ? B.allowedTargets(b, actor.partyPosition === 5 ? "swap" : "attack")
-    : [];
-  const tut = (() => {
+  const targets =
+    !tour && actor
+      ? B.allowedTargets(b, actor.partyPosition === 5 ? "swap" : "attack")
+      : [];
+  const tut = tour
+    ? null
+    : (() => {
     const lt = g.leaderTut;
     if (over || !turn || ui.auto || !lt || lt.done || actor?.partyPosition !== 5) return null;
     const woundedAlly = b.units
@@ -1299,6 +1311,7 @@ export function battleView(g, ui) {
         .filter((q) => q.groupId === side && q.currentHp > 0)
         .sort((a, b) => a.partyPosition - b.partyPosition)
         .map((q) => {
+          const isHeroSprite = side === 1 || tour;
           const legal = turn && targets.some((o) => o.id === q.id),
             f = legal && q.groupId === 666 ? B.forecast(b, actor, q) : null;
           return (
@@ -1317,15 +1330,17 @@ export function battleView(g, ui) {
             (!legal ? "disabled" : "") +
             '><div class="card-picture">' +
             '<span class="sprite' +
-            (side === 666 && q.kingdomUnit
-              ? " kingdom-soldiers"
-              : side === 666 && q.portrait >= 8
-                ? q.portrait < 16
-                  ? " beasts-a"
-                  : " beasts-b"
-                : "") +
+            (isHeroSprite
+              ? ""
+              : side === 666 && q.kingdomUnit
+                ? " kingdom-soldiers"
+                : side === 666 && q.portrait >= 8
+                  ? q.portrait < 16
+                    ? " beasts-a"
+                    : " beasts-b"
+                  : "") +
             '" style="--row:' +
-            (side === 1
+            (isHeroSprite
               ? q.weapon.equipmentClass -
                 1 +
                 ((q.weapon.equipmentClass === 1) === (q.sex === 2) ? 11 : 0)
@@ -1338,7 +1353,7 @@ export function battleView(g, ui) {
             unitMarks(b,q) +
             '<span class="battle-weapon" title="' + H.weaponName(q.weapon.equipmentClass,lang) + '">' + icon(roleIcon(q),15) + '</span><b>' +
             (q.partyPosition === 5 ? "⚑ " : "") +
-            (side === 1 ? nm(q).split(" ")[0] : nm(q).split(" ").at(-1)) +
+            (isHeroSprite ? nm(q).split(" ")[0] : nm(q).split(" ").at(-1)) +
             "</b> " +
             '<small class="hp-value">' +
             q.currentHp +
@@ -1346,7 +1361,7 @@ export function battleView(g, ui) {
             q.maxHp +
             "</small>" +
             meter(q.currentHp, q.maxHp, side === 1 ? "health" : "red") +
-            (side === 1 ? T.woundBar([q], true) : "") +
+            (isHeroSprite ? T.woundBar([q], true) : "") +
             (f
               ? '<small class="gold-text' + (f.counter ? " edge-hit" : "") + '" title="' +
                 t("Шанс попадания · средний урон с учётом промахов", "Hit chance · average damage including misses") +
@@ -1368,24 +1383,178 @@ export function battleView(g, ui) {
       "</div>"
     );
   }
+  const paceMenu =
+    '<div class="pace">' +
+    btn(
+      "speed",
+      "×" + ui.speed + " ▴",
+      "clock",
+      "tiny-btn",
+      'aria-expanded="' + !!ui.rates + '"',
+    ) +
+    (ui.rates
+      ? "<div>" +
+        [1, 2, 4]
+          .map((n) =>
+            btn(
+              "rate:" + n,
+              "×" + n,
+              "",
+              ui.speed === n ? "primary" : "soft",
+            ),
+          )
+          .join("") +
+        "</div>"
+      : "") +
+    "</div>";
+  const groundTile = W.tile(
+    g,
+    tour ? W.capitalCity(g) || W.party(g) : W.party(g),
+  );
+  let controlsInner = "";
+  if (over) {
+    controlsInner =
+      "<h2>" +
+      (tour
+        ? b.status === "draw"
+          ? t("Ничья", "Draw")
+          : esc((b.status === "victory" ? b.leftName : b.rightName)[lang]) +
+            " — " +
+            t("победа", "wins")
+        : b.status === "victory"
+          ? t("Победа", "Victory")
+          : t("Поражение", "Defeat")) +
+      "</h2>";
+  } else if (tour) {
+    const leftAlive = b.units.filter((u) => u.groupId === 1 && u.currentHp > 0).length;
+    const rightAlive = b.units.filter((u) => u.groupId === 666 && u.currentHp > 0).length;
+    const canForce = b.round >= 10;
+    const forceOutcome =
+      leftAlive > rightAlive
+        ? t("победит «", "winner: \"") + esc(b.leftName[lang]) + t("»", '"')
+        : rightAlive > leftAlive
+          ? t("победит «", "winner: \"") + esc(b.rightName[lang]) + t("»", '"')
+          : t("будет объявлена ничья (оба отряда пройдут дальше)", "declared a draw (both companies advance)");
+    controlsInner =
+      '<div class="turn-title"><span class="eyebrow">' +
+      esc((actor?.groupId === 1 ? b.leftName : b.rightName)?.[lang] || "") +
+      (ui.tourPaused ? " · " + t("Пауза", "Paused") : "") +
+      "</span><b>" +
+      (actor ? nm(actor) : "") +
+      '</b></div><div class="battle-buttons">' +
+      btn(
+        "tourPause",
+        ui.tourPaused ? t("Продолжить", "Resume") : t("Пауза", "Pause"),
+        ui.tourPaused ? "play" : "clock",
+        ui.tourPaused ? "primary" : "soft",
+      ) +
+      paceMenu +
+      btn(
+        "tourForceAsk",
+        t("Завершить бой", "Force finish"),
+        "flag",
+        "soft",
+        canForce
+          ? ""
+          : 'disabled title="' +
+            esc(t("Доступно с 10-го раунда", "Available from Round 10")) +
+            '"',
+      ) +
+      "</div>" +
+      (ui.tourForceConfirm && canForce
+        ? '<div class="tr-force-confirm"><span>' +
+          t(
+            "Принудительно завершить матч на раунде " +
+              b.round +
+              "? Живых: " +
+              leftAlive +
+              " против " +
+              rightAlive +
+              " — " +
+              forceOutcome +
+              ". Накопленные раны и усталость сохранятся.",
+            "Force-finish this match on Round " +
+              b.round +
+              "? Alive: " +
+              leftAlive +
+              " vs " +
+              rightAlive +
+              " — " +
+              forceOutcome +
+              ". Accumulated wounds and fatigue remain.",
+          ) +
+          '</span><div class="tr-force-btns">' +
+          btn("tourForceConfirm", t("Да, завершить", "Yes, finish"), "check", "danger") +
+          btn("tourForceCancel", t("Отмена", "Cancel"), "cross", "soft") +
+          "</div></div>"
+        : "");
+  } else {
+    controlsInner =
+      '<div class="turn-title"><span class="eyebrow">' +
+      (turn ? t("Ваш ход", "Your turn") : t("Ход противника", "Enemy turn")) +
+      "</span><b>" +
+      nm(actor) +
+      '</b></div><div class="battle-buttons">' +
+      btn(
+        "combat:wait",
+        t("Пропуск", "Wait"),
+        "clock",
+        "soft" + (tut?.highlight === "wait" ? " tut-highlight" : ""),
+        turn ? "" : "disabled",
+      ) +
+      btn(
+        "combat:bandage",
+        t("Перевязка", "Bandage"),
+        "heart",
+        "soft" + (tut?.highlight === "bandage" ? " tut-highlight" : ""),
+        turn && B.allowedTargets(b, "bandage").length ? "" : "disabled",
+      ) +
+      btn(
+        "auto",
+        ui.auto
+          ? t("Остановить авто", "Stop auto")
+          : t("Автобой", "Auto battle"),
+        "swords",
+        ui.auto ? "primary" : "soft",
+      ) +
+      paceMenu +
+      "</div>";
+  }
   return (
-    '<main class="battle-wrap" style="--ground:url(assets/field-' +
-    W.tile(g, W.party(g)) +
+    '<main class="battle-wrap' +
+    (tour ? " is-tournament" : "") +
+    '" style="--ground:url(assets/field-' +
+    groundTile +
     '.webp)"><div class="round-line">' +
     btn("pause", t("Меню", "Menu"), "book", "tiny-btn") +
     "<b>" +
-    t("Раунд ", "Round ") +
+    (tour ? t("Турнир · Раунд ", "Tournament · Round ") : t("Раунд ", "Round ")) +
     b.round +
     "</b>" +
     order +
-    "<b>⚔ " +
-    b.monsterLevel +
+    "<b>" +
+    (tour
+      ? "🏆 " + esc(b.leftName[lang]) + " vs " + esc(b.rightName[lang])
+      : "⚔ " + b.monsterLevel) +
     '</b></div><section class="arena">' +
+    (tour
+      ? '<div class="tr-arena-banners"><span class="tr-side-tag is-west">' +
+        esc(b.leftName[lang]) +
+        '</span><span class="tr-side-tag is-east">' +
+        esc(b.rightName[lang]) +
+        "</span></div>"
+      : "") +
     line(1) +
     line(666) +
     '<div class="battle-wounds">' +
     T.woundBar(b.units.filter((q) => q.groupId === 1)) +
-    "</div></section>" +
+    "</div>" +
+    (tour
+      ? '<div class="battle-wounds-east">' +
+        T.woundBar(b.units.filter((q) => q.groupId === 666)) +
+        "</div>"
+      : "") +
+    "</section>" +
     (tut
       ? '<div class="battle-tut"><div><b>' +
         tut.title +
@@ -1396,63 +1565,7 @@ export function battleView(g, ui) {
         "</div>"
       : "") +
     '<div class="battle-controls">' +
-    (over
-      ? "<h2>" +
-        (b.status === "victory"
-          ? t("Победа", "Victory")
-          : t("Поражение", "Defeat")) +
-        "</h2>"
-      : '<div class="turn-title"><span class="eyebrow">' +
-        (turn ? t("Ваш ход", "Your turn") : t("Ход противника", "Enemy turn")) +
-        "</span><b>" +
-        nm(actor) +
-        '</b></div><div class="battle-buttons">' +
-        btn(
-          "combat:wait",
-          t("Пропуск", "Wait"),
-          "clock",
-          "soft" + (tut?.highlight === "wait" ? " tut-highlight" : ""),
-          turn ? "" : "disabled",
-        ) +
-        btn(
-          "combat:bandage",
-          t("Перевязка", "Bandage"),
-          "heart",
-          "soft" + (tut?.highlight === "bandage" ? " tut-highlight" : ""),
-          turn && B.allowedTargets(b, "bandage").length ? "" : "disabled",
-        ) +
-        btn(
-          "auto",
-          ui.auto
-            ? t("Остановить авто", "Stop auto")
-            : t("Автобой", "Auto battle"),
-          "swords",
-          ui.auto ? "primary" : "soft",
-        ) +
-        '<div class="pace">' +
-        btn(
-          "speed",
-          "×" + ui.speed + " ▴",
-          "clock",
-          "tiny-btn",
-          'aria-expanded="' + !!ui.rates + '"',
-        ) +
-        (ui.rates
-          ? "<div>" +
-            [1, 2, 4]
-              .map((n) =>
-                btn(
-                  "rate:" + n,
-                  "×" + n,
-                  "",
-                  ui.speed === n ? "primary" : "soft",
-                ),
-              )
-              .join("") +
-            "</div>"
-          : "") +
-        "</div>" +
-        "</div>") +
+    controlsInner +
     "</div>" +
     '<details class="combat-log"><summary>' +
     icon("journal", 16) +
@@ -1861,6 +1974,328 @@ export function plannerDialog(g, ui) {
         ${btn("close", t("Закрыть", "Close"), "cross", "soft")}
         ${btn("plannerApply", confirmLabel, "check", "primary", canConfirm && !st.running ? "" : "disabled")}
       </div>
+    </div>
+  </div>`;
+}
+
+// ============================================================================
+// Royal Tournament Dialog & Two-Sided Battle Report (v0.15ia)
+// ============================================================================
+
+function tournamentCompanyLevel(g, partyId) {
+  const line = W.crew(g, partyId).filter((h) => h.groupId === 1);
+  return line.reduce((s, h) => s + (h.level || 0), 0);
+}
+
+function renderTournamentHallOfFame(g) {
+  const hist = g.tournamentHistory || [];
+  if (!hist.length) return "";
+  const rows = hist
+    .slice(0, 12)
+    .map(
+      (e) =>
+        `<div class="tr-hof-row">
+          <span class="tr-hof-id">#${e.id}</span>
+          <div class="tr-hof-main">
+            <b>🏆 ${esc(e.championName?.[lang] || "—")}</b>
+            <small>${t("Финалист", "Runner-up")}: ${esc(e.runnerUpName?.[lang] || "—")} · ${e.participants} ${t("отр.", "co.")} · ${e.rounds} ${t("раунд.", "rds")}</small>
+          </div>
+          <span class="tr-hof-meta">${t("Мир #", "World #")}${e.world || 1} · ${t("день ", "day ")}${e.finishedDay}</span>
+        </div>`,
+    )
+    .join("");
+  return `<section class="tr-hof">
+    <h4>🏆 ${t("Летопись турниров", "Tournament Hall of Fame")}</h4>
+    <div class="tr-hof-list">${rows}</div>
+  </section>`;
+}
+
+export function tournamentDialog(g, ui) {
+  W.ensureTournamentState(g);
+  const cap = W.capitalCity(g);
+  const tr = g.tournament;
+  const champParty = g.championPartyId
+    ? g.parties.find((p) => p.id === g.championPartyId)
+    : null;
+  const lastChamp = g.tournamentHistory?.[0] || null;
+  const champLabel = champParty
+    ? W.partyName(champParty, lang)
+    : lastChamp?.championName?.[lang] || null;
+
+  const topStrip = `<div class="tr-head-strip">
+    <div>
+      <small>${t("Столица", "Capital")}</small>
+      <b>${cap ? esc(W.siteName(cap, lang)) + " (" + cap.x + ", " + cap.y + ")" : t("Не назначена", "None")}</b>
+    </div>
+    <div>
+      <small>${t("Отряды похода", "Expedition companies")}</small>
+      <b>${g.parties.length}</b>
+    </div>
+    <div>
+      <small>${t("Действующий чемпион", "Reigning Champion")}</small>
+      <b>${champLabel ? "🏆 " + esc(champLabel) : "—"}</b>
+    </div>
+  </div>`;
+
+  if (!tr) {
+    const canStart = !!cap && g.parties.length >= 2 && !g.battle;
+    const partyCards = g.parties
+      .map((p) => {
+        const line = W.crew(g, p.id).filter((h) => h.groupId === 1);
+        const lv = line.reduce((s, h) => s + (h.level || 0), 0);
+        const isChamp = p.id === g.championPartyId;
+        const inCap = cap && !p.plane && W.distance(p, cap) === 0;
+        const wounded = line.some((h) => (h.health?.damage || 0) > 0 || (h.health?.bonusDamage || 0) > 0);
+        return `<div class="tr-roster-chip${isChamp ? " is-champ" : ""}">
+          <b>${isChamp ? "🏆 " : ""}${esc(W.partyName(p, lang))}</b>
+          <small>${t("Строй", "Line")} ${line.length}/5 · ${t("ур. ", "Lv. ")}${lv} · ${
+            inCap ? t("в Столице", "in Capital") : t("в пути", "away")
+          }${wounded ? " · " + t("ранен", "injured") : ""}</small>
+        </div>`;
+      })
+      .join("");
+    const blocker = !cap
+      ? `<p class="reason">${esc(W.refusal("tournamentNoCapital")[lang])}</p>`
+      : g.parties.length < 2
+        ? `<p class="reason">${esc(W.refusal("tournamentMinParties")[lang])}</p>`
+        : "";
+    return `<div class="tr-modal">
+      ${topStrip}
+      <section class="tr-rules-box">
+        <p>${t(
+          "Все текущие отряды похода попадут в случайную сетку на выбывание. Состав активных пятёрок зафиксируется до вылета отряда или финала (порядок 1–5, классы и снаряжение менять можно).",
+          "All current expedition companies enter a random single-elimination bracket. Active 5-hero lineups lock until a company is eliminated or the tournament ends (slot order 1–5, classes, and gear may still change).",
+        )}</p>
+        <p class="tr-muted">${t(
+          "Для каждого матча оба отряда должны находиться в Столице, иметь 100% здоровья ведущей пятёрки и не менее 24 часов. Бои идут в режиме наблюдения без золота, Душ, крови и исцеления Каннибала — с реальными ранами, усталостью, опытом и пассивками.",
+          "For each match, both companies must be in the Capital with 100% active-line HP and at least 24 hours. Matches run in pure spectator mode with no gold, Souls, blood, or Cannibal heal — real wounds, fatigue, XP, and skill-ups apply.",
+        )}</p>
+      </section>
+      <div class="tr-roster-grid">${partyCards}</div>
+      ${blocker}
+      <div class="tr-start-bar">
+        ${btn("tourStart", t("Начать Королевский турнир", "Start Royal Tournament"), "swords", "primary", canStart ? "" : "disabled")}
+        ${btn("close", t("Закрыть", "Close"), "cross", "soft")}
+      </div>
+      ${renderTournamentHallOfFame(g)}
+    </div>`;
+  }
+
+  // Active tournament bracket
+  const roundsMap = new Map();
+  for (const m of tr.matches) {
+    if (!roundsMap.has(m.round)) roundsMap.set(m.round, []);
+    roundsMap.get(m.round).push(m);
+  }
+  const roundNums = [...roundsMap.keys()].sort((a, b) => b - a);
+
+  const renderMatch = (m) => {
+    const aChamp = m.aId === g.championPartyId ? "🏆 " : "";
+    const bChamp = m.bId === g.championPartyId ? "🏆 " : "";
+    const aName = esc(m.aName?.[lang] || "#" + m.aId);
+    const bName = m.bName ? esc(m.bName[lang]) : "";
+    if (m.outcome === "bye") {
+      return `<div class="tr-match is-bye">
+        <span class="tr-badge is-bye">→</span>
+        <div class="tr-match-names">
+          <b>${aChamp}${aName}</b>
+          <small>${t("Автоматический проход в следующий раунд (нечётное число участников)", "Advances automatically with a bye (odd number of entrants)")}</small>
+        </div>
+      </div>`;
+    }
+    if (m.status === "done") {
+      const isDraw = m.outcome === "draw";
+      const aWin = m.outcome === "a";
+      const bWin = m.outcome === "b";
+      return `<div class="tr-match is-done${isDraw ? " is-draw" : ""}">
+        <span class="tr-badge ${isDraw ? "is-draw" : "is-done"}">${isDraw ? "🤝" : "✓"}</span>
+        <div class="tr-match-names">
+          <div class="tr-pair">
+            <b class="${aWin ? "is-winner" : isDraw ? "is-draw-side" : "is-loser"}">${aChamp}${aName}</b>
+            <span class="tr-vs">vs</span>
+            <b class="${bWin ? "is-winner" : isDraw ? "is-draw-side" : "is-loser"}">${bChamp}${bName}</b>
+          </div>
+          <small>${
+            isDraw
+              ? t("Ничья · оба отряда прошли в следующий раунд", "Draw · both companies advanced to the next round")
+              : t("Победитель", "Winner") + ": " + (aWin ? aName : bName)
+          }${m.hours ? " · " + hr(m.hours) : ""}</small>
+        </div>
+      </div>`;
+    }
+    const st = W.tournamentMatchStatus(g, m.id);
+    const ready = !!st?.ready;
+    const diagOpen = ui.tourDiagId === m.id;
+    const aLv = tournamentCompanyLevel(g, m.aId);
+    const bLv = tournamentCompanyLevel(g, m.bId);
+    const diagHtml =
+      diagOpen && !ready
+        ? `<div class="tr-diag-box">
+            ${
+              st.a.issues.length
+                ? `<div class="tr-diag-side"><b>${aName}:</b><ul>${st.a.issues
+                    .map((i) => "<li>" + esc(i[lang]) + "</li>")
+                    .join("")}</ul></div>`
+                : `<div class="tr-diag-side is-ok"><b>${aName}:</b> ${t("готов к бою ✓", "ready to fight ✓")}</div>`
+            }
+            ${
+              st.b.issues.length
+                ? `<div class="tr-diag-side"><b>${bName}:</b><ul>${st.b.issues
+                    .map((i) => "<li>" + esc(i[lang]) + "</li>")
+                    .join("")}</ul></div>`
+                : `<div class="tr-diag-side is-ok"><b>${bName}:</b> ${t("готов к бою ✓", "ready to fight ✓")}</div>`
+            }
+          </div>`
+        : "";
+    return `<div class="tr-match is-pending${ready ? " is-ready" : " is-blocked"}">
+      <div class="tr-match-row">
+        ${
+          ready
+            ? `<span class="tr-ready-ok" title="${esc(t("Оба отряда готовы к бою", "Both companies are ready"))}">✓</span>`
+            : `<button type="button" class="tr-ready-no" data-act="tourDiag:${m.id}" aria-expanded="${diagOpen}" title="${esc(t("Нажмите, чтобы узнать причины неготовности", "Click to view readiness issues"))}">✕</button>`
+        }
+        <div class="tr-match-names">
+          <div class="tr-pair">
+            <b>${aChamp}${aName} <small class="tr-lv">(${t("ур. ", "Lv. ")}${aLv})</small></b>
+            <span class="tr-vs">vs</span>
+            <b>${bChamp}${bName} <small class="tr-lv">(${t("ур. ", "Lv. ")}${bLv})</small></b>
+          </div>
+          <small>${
+            ready
+              ? t("Оба отряда в Столице, восстановлены и готовы", "Both companies are in the Capital, healed, and ready")
+              : t("Не готовы к матчу — нажмите на красный крестик, чтобы увидеть причины", "Not ready — click the red cross to inspect issues")
+          }</small>
+        </div>
+        <div class="tr-match-actions">
+          ${btn("tourFast:" + m.id, t("Быстрый бой", "Fast battle"), "swords", "primary", ready ? "" : "disabled")}
+          ${btn("tourWatch:" + m.id, t("Смотреть", "Watch"), "eye", "soft", ready ? "" : "disabled")}
+        </div>
+      </div>
+      ${diagHtml}
+    </div>`;
+  };
+
+  const roundsHtml = roundNums
+    .map((rNum) => {
+      const list = roundsMap.get(rNum) || [];
+      const isCur = rNum === tr.round;
+      const pendingCnt = list.filter((m) => m.status === "pending").length;
+      const isFinalRound = isCur && tr.activeIds.length === 2;
+      const heading = isFinalRound
+        ? t("Финал · Раунд ", "Final · Round ") + rNum
+        : t("Раунд ", "Round ") + rNum;
+      return `<section class="tr-round${isCur ? " is-current" : " is-past"}">
+        <div class="tr-round-head">
+          <h4>${heading}</h4>
+          <small>${
+            isCur
+              ? pendingCnt > 0
+                ? t("Осталось матчей: ", "Matches left: ") + pendingCnt
+                : t("Раунд завершён", "Round complete")
+              : t("Завершён", "Completed")
+          }</small>
+        </div>
+        <div class="tr-match-list">${list.map(renderMatch).join("")}</div>
+      </section>`;
+    })
+    .join("");
+
+  return `<div class="tr-modal">
+    ${topStrip}
+    <div class="tr-active-bar">
+      <b>🏆 ${t("Королевский турнир #", "Royal Tournament #")}${tr.id}</b>
+      <span>${t("Раунд ", "Round ")}${tr.round} · ${t("в сетке ", "remaining ")}${tr.activeIds.length} / ${tr.participants}</span>
+      <small>${t("День старта: ", "Started day: ")}${tr.startedDay}</small>
+    </div>
+    ${roundsHtml}
+    <div class="tr-start-bar">
+      ${btn("close", t("К карте", "Close"), "cross", "soft")}
+    </div>
+    ${renderTournamentHallOfFame(g)}
+  </div>`;
+}
+
+export function tournamentBattleReport(g, r) {
+  const renderSide = (side, isDraw) => {
+    const cards = (side.fighters || [])
+      .map((old) => {
+        const hero = g.heroes.find((h) => h.id === old.id);
+        if (!hero) return "";
+        const [hp, max] = T.healthPair(g, hero);
+        const lost = Math.max(0, (old.hp ?? hp) - hp);
+        const gained =
+          hero.currentExp -
+          old.xp +
+          50 * (hero.level - old.level) * (hero.level + old.level + 1);
+        const prev = Math.min(100, (100 * old.xp) / old.limit);
+        const end = Math.min(100, (100 * hero.currentExp) / H.xpForLevel(hero));
+        const up = hero.level > old.level;
+        const gains = (side.skillUps || [])
+          .filter((s) => s.id === old.id)
+          .map((s) => H.label(s.key, lang) + " +" + (s.to - s.from));
+        const talents =
+          Math.floor(hero.level / 5) -
+          Math.floor(old.level / 5) +
+          Number(up && old.level === 0);
+        if (talents)
+          gains.unshift(t("Таланты · улучшений ", "Talent advances ") + talents);
+        return `<article class="result-hero">${portrait(hero)}
+          <div><div class="result-name"><b>${nm(hero)}</b><span class="${up ? "gain" : ""}">${t("ур. ", "Lv. ")}${up ? old.level + " → " : ""}${hero.level}</span></div>
+          <div class="result-metrics"><div>HP ${hp} / ${max}${lost ? ' <strong class="hp-lost">−' + lost + "</strong>" : ""}<span class="meter hp-change"><i style="width:${(100 * hp) / max}%"></i><i style="width:${(100 * Math.min(max - hp, lost)) / max}%"></i></span>${T.woundBar([hero], true)}</div>
+          <div>${t("Опыт", "XP")} ${hero.currentExp} / ${H.xpForLevel(hero)} <strong>+${gained}</strong>${up ? experienceTrack(prev, 100) + experienceTrack(0, end) : experienceTrack(prev, end)}</div></div>
+          ${gains.length ? '<small class="gain">↑ ' + gains.join(" · ") + "</small>" : ""}</div></article>`;
+      })
+      .join("");
+    const badge = isDraw
+      ? `<span class="tr-side-badge is-draw">${t("Ничья · проходит дальше", "Draw · advances")}</span>`
+      : side.won
+        ? `<span class="tr-side-badge is-win">${t("Победа · проходит дальше", "Victory · advances")}</span>`
+        : `<span class="tr-side-badge is-loss">${t("Поражение · выбыл из сетки", "Defeat · eliminated")}</span>`;
+    return `<section class="tr-report-col${side.won ? " is-win" : isDraw ? " is-draw" : " is-loss"}">
+      <div class="tr-report-col-head">
+        <div>
+          <b>${esc(side.name?.[lang] || "—")}</b>
+          <small>${t("Часы: ", "Hours: ")}${side.moveAfter} ${t("ч", "h")} · ${t("Усталость: ", "Fatigue: ")}${side.fatigueAfter}</small>
+        </div>
+        ${badge}
+      </div>
+      <div class="result-team">${cards}</div>
+    </section>`;
+  };
+
+  const isDraw = r.status === "draw";
+  const champBanner = r.champion
+    ? `<div class="tr-champ-banner">
+        <h3>🏆 ${t("Чемпион Королевского турнира #", "Champion of Royal Tournament #")}${r.champion.id}: ${esc(r.champion.championName?.[lang] || "—")}</h3>
+        <p>${t("Финалист: ", "Runner-up: ")}${esc(r.champion.runnerUpName?.[lang] || "—")} · ${r.champion.participants} ${t("участников", "entrants")} · ${r.champion.rounds} ${t("раунд.", "rounds")}</p>
+      </div>`
+    : r.roundAdvanced
+      ? `<div class="tr-advance-banner">${t("Все матчи раунда завершены — сформирована сетка следующего раунда!", "All round matches finished — next round bracket is ready!")}</div>`
+      : "";
+
+  return `<div class="tr-report">
+    ${champBanner}
+    <div class="result-totals">
+      <b>${
+        isDraw
+          ? t("Ничья — оба отряда проходят дальше", "Draw — both companies advance")
+          : t("Победитель", "Winner") +
+            ": " +
+            esc((r.left.won ? r.left.name : r.right.name)?.[lang] || "—")
+      }</b>
+      ${r.forcedFinish ? "<span>" + t("Завершено принудительно", "Force-finished") + "</span>" : ""}
+      <span>−${hr(r.hours)} · ${t("Усталость", "Fatigue")} +${r.fatigue}</span>
+    </div>
+    <div class="tr-report-grid">
+      ${renderSide(r.left, isDraw)}
+      ${renderSide(r.right, isDraw)}
+    </div>
+    <p class="tr-muted">${t(
+      "В турнирных боях отключены золото, Души, кровь монстров и исцеление Каннибала. Все раны, опыт, навыки и долг часов сохраняются у обоих отрядов.",
+      "Gold, Souls, monster blood, and Cannibal healing are disabled in tournament matches. Real wounds, XP, skills, and time debt remain for both companies.",
+    )}</p>
+    <div class="tr-start-bar">
+      ${btn("close", t("Вернуться к турниру", "Return to tournament"), "swords", "primary")}
     </div>
   </div>`;
 }

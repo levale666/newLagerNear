@@ -755,7 +755,7 @@ function strikeOne(battle, actor, target, rng) {
     const healed = healLifesteal(actor, Math.round(applied * 0.25));
     if (healed > 0) addEvent(battle, "vampirism", actor, target, healed);
   }
-  if (applied > 0 && battle.enemyArmy && actor.groupId === PLAYER) {
+  if (applied > 0 && battle.enemyArmy && !battle.tournament && actor.groupId === PLAYER) {
     const siphon = Gear.soulSiphonValue(actor);
     if (siphon > 0) {
       const mult = Gear.hasDemonEffect(actor, 5) ? 2 : 1;
@@ -770,7 +770,11 @@ function strikeOne(battle, actor, target, rng) {
     return;
   }
   addEvent(battle, "down", target);
-  if (actor.groupId === PLAYER) actor.currentExp += battle.monsterLevel;
+  if (battle.tournament) {
+    actor.currentExp += actor.groupId === PLAYER ? battle.rightStrength : battle.leftStrength;
+  } else if (actor.groupId === PLAYER) {
+    actor.currentExp += battle.monsterLevel;
+  }
   const leader = side(battle.units, target).find(
     (unit) => unit.partyPosition === 5 && unit.currentHp > 0,
   );
@@ -811,6 +815,13 @@ function advance(battle, actorId) {
       );
   } else if (!living.some((unit) => unit.groupId === PLAYER)) {
     battle.status = "defeat";
+    if (battle.tournament) {
+      const winners = living.filter((unit) => unit.groupId === ENEMY);
+      if (winners.length === 5) {
+        const winLead = winners.find((unit) => unit.partyPosition === 5);
+        if (winLead) skillUp(winLead.leadership, true);
+      }
+    }
   }
   if (battle.status !== "active") {
     battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
@@ -828,7 +839,7 @@ function automaticMove(battle, actor, rng) {
       return { action: "attack", targetId: sample(targets, rng).id };
     return { action: "wait" };
   }
-  if (actor.groupId === ENEMY || actor.currentHp === actor.maxHp) {
+  if (battle.tournament || actor.groupId === ENEMY || actor.currentHp === actor.maxHp) {
     const injured = allowedTargets(battle, "swap").filter(
       (unit) => unit.currentHp < unit.maxHp && unit.currentHp < actor.currentHp,
     );
@@ -997,8 +1008,193 @@ export function formatBattleEvent(battle, event, lang = "ru") {
     wait: [`${actor} пропускает ход.`, `${actor} waits.`],
     victory: ["Ваш отряд одержал победу.", "Your party won."],
     defeat: ["Ваш отряд потерпел поражение.", "Your party was defeated."],
+    draw: ["Бой завершён вничью.", "The match ended in a draw."],
   };
   return messages[event.code]?.[lang === "en" ? 1 : 0] ?? "";
+}
+
+export function createTournamentBattle(
+  leftHeroes,
+  rightHeroes,
+  {
+    leftPartyId,
+    rightPartyId,
+    leftName,
+    rightName,
+    leftStrength = 1,
+    rightStrength = 1,
+    matchId = 0,
+    rng = Math.random,
+  } = {},
+) {
+  const prepSide = (src, gid, pid, negIds) => {
+    const fighters = structuredClone(
+      src.filter((h) => h.groupId === PLAYER && h.partyId === pid),
+    );
+    assignFormation(fighters, pid);
+    const val = validateFormation(fighters, pid);
+    if (!val.ok) return { error: val.error, fighters };
+    const formation = fighters.map((u) => [u.id, u.partyPosition]);
+    for (const u of fighters) {
+      u.origId = u.id;
+      if (negIds) u.id = -u.id;
+      u.groupId = gid;
+      u.partyId = pid;
+      u.tournamentHero = true;
+    }
+    return { ok: true, fighters, formation };
+  };
+  const left = prepSide(leftHeroes, PLAYER, leftPartyId, false);
+  if (left.error) return { status: "invalid", error: left.error, units: left.fighters, log: [] };
+  const right = prepSide(rightHeroes, ENEMY, rightPartyId, true);
+  if (right.error) return { status: "invalid", error: right.error, units: right.fighters, log: [] };
+
+  const battle = {
+    tournament: true,
+    matchId,
+    leftPartyId,
+    rightPartyId,
+    leftName: leftName ? { ...leftName } : { ru: "Отряд A", en: "Company A" },
+    rightName: rightName ? { ...rightName } : { ru: "Отряд B", en: "Company B" },
+    leftStrength: Math.max(1, Math.trunc(leftStrength || 1)),
+    rightStrength: Math.max(1, Math.trunc(rightStrength || 1)),
+    monsterLevel: Math.max(1, Math.trunc(rightStrength || 1)),
+    partyId: leftPartyId,
+    enemyPartyId: rightPartyId,
+    enemyArmy: false,
+    enemyFactionId: 0,
+    soulsEarned: 0,
+    units: [...left.fighters, ...right.fighters],
+    round: 1,
+    completedRounds: 0,
+    order: [],
+    cursor: 0,
+    status: "active",
+    log: [],
+    sequence: 0,
+    formation: left.formation,
+    rightFormation: right.formation,
+  };
+  for (const list of [left.fighters, right.fighters]) {
+    const leader = list.find((h) => h.partyPosition === 5 && !severelyWounded(h));
+    if (leader) {
+      const fallen = list.filter((h) => h.partyPosition < 5 && severelyWounded(h));
+      if (fallen.length) {
+        const w = leader.weapon.equipmentClass;
+        const target =
+          fallen.find((h) => h.partyPosition === w || h.partyPosition === w + 1) || fallen[0];
+        exchange(leader, target);
+      } else if (!list.some((h) => h.partyPosition < 5 && !severelyWounded(h))) {
+        leader.partyPosition = 1;
+      }
+    }
+  }
+  for (const unit of battle.units) unit.currentHp = unit.maxHp = severelyWounded(unit) ? 0 : 1;
+  for (const unit of battle.units) unit.maxHp = maxHealth(unit, side(battle.units, unit));
+  for (const unit of battle.units) {
+    unit.battleBase = baseHp(unit);
+    unit.currentHp = availableHp(unit, unit.maxHp);
+    unit.bonusLeft = Math.max(
+      0,
+      unit.currentHp - Math.max(0, unit.battleBase - unit.health.damage),
+    );
+  }
+  initAtb(battle, rng);
+  addEvent(battle, "start");
+  return battle;
+}
+
+export function forceFinishTournamentBattle(battle) {
+  if (!battle?.tournament || battle.status !== "active") {
+    return { ok: false, error: "finished" };
+  }
+  if ((battle.round || 1) < 10) {
+    return { ok: false, error: "tooEarly" };
+  }
+  const leftAlive = battle.units.filter((u) => u.groupId === PLAYER && u.currentHp > 0).length;
+  const rightAlive = battle.units.filter((u) => u.groupId === ENEMY && u.currentHp > 0).length;
+  battle.status = leftAlive > rightAlive ? "victory" : rightAlive > leftAlive ? "defeat" : "draw";
+  battle.forcedFinish = true;
+  battle.completedRounds = Math.max(1, Math.floor((battle.clock || 0) / ROUND_CLOCK));
+  battle.round = battle.completedRounds + 1;
+  addEvent(battle, battle.status);
+  return { ok: true, status: battle.status, leftAlive, rightAlive };
+}
+
+export function applyTournamentBattleResult(battle, originalHeroes, { rng = Math.random } = {}) {
+  if (!battle?.tournament) return { ok: false, error: "invalidAction" };
+  if (battle.settled) return { ok: false, error: "alreadyApplied" };
+  if (!["victory", "defeat", "draw"].includes(battle.status)) {
+    return { ok: false, error: "unfinished" };
+  }
+  const hours = Math.max(1, battle.completedRounds);
+  const fatigue = hours * 2;
+  const settleSide = (gid, pid, formationPairs, won, oppStrength) => {
+    const startRanks = new Map(formationPairs || []);
+    const xpBonus = won ? Math.max(2, oppStrength * 5) : 0;
+    const levelUps = [];
+    const skillUps = [];
+    let alive = 0;
+    for (const fighter of battle.units.filter((u) => u.groupId === gid)) {
+      const realId = fighter.origId ?? Math.abs(fighter.id);
+      const hero = originalHeroes.find((u) => u.id === realId && u.partyId === pid);
+      if (!hero) continue;
+      if (fighter.currentHp > 0) alive++;
+      for (const key of TRAINABLE) {
+        if (fighter[key].mainStat > hero[key].mainStat) {
+          skillUps.push({
+            id: hero.id,
+            key,
+            from: hero[key].mainStat,
+            to: fighter[key].mainStat,
+          });
+        }
+        hero[key] = { ...fighter[key] };
+      }
+      hero.currentExp = fighter.currentExp;
+      if (fighter.health.damage >= fighter.battleBase) {
+        hero.health.damage = baseHp(hero) + woundDebt(fighter);
+      }
+      // Strictly NO Cannibal heal, NO souls, NO gold, NO blood in tournament!
+      hero.partyPosition = startRanks.get(hero.id) ?? fighter.partyPosition;
+      const previous = hero.level;
+      if (won && fighter.currentHp > 0) gainExperience(hero, xpBonus, rng);
+      if (hero.level > previous) {
+        levelUps.push({ id: hero.id, from: previous, to: hero.level });
+      }
+    }
+    syncHealth(originalHeroes.filter((h) => h.partyId === pid));
+    return { partyId: pid, won, xpBonus, levelUps, skillUps, alive };
+  };
+
+  const left = settleSide(
+    PLAYER,
+    battle.leftPartyId,
+    battle.formation,
+    battle.status === "victory",
+    battle.rightStrength,
+  );
+  const right = settleSide(
+    ENEMY,
+    battle.rightPartyId,
+    battle.rightFormation,
+    battle.status === "defeat",
+    battle.leftStrength,
+  );
+  battle.settled = true;
+  return {
+    ok: true,
+    tournament: true,
+    status: battle.status,
+    forcedFinish: !!battle.forcedFinish,
+    hours,
+    fatigue,
+    gold: 0,
+    souls: 0,
+    blood: 0,
+    left,
+    right,
+  };
 }
 
 export function dummyReport(

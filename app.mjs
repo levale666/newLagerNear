@@ -49,6 +49,8 @@ import {
   prepareDialog,
   battleView,
   battleReport,
+  tournamentDialog,
+  tournamentBattleReport,
   unitDetails,
 } from "./companies.mjs";
 import {
@@ -285,6 +287,11 @@ function close() {
       modal("groupBattle");
       return;
     }
+  }
+  if (prev === "result" && ui.reopenTournament) {
+    ui.reopenTournament = false;
+    modal("tournament");
+    return;
   }
   if (prev === "result" && ui.showRestHint) {
     ui.showRestHint = false;
@@ -817,6 +824,13 @@ function applySlot(n) {
 
   const h = chosenHero(g, ui),
     old = h.groupId === 1 ? h.partyPosition : 0;
+  if (W.isTournamentLockedParty(g, h.partyId) && (n === 0 || old === 0)) {
+    msg(W.refusal("tournamentLock")[lang]);
+    if (ui.view === "map" && !ui.modal && screen.querySelector("#world-map"))
+      updateMap();
+    else render();
+    return;
+  }
   const existing = W.crew(g).find(
     (q) => q !== h && q.groupId === 1 && q.partyPosition === n,
   );
@@ -857,6 +871,24 @@ function scheduleCombat() {
     return;
   }
   if (ui.rates) return;
+  if (b.tournament) {
+    if (ui.tourPaused || ui.tourForceConfirm) return;
+    const wait = nextTurnAt
+      ? Math.max(90, nextTurnAt - performance.now())
+      : B.combatTiming.auto / ui.speed;
+    combatTimer = setTimeout(() => {
+      if (
+        g?.battle === b &&
+        !ui.modal &&
+        !animating &&
+        !ui.tourPaused &&
+        !ui.tourForceConfirm &&
+        !(document.hidden && pauseHidden)
+      )
+        doCombat("auto");
+    }, wait);
+    return;
+  }
   const enemy = B.currentUnit(b)?.groupId === 666;
   if (!enemy && !ui.auto) return;
   const wait = nextTurnAt
@@ -935,6 +967,20 @@ function finishBattle() {
   const b = g.battle;
   if (!b || b.status === "active") return;
   nextTurnAt = 0;
+  if (b.tournament) {
+    const settled = W.settleTournamentBattle(g, b);
+    if (!showResult(settled)) return;
+    ui.result = settled.report;
+    ui.reopenTournament = true;
+    ui.tourPaused = false;
+    ui.tourForceConfirm = false;
+    ui.auto = false;
+    ui.view = "map";
+    persist();
+    render();
+    modal("result");
+    return;
+  }
   const prior = g.heroes
     .filter((h) => b.units.some((q) => q.id === h.id && q.groupId === 1))
     .map((h) => ({
@@ -2062,13 +2108,28 @@ function drawDialog() {
         "</div>";
       break;
     }
+    case "tournament":
+      wide = true;
+      title = t("Королевский турнир", "Royal Tournament");
+      body = tournamentDialog(g, ui);
+      break;
     case "result": {
       const r = ui.result;
-      title =
-        r.status === "victory"
-          ? t("Победа", "Victory")
-          : t("Поражение", "Defeat");
-      body = (ui.debt ? "<h3>" + t("Долг времени","Time debt") + "</h3>" + ui.debt : "") + battleReport(g, r);
+      if (r?.tournament) {
+        wide = true;
+        title = r.champion
+          ? "🏆 " + t("Финал турнира", "Tournament Final")
+          : r.status === "draw"
+            ? t("Итог матча · Ничья", "Match result · Draw")
+            : t("Итог турнирного матча", "Tournament match result");
+        body = tournamentBattleReport(g, r);
+      } else {
+        title =
+          r.status === "victory"
+            ? t("Победа", "Victory")
+            : t("Поражение", "Defeat");
+        body = (ui.debt ? "<h3>" + t("Долг времени","Time debt") + "</h3>" + ui.debt : "") + battleReport(g, r);
+      }
       break;
     }
     default:
@@ -2204,7 +2265,7 @@ function action(value) {
     g = pendingSave.current;
     pendingSave = null;
     close();
-    ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null};
+    ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null,openArmies:new Set()};
     navigation(g.battle ? "battle" : "map");
     return;
   }
@@ -2290,6 +2351,7 @@ function action(value) {
       checked: [],
       heroId: null,
       cell: null,
+      openArmies: new Set(),
     };
     close();
     render();
@@ -3016,6 +3078,7 @@ function action(value) {
       return;
     case "armyToggle": {
       const id = Number(arg);
+      ui.openArmies ??= new Set();
       if (ui.openArmies.has(id)) ui.openArmies.delete(id);
       else ui.openArmies.add(id);
       updateMap();
@@ -3928,7 +3991,94 @@ function action(value) {
       if (animating) updatePace();
       else render();
       return;
+    case "openTournament":
+      ui.tourDiagId = null;
+      modal("tournament");
+      return;
+    case "tourStart": {
+      const r = W.startTournament(g);
+      if (showResult(r)) {
+        ui.tourDiagId = null;
+        persist();
+        render();
+        modal("tournament");
+      }
+      return;
+    }
+    case "tourDiag": {
+      const mid = Number(arg);
+      ui.tourDiagId = ui.tourDiagId === mid ? null : mid;
+      drawDialog();
+      return;
+    }
+    case "tourFast": {
+      const r = W.runTournamentFastMatch(g, Number(arg));
+      if (!showResult(r)) return;
+      persist();
+      if (r.settled) {
+        ui.result = r.report;
+        ui.reopenTournament = true;
+        ui.tourDiagId = null;
+        render();
+        modal("result");
+      } else {
+        battleMarks(r.battle);
+        nextTurnAt = 0;
+        ui.tourPaused = false;
+        ui.tourForceConfirm = false;
+        ui.rates = false;
+        ui.auto = false;
+        close();
+        navigation("battle");
+        msg(r[lang]);
+      }
+      return;
+    }
+    case "tourWatch": {
+      const r = W.prepareTournamentMatch(g, Number(arg));
+      if (!showResult(r)) return;
+      battleMarks(r.battle);
+      nextTurnAt = 0;
+      ui.tourPaused = false;
+      ui.tourForceConfirm = false;
+      ui.rates = false;
+      ui.auto = false;
+      persist();
+      close();
+      navigation("battle");
+      return;
+    }
+    case "tourPause":
+      if (!g.battle?.tournament) return;
+      ui.tourPaused = !ui.tourPaused;
+      ui.tourForceConfirm = false;
+      if (ui.tourPaused) clearTimeout(combatTimer);
+      render();
+      return;
+    case "tourForceAsk":
+      if (!g.battle?.tournament || g.battle.round < 10) return;
+      ui.tourForceConfirm = true;
+      clearTimeout(combatTimer);
+      render();
+      return;
+    case "tourForceCancel":
+      if (!g.battle?.tournament) return;
+      ui.tourForceConfirm = false;
+      render();
+      return;
+    case "tourForceConfirm": {
+      if (!g.battle?.tournament || g.battle.round < 10) return;
+      ui.tourForceConfirm = false;
+      clearTimeout(combatTimer);
+      const r = B.forceFinishTournamentBattle(g.battle);
+      if (showResult(r)) {
+        persist();
+        finishBattle();
+      }
+      return;
+    }
     case "auto":
+      if (g.battle?.tournament) return;
       ui.rates = false;
       ui.auto = !ui.auto;
       if (animating) {
@@ -3939,9 +4089,11 @@ function action(value) {
       } else render();
       return;
     case "combat":
+      if (g.battle?.tournament) return;
       doCombat(arg);
       return;
     case "battleTarget": {
+      if (g.battle?.tournament) return;
       const a = B.currentUnit(g.battle);
       if (a?.groupId === 1)
         doCombat(a.partyPosition === 5 ? "swap" : "attack", Number(arg));

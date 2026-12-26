@@ -219,12 +219,16 @@ export async function playCombat(
     const heal = diff > 0;
     const hp = card.querySelector(".meter i");
     const from = hp.style.width;
-    if (unit.groupId === 1) {
+    if (unit.groupId === 1 || battle.tournament) {
       card.querySelector(".wound-track")?.remove();
       hp.parentElement.insertAdjacentHTML("afterend", woundBar([unit], true));
-      const total = card.closest(".arena")?.querySelector(".battle-wounds");
+      const totalSel =
+        unit.groupId === 1 ? ".battle-wounds" : ".battle-wounds-east";
+      const total = card.closest(".arena")?.querySelector(totalSel);
       if (total)
-        total.innerHTML = woundBar(battle.units.filter((q) => q.groupId === 1));
+        total.innerHTML = woundBar(
+          battle.units.filter((q) => q.groupId === unit.groupId),
+        );
     }
     hp.style.width = (100 * unit.currentHp) / unit.maxHp + "%";
     card.querySelector(".hp-value").textContent =

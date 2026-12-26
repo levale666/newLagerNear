@@ -378,8 +378,8 @@ const entities = list => Array.isArray(list) && list.every(v => number(v.id) && 
   new Set(list.map(v => v.id)).size === list.length;
 const bag = b => RES.every(k => number(b[k]));
 const named = v => typeof v.ru === "string" && typeof v.en === "string";
-const unit = h => typeof h.name === "string" && typeof h.surname === "string" &&
-  number(h.portrait,h.groupId === 666 ? 23 : 47) && number(h.level,1e6) && number(h.currentExp,1e9) &&
+const unit = (h, allowHeroPortrait = false) => typeof h.name === "string" && typeof h.surname === "string" &&
+  number(h.portrait, h.groupId === 666 && !allowHeroPortrait && !h.tournamentHero ? 23 : 47) && number(h.level,1e6) && number(h.currentExp,1e9) &&
   ATTRIBUTES.every(k => number(h[k])) && SKILLS.every(k =>
     ["mainStat","currentExp","expingPlus","expingMinus","damage"].every(f => number(h[k][f]))) &&
   h.health.mainStat > 0 && number(h.health.bonusDamage ?? 0) &&
@@ -393,6 +393,10 @@ const unit = h => typeof h.name === "string" && typeof h.surname === "string" &&
 function validEncounters(g, external) {
   const b = g.battle, gb = g.groupBattle;
   if (b) {
+    if (b.tournament) {
+      if (!g.parties.some(q => q.id === b.leftPartyId) || !g.parties.some(q => q.id === b.rightPartyId)) return false;
+      return gb == null;
+    }
     if (b.partyId !== g.selected || (b.enemyArmy != null && typeof b.enemyArmy !== "boolean")) return false;
     const p = g.parties.find(q => q.id === b.partyId);
     const foe = battleTarget(g, p, b.enemyPartyId, b.enemyArmy);
@@ -497,11 +501,14 @@ function validImport(g) {
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
       !entities(g.militia) || !g.militia.every(m=>pos(m) && m.type === "militia" &&
         number(m.level) && g.sites.some(c=>c.type === "city" && c.id === m.cityId))) return false;
+  if (g.championPartyId !== undefined && g.championPartyId !== null && !number(g.championPartyId)) return false;
+  if (g.nextTournament !== undefined && !number(g.nextTournament)) return false;
+  if (g.tournamentHistory !== undefined && !Array.isArray(g.tournamentHistory)) return false;
   const b = g.battle;
-  return !b || (b.units.length <= 10 && b.units.every(h=>unit(h) && number(h.currentHp) && number(h.maxHp)) &&
+  return !b || (b.units.length <= 10 && b.units.every(h=>unit(h, !!b.tournament) && number(h.currentHp) && number(h.maxHp)) &&
     Array.isArray(b.log) && Array.isArray(b.formation) &&
     b.order.every(id=>b.units.some(h=>h.id === id)) &&
-    ["active","victory","defeat"].includes(b.status) && (b.status !== "active" || !!b.order[b.cursor]));
+    ["active","victory","defeat","draw"].includes(b.status) && (b.status !== "active" || !!b.order[b.cursor]));
 }
 
 export function readSlot(slot = "now") {

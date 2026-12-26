@@ -14,6 +14,11 @@ import {
 } from "./hero.mjs";
 
 import * as Gear from "./gear.mjs";
+import {
+  createTournamentBattle,
+  takeAction as combatTakeAction,
+  applyTournamentBattleResult,
+} from "./combat.mjs";
 import { townName, townNameRegistry } from "./town-names.mjs";
 import {
   KINGDOM_NAMES,
@@ -81,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15hd";
+export const VERSION = "0.15ia";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1524,6 +1529,22 @@ const FAIL = {
   storeFull: pair(
     "Хранилище переполнено (400/400). Освободите место во вкладке «Распродажа» в Кузне.",
     "Storage is full (400/400). Free space in the Mass Sell tab of the Smithy.",
+  ),
+  tournamentLock: pair(
+    "Отряд участвует в Королевском турнире: состав активной пятёрки зафиксирован до вылета или завершения турнира (порядок позиций, классы и снаряжение менять можно).",
+    "This company is in the Royal Tournament: its active lineup is locked until eliminated or the tournament ends (slot order, classes, and gear can still be changed).",
+  ),
+  tournamentMinParties: pair(
+    "Для проведения Королевского турнира нужно минимум 2 отряда.",
+    "At least 2 companies are required to start a Royal Tournament.",
+  ),
+  tournamentNoCapital: pair(
+    "Назначьте Столицу (город ур. 200+), чтобы открыть Королевский турнир.",
+    "Proclaim a Capital (town Lv. 200+) to host the Royal Tournament.",
+  ),
+  tournamentNotReady: pair(
+    "Оба отряда должны быть в Столице, полностью восстановлены и иметь не менее 24 часов.",
+    "Both companies must be in the Capital, fully healed, and have at least 24 hours.",
   ),
   noSpot: pair(
     "Нет подходящей свободной клетки.",
@@ -4549,6 +4570,7 @@ export function assignGovernor(g, cityId, heroId) {
   if (blockingEnemy(g, p)) return refusal("occupied");
   const h = g.heroes.find((x) => x.id === Number(heroId));
   if (!h) return refusal("stage");
+  if (isTournamentLockedHero(g, h.id)) return refusal("tournamentLock");
   const hp = g.parties.find((q) => q.id === h.partyId);
   if (!hp || isShadow(hp) || distance(hp, c) !== 0) return refusal("governorHere");
   if (blockingEnemy(g, hp)) return refusal("occupied");
@@ -5714,6 +5736,8 @@ export function transfer(g, ids, targetId) {
   if (blockingEnemy(g, src)) return refusal("occupied");
   if (!chosen.length || (!targetId && chosen.length === own.length))
     return refusal("members");
+  if (chosen.some((h) => isTournamentLockedHero(g, h.id)))
+    return refusal("tournamentLock");
   let target = targetId ? g.parties.find((p) => p.id === targetId) : null;
   if (
     targetId &&
@@ -7267,7 +7291,9 @@ export function restoreVeilQuote(g, offer = {}) {
     }
   }
   const heroSet = new Set(
-    (offer.heroIds || []).map(Number).filter((id) => g.heroes.some((h) => h.id === id)),
+    (offer.heroIds || [])
+      .map(Number)
+      .filter((id) => !isTournamentLockedHero(g, id) && g.heroes.some((h) => h.id === id)),
   );
   // Keep at least 1 hero alive in the expedition
   const maxSacrifice = Math.max(0, g.heroes.length - 1);
@@ -7357,6 +7383,14 @@ export function applySmartFormation(g, spec) {
     usedIds.add(h.id);
     usedPos.add(pos);
   }
+  const lockedIds = isTournamentLockedParty(g, p.id)
+    ? new Set(g.tournament.rosters[p.id] || [])
+    : null;
+  if (lockedIds) {
+    if (usedIds.size !== lockedIds.size || [...lockedIds].some((id) => !usedIds.has(id))) {
+      return refusal("tournamentLock");
+    }
+  }
   const hasClassChange = spec.slots.some(
     (s) => s.targetClass && s.targetClass !== byId.get(s.heroId).weapon.equipmentClass,
   );
@@ -7412,4 +7446,398 @@ export function applySmartFormation(g, spec) {
     ru: ruParts.join(" "),
     en: enParts.join(" "),
   };
+}
+
+// ============================================================================
+// Royal Tournament (v0.15ia)
+// Independent of any specific town object; any proclaimed Capital opens it.
+// ============================================================================
+
+export function capitalCity(g) {
+  return cities(g).find((c) => !!c.metropolis) || null;
+}
+
+export function ensureTournamentState(g) {
+  if (!g) return;
+  if (!Array.isArray(g.tournamentHistory)) g.tournamentHistory = [];
+  if (!Number.isInteger(g.nextTournament) || g.nextTournament < 1) {
+    g.nextTournament = g.tournamentHistory.length + 1;
+  }
+  if (g.championPartyId === undefined) g.championPartyId = null;
+  if (g.tournament === undefined) g.tournament = null;
+}
+
+export function isTournamentLockedParty(g, partyId) {
+  const tr = g?.tournament;
+  return !!(tr && Array.isArray(tr.activeIds) && tr.activeIds.includes(partyId));
+}
+
+export function isTournamentLockedHero(g, heroId) {
+  const tr = g?.tournament;
+  if (!tr || !Array.isArray(tr.activeIds)) return false;
+  for (const pid of tr.activeIds) {
+    const list = tr.rosters?.[pid];
+    if (Array.isArray(list) && list.includes(heroId)) return true;
+  }
+  return false;
+}
+
+function shuffleWithRng(g, list) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = roll(g, 0, i);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function buildTournamentRound(g, tr, roundNum, participantIds) {
+  const shuffled = shuffleWithRng(g, participantIds);
+  const nextMatches = [];
+  let nextId = tr.nextMatchId || 1;
+  const count = shuffled.length;
+  for (let i = 0; i < count; i += 2) {
+    const aId = shuffled[i];
+    const bId = i + 1 < count ? shuffled[i + 1] : null;
+    const pA = g.parties.find((q) => q.id === aId);
+    const pB = bId != null ? g.parties.find((q) => q.id === bId) : null;
+    const aName = pA ? { ru: partyName(pA, "ru"), en: partyName(pA, "en") } : { ru: "#" + aId, en: "#" + aId };
+    const bName = pB ? { ru: partyName(pB, "ru"), en: partyName(pB, "en") } : null;
+    if (bId == null) {
+      nextMatches.push({
+        id: nextId++,
+        round: roundNum,
+        aId,
+        bId: null,
+        aName,
+        bName: null,
+        status: "done",
+        outcome: "bye",
+        winnerIds: [aId],
+        hours: 0,
+      });
+    } else {
+      nextMatches.push({
+        id: nextId++,
+        round: roundNum,
+        aId,
+        bId,
+        aName,
+        bName,
+        status: "pending",
+        outcome: null,
+        winnerIds: [],
+        hours: 0,
+      });
+    }
+  }
+  tr.nextMatchId = nextId;
+  tr.matches.push(...nextMatches);
+}
+
+export function startTournament(g) {
+  ensureTournamentState(g);
+  if (unfinishedBattle(g)) return refusal("active");
+  if (!capitalCity(g)) return refusal("tournamentNoCapital");
+  if (g.tournament) return { ok: true, tournament: g.tournament };
+  if ((g.parties || []).length < 2) return refusal("tournamentMinParties");
+
+  const rosters = {};
+  const activeIds = [];
+  for (const p of g.parties) {
+    const line = crew(g, p.id).filter((h) => h.groupId === 1);
+    rosters[p.id] = line.map((h) => h.id);
+    activeIds.push(p.id);
+  }
+  const id = g.nextTournament++;
+  const tr = {
+    id,
+    startedDay: g.day,
+    round: 1,
+    nextMatchId: 1,
+    participants: activeIds.length,
+    rosters,
+    activeIds,
+    matches: [],
+  };
+  buildTournamentRound(g, tr, 1, activeIds);
+  g.tournament = tr;
+  return done(
+    g,
+    "Объявлен Королевский турнир #" + id + "! В сетку включены все отряды (" + activeIds.length + ").",
+    "Royal Tournament #" + id + " has begun! All companies (" + activeIds.length + ") entered the bracket.",
+    { kind: "build", tournament: tr },
+  );
+}
+
+export function tournamentPartyIssues(g, partyId) {
+  const tr = g?.tournament;
+  const issues = [];
+  const cap = capitalCity(g);
+  const p = (g.parties || []).find((q) => q.id === partyId);
+  if (!cap) {
+    issues.push({
+      code: "noCapital",
+      ru: "В этом мире не назначена Столица (город ур. 200+).",
+      en: "No Capital (town Lv. 200+) is proclaimed in this world.",
+    });
+  }
+  if (!p) {
+    issues.push({
+      code: "missing",
+      ru: "Отряд больше не существует.",
+      en: "Company no longer exists.",
+    });
+    return { ok: false, issues };
+  }
+  if (cap && (p.plane || distance(p, cap) !== 0)) {
+    issues.push({
+      code: "notInCapital",
+      ru: "Отряд не в Столице «" + cap.name.ru + "» (" + cap.x + ", " + cap.y + ").",
+      en: 'Company is not in Capital "' + cap.name.en + '" (' + cap.x + ", " + cap.y + ").",
+    });
+  }
+  if (blockingEnemy(g, p)) {
+    issues.push({
+      code: "occupied",
+      ru: "Отряд связан боем или находится в плену.",
+      en: "Company is engaged by an enemy or captured.",
+    });
+  }
+  const team = crew(g, p.id);
+  const active = team.filter((h) => h.groupId === 1);
+  const locked = tr?.rosters?.[partyId];
+  if (
+    !active.length ||
+    (Array.isArray(locked) &&
+      (active.length !== locked.length || locked.some((id) => !active.some((h) => h.id === id))))
+  ) {
+    issues.push({
+      code: "roster",
+      ru: "Зафиксированный состав активной пятёрки нарушен или недоступен.",
+      en: "Locked active lineup is incomplete or unavailable.",
+    });
+  }
+  const wounded = active.filter((h) => (h.health?.damage || 0) > 0 || (h.health?.bonusDamage || 0) > 0);
+  if (wounded.length) {
+    issues.push({
+      code: "wounded",
+      ru: "Ведущая пятёрка не восстановлена (ранено/неполное HP: " + wounded.length + ").",
+      en: "Active lineup is not at full health (" + wounded.length + " injured).",
+    });
+  }
+  if ((p.move || 0) < 24) {
+    issues.push({
+      code: "hours",
+      ru: "Недостаточно часов для боя (" + (p.move || 0) + " / 24 ч).",
+      en: "Not enough hours to fight (" + (p.move || 0) + " / 24 h).",
+    });
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+export function tournamentMatchStatus(g, matchId) {
+  const tr = g?.tournament;
+  const m = tr?.matches?.find((x) => x.id === matchId);
+  if (!m) return null;
+  if (m.status !== "pending") return { match: m, ready: false, a: { ok: true, issues: [] }, b: { ok: true, issues: [] } };
+  const a = tournamentPartyIssues(g, m.aId);
+  const b = tournamentPartyIssues(g, m.bId);
+  return { match: m, ready: a.ok && b.ok, a, b };
+}
+
+export function prepareTournamentMatch(g, matchId) {
+  if (unfinishedBattle(g)) return refusal("active");
+  const st = tournamentMatchStatus(g, matchId);
+  if (!st || st.match.status !== "pending") return refusal("stage");
+  if (!st.ready) return refusal("tournamentNotReady");
+  const m = st.match;
+  const pA = g.parties.find((q) => q.id === m.aId);
+  const pB = g.parties.find((q) => q.id === m.bId);
+  const swapSides = roll(g, 0, 1) === 1;
+  const leftP = swapSides ? pB : pA;
+  const rightP = swapSides ? pA : pB;
+  const leftTeam = crew(g, leftP.id).filter((h) => h.groupId === 1);
+  const rightTeam = crew(g, rightP.id).filter((h) => h.groupId === 1);
+  const leftStrength = Math.max(1, leftTeam.reduce((s, h) => s + Math.max(1, h.level || 0), 0));
+  const rightStrength = Math.max(1, rightTeam.reduce((s, h) => s + Math.max(1, h.level || 0), 0));
+  const battle = createTournamentBattle(leftTeam, rightTeam, {
+    leftPartyId: leftP.id,
+    rightPartyId: rightP.id,
+    leftName: { ru: partyName(leftP, "ru"), en: partyName(leftP, "en") },
+    rightName: { ru: partyName(rightP, "ru"), en: partyName(rightP, "en") },
+    leftStrength,
+    rightStrength,
+    matchId: m.id,
+    rng: () => random(g),
+  });
+  if (battle.status === "invalid") return refusal("stage");
+  g.battle = battle;
+  return { ok: true, battle };
+}
+
+export function settleTournamentBattle(g, battle = g?.battle) {
+  if (!battle?.tournament || battle.status === "active") return refusal("unfinished");
+  ensureTournamentState(g);
+  const tr = g.tournament;
+  const leftP = g.parties.find((q) => q.id === battle.leftPartyId);
+  const rightP = g.parties.find((q) => q.id === battle.rightPartyId);
+
+  const snapSide = (pid) => {
+    const team = crew(g, pid).filter((x) => x.groupId === 1);
+    return team
+      .slice()
+      .sort((a, b) => a.partyPosition - b.partyPosition)
+      .map((h) => {
+        const max = maxHealth(h, team);
+        return {
+          id: h.id,
+          level: h.level,
+          hp: availableHp(h, max),
+          xp: h.currentExp,
+          limit: (h.level + 1) * 100,
+        };
+      });
+  };
+  const leftPrior = snapSide(battle.leftPartyId);
+  const rightPrior = snapSide(battle.rightPartyId);
+
+  const res = applyTournamentBattleResult(battle, g.heroes, { rng: () => random(g) });
+  if (!res.ok) return res;
+
+  if (leftP) {
+    leftP.acted = true;
+    leftP.move -= res.hours;
+    leftP.fatigue += res.fatigue;
+  }
+  if (rightP) {
+    rightP.acted = true;
+    rightP.move -= res.hours;
+    rightP.fatigue += res.fatigue;
+  }
+
+  let champion = null;
+  let roundAdvanced = false;
+  if (tr) {
+    const m = tr.matches.find((x) => x.id === battle.matchId);
+    if (m && m.status === "pending") {
+      m.status = "done";
+      m.hours = res.hours;
+      if (res.status === "draw") {
+        m.outcome = "draw";
+        m.winnerIds = [m.aId, m.bId];
+      } else {
+        const leftWon = res.status === "victory";
+        const winId = leftWon ? battle.leftPartyId : battle.rightPartyId;
+        const loseId = leftWon ? battle.rightPartyId : battle.leftPartyId;
+        m.outcome = winId === m.aId ? "a" : "b";
+        m.winnerIds = [winId];
+        // Immediately unlock eliminated company's roster!
+        tr.activeIds = tr.activeIds.filter((id) => id !== loseId);
+      }
+
+      const roundMatches = tr.matches.filter((x) => x.round === tr.round);
+      if (roundMatches.every((x) => x.status === "done")) {
+        if (tr.activeIds.length === 1) {
+          const champId = tr.activeIds[0];
+          const champP = g.parties.find((q) => q.id === champId);
+          const champName = champP
+            ? { ru: partyName(champP, "ru"), en: partyName(champP, "en") }
+            : m.aId === champId
+              ? m.aName
+              : m.bName;
+          const runnerId = m.aId === champId ? m.bId : m.aId;
+          const runnerP = g.parties.find((q) => q.id === runnerId);
+          const runnerName = runnerP
+            ? { ru: partyName(runnerP, "ru"), en: partyName(runnerP, "en") }
+            : m.aId === runnerId
+              ? m.aName
+              : m.bName;
+          g.championPartyId = champId;
+          const histEntry = {
+            id: tr.id,
+            world: worldNumber(g),
+            startedDay: tr.startedDay,
+            finishedDay: g.day,
+            championId: champId,
+            championName: champName,
+            runnerUpName: runnerName,
+            participants: tr.participants,
+            rounds: tr.round,
+          };
+          g.tournamentHistory.unshift(histEntry);
+          champion = histEntry;
+          g.tournament = null;
+          note(
+            g,
+            "🏆 Королевский турнир #" + tr.id + " завершён! Чемпион: «" + champName.ru + "» (финалист: «" + runnerName.ru + "»).",
+            '🏆 Royal Tournament #' + tr.id + ' complete! Champion: "' + champName.en + '" (runner-up: "' + runnerName.en + '").',
+            "build",
+          );
+        } else if (tr.activeIds.length >= 2) {
+          tr.round++;
+          buildTournamentRound(g, tr, tr.round, tr.activeIds);
+          roundAdvanced = true;
+        }
+      }
+    }
+  }
+
+  g.battle = null;
+  const report = {
+    tournament: true,
+    matchId: battle.matchId,
+    status: res.status,
+    forcedFinish: res.forcedFinish,
+    hours: res.hours,
+    fatigue: res.fatigue,
+    champion,
+    roundAdvanced,
+    left: {
+      partyId: battle.leftPartyId,
+      name: battle.leftName,
+      won: res.left.won,
+      alive: res.left.alive,
+      fighters: leftPrior,
+      levelUps: res.left.levelUps,
+      skillUps: res.left.skillUps,
+      moveAfter: leftP?.move ?? 0,
+      fatigueAfter: leftP?.fatigue ?? 0,
+    },
+    right: {
+      partyId: battle.rightPartyId,
+      name: battle.rightName,
+      won: res.right.won,
+      alive: res.right.alive,
+      fighters: rightPrior,
+      levelUps: res.right.levelUps,
+      skillUps: res.right.skillUps,
+      moveAfter: rightP?.move ?? 0,
+      fatigueAfter: rightP?.fatigue ?? 0,
+    },
+  };
+  return { ok: true, report };
+}
+
+export function runTournamentFastMatch(g, matchId) {
+  const prep = prepareTournamentMatch(g, matchId);
+  if (!prep.ok) return prep;
+  const b = prep.battle;
+  const rng = () => random(g);
+  for (let i = 0; i < 180 && b.status === "active"; i++) {
+    combatTakeAction(b, "auto", null, rng);
+  }
+  if (b.status === "active") {
+    return {
+      ok: true,
+      settled: false,
+      visual: true,
+      battle: b,
+      ru: "Бой затянулся — открыт просмотр сражения. С 10-го раунда можно завершить бой принудительно.",
+      en: "The match is prolonged — switching to live spectator view. You can force-finish from Round 10.",
+    };
+  }
+  const settled = settleTournamentBattle(g, b);
+  if (!settled.ok) return settled;
+  return { ok: true, settled: true, visual: false, report: settled.report };
 }

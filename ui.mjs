@@ -146,13 +146,14 @@ export const langs = () =>
 export const badge = (text) => '<span class="tag">' + esc(text) + "</span>";
 export const portrait = (h, cl = "") => {
   const hasBossArt = Number.isInteger(h?.bossPortrait) && h.bossPortrait >= 0 && h.bossPortrait <= 3;
-  const isMH = !hasBossArt && !h.kingdomUnit && h.groupId !== 666 && (h?.demonBlood || 0) >= 100;
+  const isEnemyArt = h.groupId === 666 && !h.tournamentHero;
+  const isMH = !hasBossArt && !h.kingdomUnit && !isEnemyArt && (h?.demonBlood || 0) >= 100;
   const src = hasBossArt
     ? "assets/boss-" + h.bossPortrait + ".webp"
     : isMH
       ? "assets/demon-hero-" + ((((h.portrait ?? h.id ?? 0) % 6) + 6) % 6 + (h.sex === 2 ? 6 : 0)) + ".webp"
       : "assets/" +
-        (h.kingdomUnit ? "soldier" : h.groupId === 666 ? "enemy" : "hero") +
+        (h.kingdomUnit ? "soldier" : isEnemyArt ? "enemy" : "hero") +
         "-" +
         (h.portrait ?? 0) +
         ".webp";
