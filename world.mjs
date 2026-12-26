@@ -88,7 +88,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jl";
+export const VERSION = "0.15jm";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2726,45 +2726,55 @@ function tearTurn(g) {
       collapsedCount++;
       continue;
     }
-    // Active Tear pulls the nearest non-zero Veil cluster (3x3 first, then expanding rings until found)
     let bestIdx = -1,
       bestVal = 0;
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const x = tear.x + dx,
-          y = tear.y + dy;
-        if (!valid(x, y, g)) continue;
-        const k = idx(x, y, g);
+    if (inChaos) {
+      // Each Tear sees the Veil left by earlier Tears this turn.
+      for (let k = 0; k < g.veil.length; k++) {
         if (g.veil[k] > bestVal) {
           bestVal = g.veil[k];
           bestIdx = k;
         }
       }
-    }
-    for (let r = 2; bestIdx < 0 && r < g.size; r++) {
-      const y0 = tear.y - r,
-        y1 = tear.y + r,
-        x0 = tear.x - r,
-        x1 = tear.x + r;
-      const check = (x, y) => {
-        if (!valid(x, y, g)) return;
-        const k = idx(x, y, g);
-        if (g.veil[k] > bestVal) {
-          bestVal = g.veil[k];
-          bestIdx = k;
+    } else {
+      // Outside Chaos, search the 3x3 area, then the first non-empty ring.
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = tear.x + dx,
+            y = tear.y + dy;
+          if (!valid(x, y, g)) continue;
+          const k = idx(x, y, g);
+          if (g.veil[k] > bestVal) {
+            bestVal = g.veil[k];
+            bestIdx = k;
+          }
         }
-      };
-      for (let x = x0; x <= x1; x++) {
-        check(x, y0);
-        check(x, y1);
       }
-      for (let y = y0 + 1; y <= y1 - 1; y++) {
-        check(x0, y);
-        check(x1, y);
+      for (let r = 2; bestIdx < 0 && r < g.size; r++) {
+        const y0 = tear.y - r,
+          y1 = tear.y + r,
+          x0 = tear.x - r,
+          x1 = tear.x + r;
+        const check = (x, y) => {
+          if (!valid(x, y, g)) return;
+          const k = idx(x, y, g);
+          if (g.veil[k] > bestVal) {
+            bestVal = g.veil[k];
+            bestIdx = k;
+          }
+        };
+        for (let x = x0; x <= x1; x++) {
+          check(x, y0);
+          check(x, y1);
+        }
+        for (let y = y0 + 1; y <= y1 - 1; y++) {
+          check(x0, y);
+          check(x1, y);
+        }
       }
     }
     if (bestIdx >= 0 && bestVal > 0) {
-      const power = Math.min(bestVal, Math.max(1, g.day));
+      const power = Math.min(bestVal, crisisDay(g));
       if (power > 0) {
         g.veil[bestIdx] -= power;
         const canSpawnAt = (q) =>
