@@ -4592,8 +4592,7 @@ function release(e) {
     d.drop?.classList.remove("insert-before","insert-after");
     if (e.type==="pointerup" && d.started && d.drop && d.drop!==d.entry && d.entry.isConnected && d.drop.parentNode===d.entry.parentNode) {
       const list = d.entry.parentNode, scrollBox = list.closest(".map-side") || list, top = scrollBox.scrollTop;
-      list.insertBefore(d.entry,d.after?d.drop.nextSibling:d.drop);
-      g.companyOrder = [...list.querySelectorAll("[data-company-row]")].map(el=>+el.dataset.companyRow);
+      if (!T.reorderCompany(g, +d.entry.dataset.companyRow, +d.drop.dataset.companyRow)) return;
       persist();
       const fresh = document.createElement("template");
       fresh.innerHTML = T.companies(g, ui);

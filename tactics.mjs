@@ -47,6 +47,19 @@ export function companyList(g) {
   }
   return list.concat([...ordered.values()]);
 }
+export function reorderCompany(g, sourceId, targetId) {
+  // Army members can be interleaved with loose companies in the saved order.
+  const order = companyList(g).map(p => p.id);
+  const grouped = new Set(W.playerArmies(g).flatMap(a => a.members));
+  const loose = order.filter(id => !grouped.has(id));
+  const from = loose.indexOf(sourceId), to = loose.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return false;
+  loose.splice(from, 1);
+  loose.splice(to, 0, sourceId);
+  let i = 0;
+  g.companyOrder = order.map(id => grouped.has(id) ? id : loose[i++]);
+  return true;
+}
 export function rosterEntries(g) {
   const list = companyList(g);
   const seenArmies = new Set();
