@@ -3286,12 +3286,16 @@ export function magicView(g, ui = {}) {
           '<div class="ep-path-card"><b>⚔ ' + t("Открытая война", "Open war") + "</b><small>" +
           t("Сокрушите армии и города Гегемона силой своих отрядов.", "Break the Hegemon’s armies and cities with your companies.") +
           "</small></div>" +
-          '<div class="ep-path-card is-veil"><b>✦ ' + t("Пробудить Пелену", "Awaken the Veil") + "</b><small>" +
-          t("Обрушьте Пелену на мир через Изнанку и накопленные души, чтобы сломить Гегемона.", "Unleash the Veil back upon the world via the Shadow and harvested souls to topple the Hegemon.") +
-          "</small></div>" +
           '<div class="ep-path-card"><b>◈ ' + t("Уйти через Врата", "Cross the Waygate") + "</b><small>" +
           t("Покиньте этот мир и продолжите путь в новых землях.", "Leave this world behind and carry your expedition to new lands.") +
           "</small></div>" +
+          '<button type="button" class="ep-path-card is-veil is-clickable" data-act="awakenVeilHelp"><b>✦ ' +
+          t("Пробудить Пелену", "Awaken the Veil") +
+          "</b><small>" +
+          t("Обрушьте Пелену на мир через Изнанку и накопленные души, чтобы сломить Гегемона.", "Unleash the Veil back upon the world via the Shadow and harvested souls to topple the Hegemon.") +
+          '</small><span class="ep-path-cta">' +
+          t("Как провести обряд →", "How to perform the rite →") +
+          "</span></button>" +
           "</div></div>",
       },
       {
@@ -4873,6 +4877,110 @@ export function restoreVeilDialog(g, ui) {
   );
 }
 
+export function awakenVeilHelpDialog(g) {
+  const required = Math.max(1, W.emptyVeilTiles(g));
+  const souls = Math.max(0, Math.floor(g.souls || 0));
+  const essence = Math.max(0, Math.floor(g.darkEssence || 0));
+  const soulsEnough = souls >= required;
+  const freeSquads = (g.parties || [])
+    .filter((p) => !p.plane && W.enterVeilCost(g, p).free)
+    .map((p) => W.partyName(p, lang));
+  const inShadowReady = W.canRestoreVeil(g);
+  const goBtn = inShadowReady
+    ? btn("openRestoreVeil", t("Открыть ритуал", "Open the rite"), "portal", "danger")
+    : btn("awakenGoMagic", t("К Колдовству Пелены", "Open Veil Sorcery"), "spark", "primary");
+
+  return (
+    '<div class="aw-modal">' +
+    '<p class="aw-lead">' +
+    t(
+      "Чтобы обрушить Пелену на мир и сломить Гегемона, нужно перенести любой живой отряд в Изнанку и провести там обряд восстановления Пелены:",
+      "To unleash the Veil back upon the world and break the Hegemon, bring any living company into the Shadow and perform the restoration rite there:",
+    ) +
+    "</p>" +
+    '<ol class="aw-steps">' +
+    "<li><span class=\"aw-num\">1</span><div><b>" +
+    t("Заведите любой живой отряд в свой город", "Bring any living company into one of your cities") +
+    "</b><small>" +
+    t(
+      "Отряд, в котором есть герой с Демонической кровью (Дитя Пелены), входит в Пелену бесплатно (0 Эссенции). Для обычных отрядов вход стоит 10 Тёмной Эссенции.",
+      "A company with any hero carrying Demon Blood (Child of the Veil) enters the Veil for free (0 Essence). Regular companies pay 10 Dark Essence.",
+    ) +
+    "</small></div></li>" +
+    "<li><span class=\"aw-num\">2</span><div><b>" +
+    t("Шагните в мир Пелены (Изнанку)", "Step into the Veil world (the Shadow)") +
+    "</b><small>" +
+    t(
+      "Откройте вкладку «Пелена → Колдовство Пелены» и примените заклинание «Войти в Пелену» — выбранный отряд перенесётся на слой Изнанки.",
+      "Open “The Veil → Veil Sorcery” and cast “Enter the Veil” — the selected company will cross into the Shadow plane.",
+    ) +
+    "</small></div></li>" +
+    "<li><span class=\"aw-num\">3</span><div><b>" +
+    t("Нажмите «Восстановить мир Пелены» на панели карты", "Press “Restore the Veil World” on the map sidebar") +
+    "</b><small>" +
+    t(
+      "Когда выбранный отряд окажется в Изнанке, на правой панели карты появится красная кнопка ритуала. Нужно покрыть все пустые клетки мира (1 Душа = 1 клетка; при нехватке можно добавить жителей городов или жертвы героев).",
+      "Once your selected company is in the Shadow, a red ritual button appears on the right map panel. You must cover every empty tile in the world (1 Soul = 1 tile; any shortfall can be covered with town residents or hero sacrifices).",
+    ) +
+    "</small></div></li>" +
+    "</ol>" +
+    '<div class="aw-status">' +
+    '<div class="aw-stat"><span>' +
+    t("Нужно покрыть клеток", "Empty tiles to cover") +
+    "</span><b>" +
+    required.toLocaleString(lang) +
+    "</b></div>" +
+    '<div class="aw-stat"><span>' +
+    t("Ваши Души", "Your Souls") +
+    '</span><b class="' +
+    (soulsEnough ? "is-ok" : "") +
+    '">' +
+    souls.toLocaleString(lang) +
+    (soulsEnough ? " ✓" : "") +
+    "</b></div>" +
+    '<div class="aw-stat"><span>' +
+    t("Тёмная Эссенция", "Dark Essence") +
+    "</span><b>" +
+    essence.toLocaleString(lang) +
+    "</b></div>" +
+    "</div>" +
+    '<div class="aw-note">' +
+    (soulsEnough
+      ? t(
+          "Накопленных Душ уже достаточно, чтобы провести обряд без жертв городов и героев.",
+          "Your harvested Souls are already enough to complete the rite without sacrificing towns or heroes.",
+        )
+      : t(
+          "Душами покрыто " +
+            souls.toLocaleString(lang) +
+            " из " +
+            required.toLocaleString(lang) +
+            " — остаток (" +
+            (required - souls).toLocaleString(lang) +
+            ") можно добрать жителями городов или героями в окне ритуала.",
+          "Souls cover " +
+            souls.toLocaleString(lang) +
+            " of " +
+            required.toLocaleString(lang) +
+            " — the remaining " +
+            (required - souls).toLocaleString(lang) +
+            " can be covered with town residents or heroes inside the ritual dialog.",
+        )) +
+    (freeSquads.length
+      ? "<br>" +
+        t("Бесплатный вход (Дети Пелены): ", "Free entry (Children of the Veil): ") +
+        "<b>" +
+        esc(freeSquads.join(", ")) +
+        "</b>."
+      : "") +
+    "</div>" +
+    '<div class="dialog-actions">' +
+    goBtn +
+    btn("close", t("Понятно", "Got it"), "check", "soft") +
+    "</div></div>"
+  );
+}
+
 export function epochEventDialog(g, ev) {
   if (!ev) return "";
   const heg = ev.hegemon?.[lang] || ev.hegemon?.ru || "";
@@ -4920,8 +5028,8 @@ export function epochEventDialog(g, ev) {
       t("Обрушить на мир Пелену", "Unleash the Veil") +
       "</b> — " +
       t(
-        "вновь шагнуть в мир Пелены и призвать её с накопленными душами.",
-        "step into the Veil world again and summon it back with gathered souls.",
+        "войти любым отрядом в Изнанку из своего города (Пелена → Колдовство Пелены → «Войти в Пелену») и нажать там на панели карты «Восстановить мир Пелены», покрыв пустые клетки душами.",
+        "step into the Shadow from any of your cities (The Veil → Veil Sorcery → “Enter the Veil”) and press “Restore the Veil World” on the map sidebar, covering empty tiles with gathered souls.",
       ) +
       "</li>" +
       "</ul>";

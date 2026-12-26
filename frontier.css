@@ -4719,30 +4719,33 @@
 .rv-pts { color:#9de7c1; font-size:.86rem; white-space:nowrap }
 
 /* Epoch Event Modal */
-#overlay[data-view="epochEvent"] { width:min(760px,95vw); max-width:none }
-.epoch-event-modal { display:flex; flex-direction:column; gap:12px }
+#overlay[data-view="epochEvent"] { width:min(940px, 95vw); max-width:none }
+.epoch-event-modal { display:flex; flex-direction:column; gap:16px }
 .ee-hero {
-  position:relative; min-height:210px; border-radius:12px; overflow:hidden;
-  border:1px solid #d6b16677; display:flex; align-items:flex-end;
-  background-image:linear-gradient(180deg,#08111f22 10%,#08111ff0 100%), var(--ep-art);
+  position:relative; min-height:250px; border-radius:13px; overflow:hidden;
+  border:1px solid #d6b16688; display:flex; align-items:flex-end;
+  background-image:linear-gradient(180deg,#08111f22 8%,#08111ff2 100%), var(--ep-art);
   background-size:cover; background-position:center;
 }
-.ee-hero-inner { padding:18px 20px; width:100% }
-.ee-hero-inner .eyebrow { color:#ffd98e; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase }
-.ee-hero-inner h3 { margin:4px 0 0; color:#fff7e3; font-size:1.55rem; text-shadow:0 2px 10px #000 }
-.epoch-event-modal p { margin:0; color:#dce7f5; font-size:.98rem; line-height:1.5 }
+.ee-hero-inner { padding:22px 26px; width:100% }
+.ee-hero-inner .eyebrow { color:#ffd98e; font-size:.92rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase }
+.ee-hero-inner h3 { margin:6px 0 0; color:#fff7e3; font-family:Georgia,"Times New Roman",serif; font-size:2.05rem; line-height:1.18; text-shadow:0 2px 12px #000 }
+.epoch-event-modal p { margin:0; color:#e4edf8; font-size:1.12rem; line-height:1.58 }
 .epoch-event-modal .ee-paths {
-  margin:0; padding:0 0 0 18px; display:flex; flex-direction:column; gap:6px;
-  color:#e4eef9; font-size:.94rem; line-height:1.42;
+  margin:0; padding:0 0 0 22px; display:flex; flex-direction:column; gap:10px;
+  color:#eaf2fc; font-size:1.06rem; line-height:1.52;
 }
 .epoch-event-modal .ee-paths b { color:#ffe09c }
 .epoch-event-modal .ee-extra {
-  padding:10px 13px; border-radius:9px; background:#111f35; border:1px solid #8eb1da33;
-  color:#ffdf9c; font-size:.9rem;
+  padding:13px 16px; border-radius:10px; background:#111f35; border:1px solid #8eb1da44;
+  color:#ffdf9c; font-size:1.02rem; line-height:1.48;
 }
 @media(max-width:760px) {
   .epoch-card-body { max-width:100%; padding:13px 14px }
-  .ee-hero { min-height:155px }
+  .ee-hero { min-height:175px }
+  .ee-hero-inner h3 { font-size:1.55rem }
+  .epoch-event-modal p { font-size:1rem }
+  .epoch-event-modal .ee-paths { font-size:.96rem }
 }
 
 /* v0.14d: Watchtower I card, Abandon settlement button, Consecrate preview modal */
@@ -5977,28 +5980,46 @@
 
 /* Redesigned Epochs tab: spacious window + clickable arrow timeline + focal hero card */
 .veil-window.is-epochs {
-  width: min(1280px, calc(100vw - 36px));
+  width: min(1420px, calc(100vw - 36px));
+}
+.epochs-view .ep-head h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.72rem;
+}
+.epochs-view .ep-head p {
+  font-size: 1.04rem;
+}
+.epochs-view .ep-world-day {
+  padding: 8px 15px;
+  font-size: 1.02rem;
 }
 .epochs-view .ep-track {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: nowrap;
-  padding: 10px 14px;
+  padding: 12px 16px;
 }
 .epochs-view .ep-step {
   flex: 1 1 0;
   min-width: 0;
   justify-content: flex-start;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid #2c4767;
   background: #0d1d33;
   color: #a9c2dd;
   text-align: left;
+  font: inherit;
+  font-size: 0.98rem;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+.epochs-view .ep-step .ep-num {
+  width: 26px;
+  height: 26px;
+  font-size: 0.88rem;
 }
 .epochs-view .ep-step:hover:not(:disabled) {
   border-color: #79a6d8;
@@ -6010,13 +6031,13 @@
   min-width: 0;
 }
 .epochs-view .ep-step b {
-  font-size: 0.92em;
+  font-size: 1.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .epochs-view .ep-step small {
-  font-size: 0.74em;
+  font-size: 0.84em;
   color: #88a4c2;
 }
 .epochs-view .ep-step.is-done {
@@ -6097,51 +6118,56 @@
   flex-wrap: wrap;
 }
 .epoch-hero-title .ep-roman {
-  width: 46px;
-  height: 46px;
-  font-size: 1.25rem;
+  width: 50px;
+  height: 50px;
+  font-size: 1.35rem;
 }
 .epoch-hero-title h3 {
   margin: 0;
-  font-size: 1.55rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.88rem;
   color: #fff5dd;
   text-shadow: 0 2px 8px #02060d;
 }
 .epoch-hero-title small {
   display: block;
   color: #c7d9ec;
-  font-size: 0.92rem;
+  font-size: 1.04rem;
+}
+.epoch-hero-title .ep-badge {
+  font-size: 0.9rem;
+  padding: 5px 13px;
 }
 .epoch-hero-desc {
   position: relative;
   z-index: 1;
   margin: 0;
-  max-width: 780px;
-  color: #dde8f5;
-  font-size: 0.96rem;
-  line-height: 1.48;
+  max-width: 920px;
+  color: #e2ecf8;
+  font-size: 1.08rem;
+  line-height: 1.54;
   text-shadow: 0 1px 6px #02060d;
 }
 .epoch-hero-body {
-  padding: 16px 22px 20px;
+  padding: 18px 24px 22px;
   background: #0a1627;
 }
 .ep-panels {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 .ep-panels.is-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .ep-panel {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 13px 15px;
-  border-radius: 11px;
+  gap: 9px;
+  padding: 16px 18px;
+  border-radius: 12px;
   background: #0f2036;
   border: 1px solid #264161;
 }
@@ -6171,10 +6197,10 @@
 }
 .ep-panel-head b {
   color: #f6e7c3;
-  font-size: 0.95em;
+  font-size: 1.08rem;
 }
 .ep-panel-head span {
-  font-size: 0.84em;
+  font-size: 0.96rem;
   font-weight: 600;
   color: #9ec0e6;
 }
@@ -6183,8 +6209,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.88em;
-  color: #b7cde4;
+  font-size: 1.01rem;
+  color: #bfd4ea;
 }
 .ep-kv b {
   color: #eff5fc;
@@ -6194,11 +6220,11 @@
   color: #86efac;
 }
 .ep-bar {
-  height: 8px;
+  height: 9px;
   border-radius: 99px;
   background: #172b44;
   overflow: hidden;
-  margin: 2px 0;
+  margin: 3px 0;
 }
 .ep-bar i {
   display: block;
@@ -6208,16 +6234,16 @@
 }
 .ep-note {
   margin: 2px 0 0;
-  font-size: 0.8em;
-  color: #87a3c2;
-  line-height: 1.35;
+  font-size: 0.9rem;
+  color: #96b2cf;
+  line-height: 1.42;
 }
 .ep-mini-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  font-size: 0.9em;
-  color: #bfd3e8;
+  gap: 10px 22px;
+  font-size: 1.04rem;
+  color: #c8daed;
 }
 .ep-mini-stats b {
   color: #f6e7c3;
@@ -6225,29 +6251,147 @@
 .ep-paths-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 .ep-path-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 12px 14px;
-  border-radius: 10px;
+  gap: 7px;
+  padding: 15px 17px;
+  border-radius: 11px;
   background: #0f2036;
   border: 1px solid #2a4668;
+  text-align: left;
+  font: inherit;
 }
 .ep-path-card.is-veil {
-  border-color: #c084fc88;
-  background: #1c142c;
+  border-color: #c084fc99;
+  background: linear-gradient(155deg, #241538, #171128);
+}
+.ep-path-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.16s, box-shadow 0.16s, transform 0.14s;
+}
+.ep-path-card.is-clickable:hover {
+  border-color: #e879f9;
+  box-shadow: 0 6px 20px #701a7555, inset 0 0 0 1px #f0abfc44;
+  transform: translateY(-1px);
 }
 .ep-path-card b {
   color: #f8e9c5;
-  font-size: 0.94em;
+  font-size: 1.08rem;
 }
 .ep-path-card small {
-  color: #b3c9e0;
-  font-size: 0.84em;
-  line-height: 1.38;
+  color: #bdd1e6;
+  font-size: 0.95rem;
+  line-height: 1.46;
+}
+.ep-path-cta {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #e879f9;
+}
+
+/* Awaken the Veil Help Modal */
+#overlay[data-view="awakenVeilHelp"] {
+  width: min(820px, 95vw);
+  max-width: none;
+}
+.aw-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.aw-lead {
+  margin: 0;
+  color: #e2ecf8;
+  font-size: 1.08rem;
+  line-height: 1.54;
+}
+.aw-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: #0e1d32;
+  border: 1px solid #2b476b;
+}
+.aw-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6b21a8, #3b1360);
+  border: 1px solid #e879f999;
+  color: #fae8ff;
+  font: 700 0.96rem Georgia, "Times New Roman", serif;
+}
+.aw-steps b {
+  display: block;
+  color: #fff2d4;
+  font-size: 1.04rem;
+  margin-bottom: 3px;
+}
+.aw-steps small {
+  display: block;
+  color: #bfd3e8;
+  font-size: 0.95rem;
+  line-height: 1.48;
+}
+.aw-status {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.aw-stat {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #14172b;
+  border: 1px solid #a855f755;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.aw-stat span {
+  color: #b7c8e0;
+  font-size: 0.88rem;
+}
+.aw-stat b {
+  color: #fff0c8;
+  font-size: 1.18rem;
+}
+.aw-stat b.is-ok {
+  color: #86efac;
+}
+.aw-note {
+  padding: 11px 15px;
+  border-radius: 10px;
+  background: #171229;
+  border: 1px solid #c084fc55;
+  color: #ead5f7;
+  font-size: 0.96rem;
+  line-height: 1.48;
+}
+.aw-note b {
+  color: #ffe29e;
+}
+@media (max-width: 720px) {
+  .aw-status {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 900px) {
   .epochs-view .ep-track {

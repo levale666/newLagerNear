@@ -27,7 +27,7 @@ import {
   kingdomsView,
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
-  restoreVeilDialog, epochEventDialog,
+  restoreVeilDialog, awakenVeilHelpDialog, epochEventDialog,
   guide,
   cityAt,
   cityDetail,
@@ -1917,6 +1917,12 @@ function drawDialog() {
       body = restoreVeilDialog(g, ui);
       break;
     }
+    case "awakenVeilHelp": {
+      wide = true;
+      title = t("Как пробудить Пелену", "How to Awaken the Veil");
+      body = awakenVeilHelpDialog(g);
+      break;
+    }
     case "epochEvent": {
       if (!ui.epochEvent) {
         close();
@@ -2824,6 +2830,17 @@ function action(value) {
     case "newExpedition":
       modal("reset");
       return;
+    case "awakenVeilHelp": {
+      modal("awakenVeilHelp");
+      return;
+    }
+    case "awakenGoMagic": {
+      close();
+      ui.view = "magic";
+      ui.veilTab = "magic";
+      render();
+      return;
+    }
     case "openRestoreVeil": {
       if (!W.canRestoreVeil(g)) return;
       ui.restoreVeil = { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" };
