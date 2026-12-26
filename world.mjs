@@ -42,6 +42,7 @@ import {
   kingdomCitySprite,
   kingdomTitle,
   isAtWar,
+  isHegemon,
   BORDER_RANGE,
   unfinishedBattle,
   setWar,
@@ -76,6 +77,7 @@ export {
   kingdomCitySprite,
   kingdomTitle,
   isAtWar,
+  isHegemon,
   unfinishedBattle,
   setWar,
   armyAt,
@@ -86,7 +88,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jj";
+export const VERSION = "0.15jk";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -198,8 +200,6 @@ export const isWorldDestroyed = (g, index) =>
     g?.worlds?.[index]?.destroyed ||
     g?.worldSnapshots?.[index]?.destroyed
   );
-export const isHegemon = (g, kingdomId) =>
-  !!(g && ensureEpochState(g) === 2 && g.hegemonId && g.hegemonId === kingdomId);
 export const emptyVeilTiles = (g) => {
   const arr = g?.veil || [];
   let n = 0;
@@ -3011,6 +3011,7 @@ function restoreWorldSnapshot(g, snap) {
   g.nextSite = Math.max(g.nextSite, snap.nextSite || 1);
   g.nextEnemy = Math.max(g.nextEnemy, snap.nextEnemy || 1);
   g.nextMilitia = Math.max(g.nextMilitia, snap.nextMilitia || 1);
+  ensureKingdomState(g);
   if (snap.scry) g.scry = { ...snap.scry };
   else delete g.scry;
   ensureExit(g);
@@ -3141,6 +3142,7 @@ function magic(g, p, action) {
       delete e.huntPartyId;
     }
     if (wasChaos) {
+      ensureKingdomState(g);
       const leftDays = g.day;
       g.sites = g.sites.filter((o) => o.type !== "tear");
       g.day = totalDay;
@@ -5322,11 +5324,42 @@ function musterMilitia(g) {
   }
 }
 
+// Keep the captor's id for rescue and group-battle references. Only the
+// surviving surplus gets a new id and takes its normal turn.
+export function postPrisonGuard(g, enemy) {
+  if (!enemy || enemy.boss || enemy.plane || enemy.defense || enemy.level <= 0) return null;
+  let levels = 0, prisoners = false;
+  for (const p of g.parties) {
+    if (p.plane || distance(p, enemy)) continue;
+    const team = crew(g, p.id);
+    if (!team.length || team.some(h => h.groupId === 1 && heroAlive(h))) continue;
+    prisoners = true;
+    for (const h of team) levels += h.level;
+  }
+  enemy.hold = prisoners;
+  if (!prisoners) return null;
+  const guard = Math.max(1, levels + Math.ceil(levels / 20));
+  if (enemy.level <= guard) return null;
+  const army = enemy.factionId > 0;
+  const mobile = {
+    ...enemy, id: army ? g.nextArmy++ : g.nextEnemy++,
+    level: enemy.level - guard, hold: false,
+  };
+  enemy.level = guard;
+  if (!army) enemy.blood = 0;
+  (army ? g.armies : g.enemies).push(mobile);
+  return mobile;
+}
+
 function invaders(g) {
   // Eligible companies do not move during the invasion. Retain party order
   // for equal distances and keep city losses visible to subsequent enemies.
-  const able = new Set(g.heroes.filter(h => h.health.damage < h.health.mainStat * 100).map(h => h.partyId));
-  const playerTargets = g.parties.filter(p => !p.plane && able.has(p.id) && !hasVeilFriend(g, p));
+  const able = new Set(g.heroes.filter(heroAlive).map(h => h.partyId));
+  // A healthy reserve in a captured company must not draw the departing pack back.
+  const held = new Set();
+  for (const e of g.enemies) if (e.hold && !e.plane && !e.boss) held.add(idx(e.x, e.y, g));
+  const playerTargets = g.parties.filter(p => !p.plane && able.has(p.id) && !hasVeilFriend(g, p) &&
+    (!held.has(idx(p.x, p.y, g)) || crew(g, p.id).some(h => h.groupId === 1 && heroAlive(h))));
   const shadowTargets = g.parties.filter(p => p.plane === 1 && able.has(p.id) && !hasVeilFriend(g, p));
   const towns = allCities(g);
   const nearest = (e, items) =>
@@ -5367,7 +5400,10 @@ function invaders(g) {
       }
       continue;
     }
-    if (e.hold && !e.boss) continue;
+    if (e.hold && !e.boss) {
+      postPrisonGuard(g, e);
+      if (e.hold) continue;
+    }
     if (intercept(g, e)) continue;
     clashArmy(e);
     if (e.gone) continue;
@@ -5839,6 +5875,7 @@ function endDay(g) {
       gainExperience,
       garrison,
       evacuateGovernors,
+      postPrisonGuard,
     });
   }
   checkEpochTransitions(g);
@@ -6006,7 +6043,7 @@ export function surrender(g) {
     );
   }
   syncHealth(team);
-  e.hold = true;
+  postPrisonGuard(g, e);
   return {ok:true, ...note(g,
     partyName(p,"ru")+" · Сдача · Сила врага "+e.level+". Отряд в плену.",
     partyName(p,"en")+" · Surrender · Enemy strength "+e.level+". Company captured.", "battle")};
@@ -6378,7 +6415,6 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.checkpointEnemy = gb.remaining;
     if (enemy) {
       enemy.level = gb.remaining;
-      if (!enemy.boss && !enemy.plane) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {
@@ -6417,7 +6453,6 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.wonSouls = 0;
     if (enemy) {
       enemy.level = gb.remaining;
-      if (!enemy.boss && !enemy.plane) enemy.hold = true;
     }
     for (const m of gb.members) {
       if (m.status === "pending") {
@@ -6431,6 +6466,8 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
   const hasPending = gb.members.some((m) => m.status === "pending");
   if (!hasPending) {
     gb.finishedDefeat = true;
+    postPrisonGuard(g, enemy);
+    if (enemy) gb.checkpointEnemy = gb.remaining = enemy.level;
     return { handled: true, reopen: true, finished: "defeat" };
   }
   return { handled: true, reopen: true, finished: null };
@@ -6575,7 +6612,7 @@ export function pilgrimageCapitalAt(g, p = party(g)) {
   const s = siteAt(g, p);
   if (!s || s.type !== "city" || !(s.factionId > 0)) return null;
   const entry = topPilgrimageCapitals(g).find((e) => e.capital.id === s.id);
-  if (!entry || entry.atWar) return null;
+  if (!entry || entry.atWar || isHegemon(g, entry.kingdom.id)) return null;
   return entry;
 }
 
@@ -7203,6 +7240,7 @@ export function pilgrimageConsecrate(g, kind = null) {
 // EPOCHS OF THE WORLD (Veil -> Kingdoms -> Empire -> Chaos -> Collapse / Salvation)
 // ============================================================================
 export function enterChaos(g, cause = "empire") {
+  ensureKingdomState(g);
   ensureEpochState(g);
   const totalDay = Math.max(1, worldDayTotal(g));
   g.epoch = 3;
@@ -7280,6 +7318,7 @@ export function checkEpochTransitions(g) {
         g.epoch = 2;
         g.epochDays[2] = g.day;
         g.hegemonId = topK.id;
+        topK.wasHegemon = true;
         g.hegemonName = { ...topK.name };
         setWar(g, topK.id, 0, true);
         g.pendingEpochEvent = {

@@ -445,6 +445,8 @@ export function ensureKingdomState(g) {
   if (g.kingdoms.length) {
     const have = new Set(g.usedKingdomNames);
     for (const k of g.kingdoms) {
+      if (k.id === g.hegemonId) k.wasHegemon = true;
+      if (k.wasHegemon && !k.wars.includes(0)) setWar(g, k.id, 0, true);
       if (k?.name?.en && !have.has(k.name.en)) {
         have.add(k.name.en);
         g.usedKingdomNames.push(k.name.en);
@@ -565,6 +567,10 @@ export function kingdomTitle(g, k, lang = "ru", population) {
   return prefixes[tier][lang === "ru" ? 0 : 1] + (k.name?.[lang] || k.name?.ru || "#" + k.id);
 }
 
+export function isHegemon(g, id) {
+  return !!(g && id > 0 && (id === g.hegemonId || kingdomById(g, id)?.wasHegemon));
+}
+
 export function isAtWar(g, aId, bId) {
   if (aId === bId) return false;
   if (aId > 0) {
@@ -582,7 +588,8 @@ export const unfinishedBattle = g => !!g.battle || !!(g.groupBattle && !g.groupB
 
 export function setWar(g, aId, bId, active, deferExpel = false) {
   if (aId === bId) return false;
-  if (!active && (aId === 0 || bId === 0) && unfinishedBattle(g)) return false;
+  if (!active && (aId === 0 || bId === 0) &&
+      (unfinishedBattle(g) || isHegemon(g, aId || bId))) return false;
   const ka = aId > 0 ? kingdomById(g, aId) : null;
   const kb = bId > 0 ? kingdomById(g, bId) : null;
   let changed = false;
@@ -1524,7 +1531,6 @@ export function kingdomsTurn(g, api) {
   ensureKingdomState(g);
   const curDay =
     g.epoch === 3 && Number.isInteger(g.chaosTotalDay) ? g.chaosTotalDay : g.day;
-  const hegemonId = g.epoch === 2 ? g.hegemonId : null;
   const {
     valid,
     idx,
@@ -1986,7 +1992,7 @@ export function kingdomsTurn(g, api) {
   // +200%: kingdoms cease fighting each other and unite in a crusade against the player.
   if (fullSanctity) {
     for (const k of g.kingdoms) {
-      if (k.id === hegemonId) continue;
+      if (k.wasHegemon) continue;
       if (!k.manualWar && !(k.favor < 0)) setWar(g, k.id, 0, false);
     }
   } else if (allHostile) {
@@ -1997,7 +2003,7 @@ export function kingdomsTurn(g, api) {
   } else {
     // Allied kingdoms (+100% standing) automatically end non-manual border wars (e.g. inherited via protectorate)
     for (const k of g.kingdoms) {
-      if (k.id === hegemonId) continue;
+      if (k.wasHegemon) continue;
       if (isAtWar(g, k.id, 0) && !k.manualWar && (k.favor || 0) >= 100) {
         if (setWar(g, k.id, 0, false)) {
           note(
@@ -2013,9 +2019,6 @@ export function kingdomsTurn(g, api) {
         }
       }
     }
-  }
-  if (hegemonId && kingdomById(g, hegemonId)) {
-    setWar(g, hegemonId, 0, true);
   }
   const PROTECTORATE_MAX_POP = 1500;
   const EMPIRE_MIN_POP = 10000;
@@ -2307,7 +2310,7 @@ export function kingdomsTurn(g, api) {
       const bId = factionIds[j];
       if (annexed.has(aId)) break;
       if (annexed.has(bId)) continue;
-      if ((aId === 0 && bId === hegemonId) || (bId === 0 && aId === hegemonId)) continue;
+      if ((aId === 0 || bId === 0) && isHegemon(g, aId || bId)) continue;
       if (fullSanctity && (aId === 0 || bId === 0)) continue;
       if (!allHostile && (aId === 0 || bId === 0)) {
         const fk = kingdomById(g, aId || bId);
@@ -2369,7 +2372,7 @@ export function kingdomsTurn(g, api) {
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
         // End border war automatically if not manually declared by player, rep < 100%, and border is clear
-        if (foe && foe.id !== hegemonId && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
+        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
           setWar(g, aId, bId, false);
           note(
             g,
@@ -2971,9 +2974,16 @@ export function kingdomsTurn(g, api) {
       if (p6ActivePartyTiles.has(startTile)) continue;
       const gKey = startTile + ":" + a.factionId;
       if (a.hold || !guardTiles.has(gKey)) {
-        a.hold = true;
-        guardTiles.add(gKey);
-        continue;
+        const mobile = api.postPrisonGuard(g, a);
+        if (mobile) {
+          // The for-of loop visits the appended field army later this turn.
+          addArmyTile(mobile);
+          p6TargetPoolCache.clear();
+        }
+        if (a.hold) {
+          guardTiles.add(gKey);
+          continue;
+        }
       }
     }
     const rawMyCities = p6CitiesByFac.get(k.id);

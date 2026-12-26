@@ -1023,7 +1023,7 @@ function finishBattle() {
       }
     } else {
       e.level = r.enemyRemaining;
-      if (!e.boss && !e.plane) e.hold = true;
+      W.postPrisonGuard(g, e);
     }
   }
   const won = r.status === "victory";
