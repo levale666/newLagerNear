@@ -2424,20 +2424,81 @@
 
 /* Group Battle modal */
 #overlay[data-view="groupBattle"] {
-  width: min(1040px, calc(100vw - 24px));
-  max-height: min(92dvh, 880px);
+  width: min(1080px, calc(100vw - 24px));
+  max-height: min(95dvh, 1140px);
 }
 #overlay[data-view="groupBattle"] .dialog-body {
-  padding: 16px 22px 20px;
+  padding: 14px 22px 18px;
 }
 .gb-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 26px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 9px 14px;
+  margin-bottom: 10px;
   border-radius: 10px;
   background: #102037cc;
+}
+.gb-autobalance {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gb-ab-btn {
+  padding: 6px 11px;
+  font-size: 0.83em;
+  font-weight: 600;
+  border: 1px solid #efc76c44;
+  color: #f3e4b8;
+  background: linear-gradient(180deg, #1b3150e8, #12223ae8);
+  white-space: nowrap;
+}
+.gb-ab-btn:hover:not(:disabled) {
+  border-color: #efc76caa;
+  background: linear-gradient(180deg, #244068f0, #182c4af0);
+  color: #fff6dc;
+}
+.gb-ab-btn:disabled {
+  opacity: 0.52;
+  cursor: wait;
+}
+.gb-progress {
+  margin-bottom: 10px;
+  padding: 7px 12px 9px;
+  border-radius: 9px;
+  background: #0d1d34e6;
+  border: 1px solid #efc76c44;
+}
+.gb-progress[hidden] {
+  display: none;
+}
+.gb-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 0.82em;
+  color: #c9ddf2;
+}
+.gb-progress-head b {
+  color: #f6d57a;
+  font-variant-numeric: tabular-nums;
+}
+.gb-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #1b3252;
+  overflow: hidden;
+}
+.gb-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d79c3a, #f8d87a);
+  transition: width 0.12s ease;
 }
 .gb-stat {
   display: flex;
@@ -2484,7 +2545,7 @@
 .gb-table {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .gb-head,
 .gb-row {
@@ -2492,7 +2553,7 @@
   grid-template-columns: minmax(170px, 1.35fr) 86px minmax(120px, 0.95fr) minmax(200px, 1.45fr) minmax(150px, 0.95fr);
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 6px 12px;
 }
 .gb-head {
   font-size: 0.78em;

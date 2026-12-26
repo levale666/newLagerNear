@@ -989,7 +989,35 @@ export function groupBattleDialog(g) {
     t("Порядок боя", "Fight order") +
     "</span><b>" +
     t("Снизу вверх (от слабого)", "Bottom-up (weakest first)") +
-    "</b></div></div>" +
+    "</b></div>" +
+    (canSlide
+      ? '<div class="gb-autobalance">' +
+        '<button type="button" class="soft gb-ab-btn" data-act="gbAutoBalance:top" title="' +
+        esc(
+          t(
+            "Подобрать максимум 100% побед, начиная с самой сильной армии сверху",
+            "Find max 100%-win shares starting from the strongest company at the top",
+          ),
+        ) +
+        '">↓ ' +
+        t("Автобаланс сверху", "Auto-balance top") +
+        "</button>" +
+        '<button type="button" class="soft gb-ab-btn" data-act="gbAutoBalance:bottom" title="' +
+        esc(
+          t(
+            "Подобрать максимум 100% побед, начиная с самой слабой армии снизу",
+            "Find max 100%-win shares starting from the weakest company at the bottom",
+          ),
+        ) +
+        '">↑ ' +
+        t("Автобаланс снизу", "Auto-balance bottom") +
+        "</button>" +
+        "</div>"
+      : "") +
+    "</div>" +
+    (canSlide
+      ? '<div class="gb-progress" data-gb-progress hidden><div class="gb-progress-head"><span data-gb-progress-text></span><b data-gb-progress-pct>0%</b></div><div class="gb-progress-track"><div class="gb-progress-fill" data-gb-progress-fill style="width:0%"></div></div></div>'
+      : "") +
     (gb.rollbackNote
       ? '<div class="gb-notice">' + esc(gb.rollbackNote[lang]) + "</div>"
       : "") +

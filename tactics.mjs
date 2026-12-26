@@ -250,6 +250,79 @@ export function estimateParty(g, partyId, enemyLevel, enemy = null) {
       : rank(wins);
   return remember(key, { n, wins, pending, invalid });
 }
+export function findSafeGroupSlice(g, partyId, maxLevel, enemy = null) {
+  const cap = Math.min(2000, Math.max(1, Math.floor(Number(maxLevel) || 1)));
+  const p = g.parties.find((q) => q.id === partyId);
+  if (!p) return 1;
+  const team = ranks(g, p);
+  const invalid = B.validateFormation(team, partyId).error;
+  if (invalid) return 1;
+  const kingdomArmy = !!(enemy?.factionId > 0);
+  const victories = enemy?.victories || 0;
+
+  // Test if company wins 100% across `trials` independent auto-battles.
+  // First 10 seeds match estimateParty() so the UI forecast badge is guaranteed to show 100%.
+  const trialCache = new Map();
+  const isSafe100 = (level, trials) => {
+    const prev = trialCache.get(level);
+    if (prev) {
+      if (!prev.ok) return false;
+      if (prev.tested >= trials) return true;
+    }
+    const start = prev ? prev.tested : 0;
+    for (let i = start; i < trials; i++) {
+      const seed = i < 10 ? 17533 + 1107 * i : 49157 + 2713 * (i - 10);
+      const state = { seed };
+      const rng = () => W.random(state);
+      const b = B.createBattle(team, level, {
+        partyId,
+        rng,
+        kingdomArmy,
+        victories,
+      });
+      for (let j = 0; j < 180 && b.status === "active"; j++) {
+        B.takeAction(b, "auto", null, rng);
+      }
+      if (b.status !== "victory") {
+        trialCache.set(level, { ok: false, tested: i + 1 });
+        return false;
+      }
+    }
+    trialCache.set(level, { ok: true, tested: trials });
+    return true;
+  };
+
+  // Fast path: check full cap with high confidence (40 trials)
+  if (isSafe100(cap, 40)) return cap;
+  if (cap <= 1 || !isSafe100(1, 16)) return 1;
+
+  // Binary search for upper 100% boundary (8 trials far, 16 trials near boundary, then 40-trial edge verification)
+  let lo = 1,
+    hi = cap - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const trials = hi - lo <= 12 ? 16 : 8;
+    if (isSafe100(mid, trials)) lo = mid;
+    else hi = mid - 1;
+  }
+
+  // Strict edge verification (40 trials): step back if any hidden failure appears near the cliff
+  let cand = lo;
+  let backedOff = false;
+  for (let tries = 0; tries < 28 && cand > 1; tries++) {
+    if (isSafe100(cand, 40)) {
+      // If we stepped back by >1, nudge up by +1 to recover exact edge
+      if (backedOff) {
+        while (cand < lo && isSafe100(cand + 1, 40)) cand++;
+      }
+      return cand;
+    }
+    backedOff = true;
+    const step = cand > 100 ? Math.max(1, Math.floor(cand * 0.02)) : 1;
+    cand = Math.max(1, cand - step);
+  }
+  return isSafe100(cand, 40) ? cand : 1;
+}
 export function estimate(g, e) {
   return estimateParty(g, g.selected, e.level, e);
 }

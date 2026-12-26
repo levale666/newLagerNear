@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ga";
+export const VERSION = "0.15gb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -5832,6 +5832,34 @@ export function adjustGroupSlider(g, partyId, rawValue) {
   } else {
     const prev = others.map((m) => Math.max(1, m.slice));
     allocateByWeights(otherPool, others, (m) => prev[others.indexOf(m)]);
+  }
+  return true;
+}
+export function applyGroupSlices(g, slicesByPartyId) {
+  const gb = g?.groupBattle;
+  if (!gb || gb.finishedDefeat) return false;
+  const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
+  if (active.length < 2) return false;
+  let sum = 0;
+  for (const m of active) {
+    const v = Math.max(1, Math.floor(Number(slicesByPartyId.get(m.partyId)) || 1));
+    m.slice = v;
+    sum += v;
+  }
+  // Enforce exact invariant sum === gb.remaining (excess/deficit lands on strongest active company active[0])
+  if (sum !== gb.remaining) {
+    const diff = gb.remaining - sum;
+    if (diff > 0) {
+      active[0].slice += diff;
+    } else {
+      let cut = -diff;
+      for (const m of active) {
+        if (cut <= 0) break;
+        const take = Math.min(m.slice - 1, cut);
+        m.slice -= take;
+        cut -= take;
+      }
+    }
   }
   return true;
 }

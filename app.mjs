@@ -151,6 +151,7 @@ try {
 let combatTimer = 0,
   toastTimer = 0,
   gbForecastTimer = 0,
+  gbAutoBalanceRunId = 0,
   scrollTarget = "";
 function msg(text) {
   if (!text) return;
@@ -247,6 +248,8 @@ function persist() {
     );
 }
 function close() {
+  gbAutoBalanceRunId++;
+  clearTimeout(gbForecastTimer);
   const prev = ui.modal;
   if (prev === "passiveRank" && ui.rankFamily) {
     const { top, lists } = ui.rankFamily;
@@ -2280,6 +2283,8 @@ function action(value) {
       return;
     }
     case "groupFight": {
+      gbAutoBalanceRunId++;
+      clearTimeout(gbForecastTimer);
       const e = W.blockingEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       const next = gb ? W.nextGroupFighter(g, gb) : null;
@@ -2289,6 +2294,128 @@ function action(value) {
       gb.activeSlice = next.slice;
       persist();
       modal("prepare");
+      return;
+    }
+    case "gbAutoBalance": {
+      const mode = arg === "bottom" ? "bottom" : "top";
+      const gb = g?.groupBattle;
+      if (!gb || gb.finishedDefeat) return;
+      const active = gb.members.filter((m) => m.status === "pending" && m.slice > 0);
+      if (active.length < 2) return;
+      const enemy = gb.isArmy
+        ? (g.armies || []).find((q) => q.id === gb.enemyId)
+        : g.enemies.find((q) => q.id === gb.enemyId);
+      const runId = ++gbAutoBalanceRunId;
+      clearTimeout(gbForecastTimer);
+      const order = mode === "bottom" ? [...active].reverse() : [...active];
+      const progBox = dialog.querySelector("[data-gb-progress]");
+      const progText = dialog.querySelector("[data-gb-progress-text]");
+      const progPct = dialog.querySelector("[data-gb-progress-pct]");
+      const progFill = dialog.querySelector("[data-gb-progress-fill]");
+      const setBusy = (busy) => {
+        dialog
+          .querySelectorAll(".gb-ab-btn, .gb-slider, [data-act^='groupFight:']")
+          .forEach((el) => {
+            el.disabled = busy;
+          });
+      };
+      setBusy(true);
+      if (progBox) progBox.hidden = false;
+      const setProgress = (doneCount, totalCount, label) => {
+        const pct = Math.min(100, Math.round((doneCount / Math.max(1, totalCount)) * 100));
+        if (progText) progText.textContent = label;
+        if (progPct) progPct.textContent = pct + "%";
+        if (progFill) progFill.style.width = pct + "%";
+      };
+      setProgress(
+        0,
+        order.length,
+        t("Подбор 100% долей: 0 / ", "Balancing 100% shares: 0 / ") + order.length,
+      );
+      (async () => {
+        let pool = gb.remaining;
+        const assigned = new Map();
+        for (let i = 0; i < order.length; i++) {
+          await new Promise((r) => setTimeout(r, 0));
+          if (
+            runId !== gbAutoBalanceRunId ||
+            ui.modal !== "groupBattle" ||
+            !g?.groupBattle ||
+            g.groupBattle !== gb
+          ) {
+            return;
+          }
+          const m = order[i];
+          const pObj = g.parties.find((q) => q.id === m.partyId);
+          const pLabel = pObj ? W.partyName(pObj, lang) : "#" + m.partyId;
+          setProgress(
+            i,
+            order.length,
+            t("Подбор 100% долей (", "Balancing 100% shares (") +
+              (i + 1) +
+              " / " +
+              order.length +
+              ") · " +
+              pLabel,
+          );
+          await new Promise((r) => setTimeout(r, 0));
+          if (
+            runId !== gbAutoBalanceRunId ||
+            ui.modal !== "groupBattle" ||
+            !g?.groupBattle ||
+            g.groupBattle !== gb
+          ) {
+            return;
+          }
+          const leftCount = order.length - 1 - i;
+          const maxAllowed = Math.max(1, pool - leftCount);
+          let take = 1;
+          if (maxAllowed <= 1) {
+            take = 1;
+          } else if (mode === "bottom" && leftCount === 0) {
+            // Topmost (strongest) company receives whatever remains in bottom-up mode
+            take = maxAllowed;
+          } else {
+            take = Math.max(
+              1,
+              Math.min(maxAllowed, T.findSafeGroupSlice(g, m.partyId, maxAllowed, enemy)),
+            );
+          }
+          assigned.set(m.partyId, take);
+          pool -= take;
+        }
+        if (
+          runId !== gbAutoBalanceRunId ||
+          ui.modal !== "groupBattle" ||
+          !g?.groupBattle ||
+          g.groupBattle !== gb
+        ) {
+          return;
+        }
+        if (pool > 0) {
+          const topId = active[0].partyId;
+          assigned.set(topId, (assigned.get(topId) || 1) + pool);
+        }
+        W.applyGroupSlices(g, assigned);
+        persist();
+        setProgress(
+          order.length,
+          order.length,
+          t("Автобаланс завершён", "Auto-balance complete"),
+        );
+        for (const m of active) {
+          const sEl = dialog.querySelector('[data-gb-slider="' + m.partyId + '"]');
+          const oEl = dialog.querySelector('[data-gb-val="' + m.partyId + '"]');
+          const cell = dialog.querySelector('[data-gb-forecast="' + m.partyId + '"]');
+          if (sEl) sEl.value = String(m.slice);
+          if (oEl) oEl.textContent = String(m.slice);
+          if (cell) cell.innerHTML = groupForecastBadge(g, m.partyId, m.slice);
+        }
+        setBusy(false);
+        setTimeout(() => {
+          if (runId === gbAutoBalanceRunId && progBox) progBox.hidden = true;
+        }, 260);
+      })();
       return;
     }
     case "groupBack":
