@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jc";
+export const VERSION = "0.15jd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1336,7 +1336,7 @@ export function moveCost(g, a, b) {
 }
 function restore(g, p, hours) {
   if (p?.plane === 1) return;
-  if (enemyAt(g, p) && !hasVeilFriend(g, p)) return;
+  if (foeAt(g, p)) return;
   const s = siteAt(g, p);
   const mult = 1 + (s?.type === "city" ? effectiveFacilityLevel(g, s, "herbs") : 0);
   const team = crew(g, p.id);
@@ -2389,7 +2389,7 @@ export function captured(g) {
     g.parties.every(
       (p) =>
         !p.plane &&
-        enemyAt(g, p) &&
+        foeAt(g, p) &&
         crew(g, p.id).every(
           (hero) => hero.health.damage >= hero.health.mainStat * 100,
         ),
