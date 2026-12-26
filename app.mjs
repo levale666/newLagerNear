@@ -25,7 +25,7 @@ import {
   townView,
   magicView,
   kingdomsView,
-  kingdomDossierDialog, warTable, bribeButton, bribeListDialog,
+  kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
   restoreVeilDialog, epochEventDialog,
   guide,
@@ -1795,6 +1795,10 @@ function drawDialog() {
         "</div>";
       break;
     }
+    case "bulkPeace":
+      title = t("Предложить мир всем согласным", "Offer peace to all willing");
+      body = bulkPeaceDialog(g);
+      break;
     case "proposePeace": {
       const k = W.kingdomById(g, ui.warTarget);
       if (!k) {
@@ -2726,8 +2730,17 @@ function action(value) {
         arg === "epochs" || arg === "magic"
           ? arg
           : "invasion";
+      if (ui.veilTab === "epochs") ui.epochViewIdx = W.ensureEpochState(g);
       render();
       return;
+    case "epochSelect": {
+      const idx = Number(arg);
+      if (Number.isInteger(idx) && idx >= 0 && idx <= 3) {
+        ui.epochViewIdx = idx;
+        render();
+      }
+      return;
+    }
     case "newExpedition":
       modal("reset");
       return;
@@ -3269,6 +3282,17 @@ function action(value) {
       ui.warTarget = Number(arg);
       modal("proposePeace");
       return;
+    case "askPeaceAll":
+      modal("bulkPeace");
+      return;
+    case "confirmPeaceAll": {
+      const r = W.proposePeaceAllWilling(g);
+      if (r.ok) persist();
+      msg(r[lang]);
+      close();
+      render();
+      return;
+    }
     case "confirmPeace": {
       const r = W.proposePeace(g, Number(arg));
       ui.peaceResult = r;

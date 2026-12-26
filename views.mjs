@@ -148,7 +148,24 @@ export function shell(g, ui, body) {
         ),
       )
       .join("") +
-    (I.maximum(g) ? btn("world:forge",t("Кузня","Smithy"),"hammer","nav-item forge-nav") : "") +
+    (() => {
+      if (!I.maximum(g)) return "";
+      const pileLen = g.forge?.pile?.length || 0;
+      const forgeFull = pileLen >= I.limit;
+      const tip = forgeFull
+        ? t(
+            "Кузня переполнена (" + pileLen + "/" + I.limit + ") — новые предметы не помещаются и уходят в переработку",
+            "Smithy full (" + pileLen + "/" + I.limit + ") — new items overflow into salvage",
+          )
+        : "";
+      return btn(
+        "world:forge",
+        t("Кузня", "Smithy"),
+        "hammer",
+        "nav-item forge-nav" + (forgeFull ? " is-full" : ""),
+        tip ? 'title="' + esc(tip) + '"' : "",
+      );
+    })() +
     '</nav><div class="game-tools">' +
     (!battle
       ? ib("next", t("Что делать дальше?", "What should I do next?"), "compass")
@@ -3029,6 +3046,42 @@ export function magicView(g, ui = {}) {
     const kList = g.kingdoms || [];
     const kTowns = (g.sites || []).filter((s) => s.type === "city" && s.factionId > 0);
     const openTears = W.activeTears(g);
+    const veilRem = W.veilTotal(g);
+    const shadowRem = W.shadowMonsterTotal(g);
+    const surfMon = W.monsterTotal(g);
+
+    // Epoch II: exact Hegemon & Coalition telemetry matching world.mjs checkEpochTransitions
+    let topK = null,
+      topPop = 0,
+      topCities = 0,
+      totalAiPop = 0,
+      majorRealms = 0,
+      aiWars = 0;
+    for (const k of kList) {
+      const cs = W.factionCities(g, k.id).filter((c) => c.humans > 0);
+      const pop = cs.reduce((a, c) => a + c.humans, 0);
+      totalAiPop += pop;
+      if (pop >= 1500) majorRealms++;
+      aiWars += (k.wars || []).filter((w) => w > k.id).length;
+      if (pop > topPop || (pop === topPop && topK && k.id < topK.id)) {
+        topPop = pop;
+        topCities = cs.length;
+        topK = k;
+      }
+    }
+    const otherPop = Math.max(0, totalAiPop - topPop);
+    const reqPop = Math.max(10000, 100 * (otherPop + 1));
+    const hegPct = topK ? Math.min(100, Math.round((100 * topPop) / Math.max(1, reqPop))) : 0;
+    const coalTarget = g.coalitionTargetId ? W.kingdomById(g, g.coalitionTargetId) : null;
+    const coalShare =
+      coalTarget && totalAiPop > 0
+        ? Math.round((100 * W.factionPop(g, coalTarget.id)) / totalAiPop)
+        : 0;
+    const coalAllies = coalTarget
+      ? kList.filter((k) => k.id !== coalTarget.id && W.factionPop(g, k.id) >= 1500).length
+      : 0;
+
+    // Epoch III: Hegemon telemetry
     const heg = g.hegemonId ? W.kingdomById(g, g.hegemonId) : null;
     const hegName = heg
       ? W.kingdomTitle(g, heg, lang)
@@ -3036,6 +3089,11 @@ export function magicView(g, ui = {}) {
     const hegCities = g.hegemonId
       ? W.factionCities(g, g.hegemonId).filter((c) => c.humans > 0).length
       : 0;
+    const hegPop = g.hegemonId ? W.factionPop(g, g.hegemonId) : 0;
+
+    const portalClosed = Math.min(6, (g.stage || 0) * 2 + (g.closed || 0));
+    const waveNum = Math.min(3, (g.stage || 0) + 1);
+
     const specs = [
       {
         idx: 0,
@@ -3045,14 +3103,29 @@ export function magicView(g, ui = {}) {
         title: t("Эпоха Пелены", "Age of the Veil"),
         sub: t("Вторжение и запечатывание порталов", "Invasion & sealing the portals"),
         desc: t(
-          "Пелена расползается по земле с каждым рассветом, порождая стаи чудовищ. Только одолев три волны Стражей и закрыв порталы, можно остановить рост тьмы.",
-          "The Veil spreads across the land with every dawn, spawning packs of monsters. Only by sealing three waves of Guardians and portals can the darkness be halted.",
+          "Пелена расползается по земле с каждым рассветом, порождая стаи чудовищ. Одолейте три волны Стражей и запечатайте порталы, чтобы остановить наступление тьмы.",
+          "The Veil spreads across the land with every dawn, spawning packs of monsters. Defeat three waves of Guardians and seal the portals to halt the creeping darkness.",
         ),
-        chips: () => [
-          t("Волны: ", "Waves: ") + g.closed + "/3",
-          t("Пелена: ", "Veil: ") + W.veilTotal(g).toLocaleString(lang),
-          t("Монстры: ", "Monsters: ") + W.monsterTotal(g).toLocaleString(lang),
-        ],
+        panel: (isCurrent) => {
+          const pct = isCurrent ? Math.round((100 * portalClosed) / 6) : 100;
+          return (
+            '<div class="ep-panels"><div class="ep-panel">' +
+            '<div class="ep-panel-head"><b>' +
+            t("Прогресс вторжения", "Invasion progress") +
+            "</b><span>" +
+            (isCurrent
+              ? t("Волна ", "Wave ") + waveNum + "/3 · " + t("Порталы ", "Portals ") + portalClosed + "/6"
+              : t("Все 3 волны запечатаны ✓", "All 3 waves sealed ✓")) +
+            "</span></div>" +
+            '<div class="ep-bar"><i style="width:' +
+            pct +
+            '%"></i></div>' +
+            '<div class="ep-mini-stats">' +
+            "<span>" + t("Пелена: ", "Veil: ") + "<b>" + veilRem.toLocaleString(lang) + "</b></span>" +
+            "<span>" + t("Монстры на поверхности: ", "Surface monsters: ") + "<b>" + surfMon.toLocaleString(lang) + "</b></span>" +
+            "</div></div></div>"
+          );
+        },
       },
       {
         idx: 1,
@@ -3060,17 +3133,67 @@ export function magicView(g, ui = {}) {
         key: "kingdoms",
         art: "assets/epoch-kingdoms.webp",
         title: t("Эпоха Королевств", "Age of Kingdoms"),
-        sub: t("Возрождение держав, войны и Разрывы", "Rising realms, wars & Veil Tears"),
+        sub: t("Очистка мира, возвышение держав и противостояние", "Cleansing the land, rising realms & rivalry"),
         desc: t(
-          "Рост Пелены остановлен. На очищенных землях возникают вольные города и королевства, кипят границы и союзы, а в редких Разрывах открывается дорога в Изнанку.",
-          "Veil growth has ceased. Free towns and kingdoms rise across the land, waging border wars and forging pacts, while occasional Tears open paths into the Shadow World.",
+          "Рост Пелены остановлен. На землях мира соперничают вольные королевства, а в редких Разрывах открыт путь в Изнанку.",
+          "Veil growth has ceased. Rival kingdoms compete across the land while occasional Tears open the path into the Shadow World.",
         ),
-        chips: () => [
-          t("Королевств: ", "Kingdoms: ") + kList.length,
-          t("Городов ИИ: ", "AI towns: ") + kTowns.length,
-          t("Разрывов: ", "Tears: ") + openTears.length,
-          t("Пелена: ", "Veil: ") + W.veilTotal(g).toLocaleString(lang),
-        ],
+        panel: () => {
+          const veilDone = veilRem === 0;
+          const shadowDone = shadowRem === 0;
+          const darkDone = veilDone && shadowDone;
+          const popDone = !!topK && topPop >= reqPop && topCities >= 5;
+          return (
+            '<div class="ep-panels is-3">' +
+            // Pillar 1: Cleansing Veil & Shadow World
+            '<div class="ep-panel' + (darkDone ? " is-ok" : "") + '">' +
+            '<div class="ep-panel-head"><b>' +
+            t("1. Очистка от тьмы", "1. Cleansing the Veil") +
+            "</b><span>" +
+            (darkDone ? t("Выполнено ✓", "Cleared ✓") : t("В процессе", "In progress")) +
+            "</span></div>" +
+            '<div class="ep-kv"><span>' + t("Пелена на карте", "Veil on map") + "</span><b class=\"" + (veilDone ? "is-ok" : "") + '">' +
+            (veilDone ? "0 ✓" : veilRem.toLocaleString(lang)) +
+            "</b></div>" +
+            '<div class="ep-kv"><span>' + t("Чудовища Изнанки", "Shadow monsters") + '</span><b class="' + (shadowDone ? "is-ok" : "") + '">' +
+            (shadowDone ? "0 ✓" : shadowRem.toLocaleString(lang)) +
+            "</b></div>" +
+            '<div class="ep-kv"><span>' + t("Открытых Разрывов", "Open Tears") + "</span><b>" + openTears.length + "</b></div>" +
+            "</div>" +
+            // Pillar 2: Hegemon leader progress
+            '<div class="ep-panel' + (popDone ? " is-ok" : "") + '">' +
+            '<div class="ep-panel-head"><b>' +
+            t("2. Возвышение лидера", "2. Rise of a Hegemon") +
+            "</b><span>" +
+            (topK ? hegPct + "%" : "—") +
+            "</span></div>" +
+            (topK
+              ? '<div class="ep-kv"><span>' + t("Лидер ИИ", "AI leader") + "</span><b>" + esc(W.kingdomTitle(g, topK, lang)) + "</b></div>" +
+                '<div class="ep-kv"><span>' + t("Население / порог", "Pop / threshold") + "</span><b>" +
+                topPop.toLocaleString(lang) + " / " + reqPop.toLocaleString(lang) +
+                "</b></div>" +
+                '<div class="ep-bar"><i style="width:' + hegPct + '%"></i></div>' +
+                '<div class="ep-kv"><span>' + t("Городов (нужно ≥5)", "Towns (need ≥5)") + "</span><b>" + topCities + " / 5</b></div>" +
+                '<small class="ep-note">' + t("Города игрока в порог Гегемона не входят.", "Player towns do not count toward Hegemony.") + "</small>"
+              : '<p class="ep-note">' + t("Королевства ещё не образовались.", "No kingdoms have formed yet.") + "</p>") +
+            "</div>" +
+            // Pillar 3: Rivalry & Coalition
+            '<div class="ep-panel' + (coalTarget ? " is-coalition" : "") + '">' +
+            '<div class="ep-panel-head"><b>' +
+            t("3. Противостояние держав", "3. Balance of realms") +
+            "</b><span>" +
+            (coalTarget ? t("Коалиция!", "Coalition!") : t("Королевств: ", "Realms: ") + kList.length) +
+            "</span></div>" +
+            (coalTarget
+              ? '<div class="ep-kv"><span>' + t("Против лидера", "Target empire") + "</span><b>" + esc(W.kingdomTitle(g, coalTarget, lang)) + " (" + coalShare + "%)</b></div>" +
+                '<div class="ep-kv"><span>' + t("Держав в союзе (1500+)", "Allied realms (1500+)") + "</span><b>" + coalAllies + "</b></div>" +
+                '<small class="ep-note">' + t("Крупные державы прекратили междоусобицы и сдерживают гегемонию.", "Major realms ceased infighting to resist hegemony.") + "</small>"
+              : '<div class="ep-kv"><span>' + t("Крупных держав (1500+)", "Major realms (1500+)") + "</span><b>" + majorRealms + "</b></div>" +
+                '<div class="ep-kv"><span>' + t("Городов ИИ на карте", "AI towns on map") + "</span><b>" + kTowns.length + "</b></div>" +
+                '<div class="ep-kv"><span>' + t("Активных войн ИИ", "Active AI wars") + "</span><b>" + aiWars + "</b></div>") +
+            "</div></div>"
+          );
+        },
       },
       {
         idx: 2,
@@ -3080,14 +3203,33 @@ export function magicView(g, ui = {}) {
         title: t("Эпоха Империи", "Age of Empire"),
         sub: t("Единый гегемон и вечная война", "One hegemon & eternal war"),
         desc: t(
-          "Пелена исчезла, и одна держава возвысилась над всеми остальными. Гегемон не приемлет мира и бросает всю свою мощь против вашей экспедиции.",
+          "Пелена исчезла, и одна держава возвысилась над остальными. Гегемон не приемлет мира и бросает всю мощь против вашей экспедиции.",
           "The Veil is gone and a single realm towers over all others. The Hegemon refuses all peace and turns its full might against your expedition.",
         ),
-        chips: () => [
-          t("Гегемон: ", "Hegemon: ") + hegName,
-          t("Городов: ", "Towns: ") + hegCities,
-          t("Дипломатия: ", "Diplomacy: ") + t("Вечная война", "Eternal war"),
-        ],
+        panel: () =>
+          '<div class="ep-panels">' +
+          '<div class="ep-panel is-empire">' +
+          '<div class="ep-panel-head"><b>' +
+          t("Владычество Гегемона", "Dominion of the Hegemon") +
+          "</b><span>" +
+          t("Вечная война", "Eternal war") +
+          "</span></div>" +
+          '<div class="ep-mini-stats">' +
+          "<span>" + t("Гегемон: ", "Hegemon: ") + "<b>" + esc(hegName) + "</b></span>" +
+          "<span>" + t("Городов: ", "Towns: ") + "<b>" + hegCities + "</b></span>" +
+          "<span>" + t("Население: ", "Population: ") + "<b>" + hegPop.toLocaleString(lang) + "</b></span>" +
+          "</div></div>" +
+          '<div class="ep-paths-grid">' +
+          '<div class="ep-path-card"><b>⚔ ' + t("Открытая война", "Open war") + "</b><small>" +
+          t("Сокрушите армии и города Гегемона силой своих отрядов.", "Break the Hegemon’s armies and cities with your companies.") +
+          "</small></div>" +
+          '<div class="ep-path-card is-veil"><b>✦ ' + t("Пробудить Пелену", "Awaken the Veil") + "</b><small>" +
+          t("Обрушьте Пелену на мир через Изнанку и накопленные души, чтобы сломить Гегемона.", "Unleash the Veil back upon the world via the Shadow and harvested souls to topple the Hegemon.") +
+          "</small></div>" +
+          '<div class="ep-path-card"><b>◈ ' + t("Уйти через Врата", "Cross the Waygate") + "</b><small>" +
+          t("Покиньте этот мир и продолжите путь в новых землях.", "Leave this world behind and carry your expedition to new lands.") +
+          "</small></div>" +
+          "</div></div>",
       },
       {
         idx: 3,
@@ -3097,93 +3239,88 @@ export function magicView(g, ui = {}) {
         title: t("Эпоха Хаоса", "Age of Chaos"),
         sub: t("Возвращение Пелены и обратный отсчёт", "Return of the Veil & countdown to ruin"),
         desc: t(
-          "Пелена вновь растёт, Разрывы рвут небо каждый день, а время мира пошло вспять к нулевому дню гибели. Лишь запечатав три волны порталов, можно спасти этот мир.",
-          "The Veil grows once more, Tears rip the sky open every day, and world time runs backward toward collapse at day 0. Only sealing three portal waves can save this world.",
+          "Пелена вновь растёт, Разрывы открываются каждый день, а время мира пошло вспять к нулевому дню гибели. Лишь запечатав три волны порталов, можно спасти этот мир.",
+          "The Veil grows once more, Tears open daily, and world time runs backward toward collapse at day 0. Only sealing three portal waves can save this world.",
         ),
-        chips: () => [
-          t("До гибели: ", "Until collapse: ") + g.day + " (" + totalDay + ")",
-          t("Разрывов: ", "Tears: ") + openTears.length,
-          t("Волны спасения: ", "Salvation waves: ") + g.closed + "/3",
-        ],
+        panel: (isCurrent) => {
+          const pct = isCurrent ? Math.round((100 * portalClosed) / 6) : 100;
+          return (
+            '<div class="ep-panels"><div class="ep-panel is-chaos">' +
+            '<div class="ep-panel-head"><b>' +
+            t("Обратный отсчёт спасения", "Salvation countdown") +
+            "</b><span>" +
+            t("До гибели: ", "Until collapse: ") + g.day + " (" + totalDay + ")" +
+            "</span></div>" +
+            '<div class="ep-bar"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="ep-mini-stats">' +
+            "<span>" + t("Порталы спасения: ", "Salvation portals: ") + "<b>" + portalClosed + "/6</b></span>" +
+            "<span>" + t("Разрывов: ", "Tears: ") + "<b>" + openTears.length + "</b></span>" +
+            "<span>" + t("Пелена: ", "Veil: ") + "<b>" + veilRem.toLocaleString(lang) + "</b></span>" +
+            "</div></div></div>"
+          );
+        },
       },
     ];
 
+    const isUnlocked = (idx) => idx <= epochNow || eDays[idx] != null;
+    const selectedIdx =
+      Number.isInteger(ui?.epochViewIdx) &&
+      ui.epochViewIdx >= 0 &&
+      ui.epochViewIdx < specs.length &&
+      isUnlocked(ui.epochViewIdx)
+        ? ui.epochViewIdx
+        : epochNow;
+
     const stepPills = specs
       .map((sp) => {
-        const unlocked = sp.idx <= epochNow || eDays[sp.idx] != null;
-        const active = sp.idx === epochNow;
-        const done = unlocked && !active;
+        const unlocked = isUnlocked(sp.idx);
+        const isCurrent = sp.idx === epochNow;
+        const isSelected = sp.idx === selectedIdx;
+        const cls =
+          "ep-step" +
+          (isCurrent ? " is-current" : unlocked ? " is-done" : " is-sealed") +
+          (isSelected ? " is-selected" : "");
+        if (!unlocked) {
+          return (
+            '<button type="button" class="' + cls + '" disabled>' +
+            '<span class="ep-num">' + sp.roman + "</span><b>" +
+            t("Скрытая эпоха", "Hidden epoch") +
+            "</b></button>"
+          );
+        }
         return (
-          '<div class="ep-step' +
-          (active ? " is-active" : done ? " is-done" : " is-sealed") +
-          '"><span class="ep-num">' +
-          sp.roman +
-          "</span><b>" +
-          (unlocked ? sp.title : t("Скрытая эпоха", "Hidden epoch")) +
-          "</b></div>"
+          '<button type="button" class="' + cls + '" data-act="epochSelect:' + sp.idx + '" aria-selected="' + isSelected + '">' +
+          '<span class="ep-num">' + sp.roman + "</span><span><b>" + sp.title + "</b>" +
+          (isCurrent ? "<small>" + t("Текущая", "Current") + "</small>" : eDays[sp.idx] != null ? "<small>" + t("день ", "day ") + eDays[sp.idx] + "</small>" : "") +
+          "</span></button>"
         );
       })
       .join('<i class="ep-arrow" aria-hidden="true">→</i>');
 
-    const cards = specs
-      .map((sp) => {
-        const unlocked = sp.idx <= epochNow || eDays[sp.idx] != null;
-        const active = sp.idx === epochNow;
-        if (!unlocked) {
-          return (
-            '<article class="epoch-card is-sealed">' +
-            '<div class="epoch-sealed-veil"><span class="ep-roman">' +
-            sp.roman +
-            '</span><div class="ep-sealed-text"><h3>' +
-            t("Эпоха " + sp.roman + " · ???", "Epoch " + sp.roman + " · ???") +
-            "</h3><p>" +
-            t(
-              "Скрыто за завесой времени. Судьба этого мира ещё не написана.",
-              "Hidden behind the veil of time. The fate of this world is not yet written.",
-            ) +
-            "</p></div></div></article>"
-          );
-        }
-        const started = eDays[sp.idx];
-        const badge = active
-          ? '<span class="ep-badge active">' + t("Текущая эпоха", "Current epoch") + "</span>"
-          : '<span class="ep-badge done">' +
-            t("Пройдена", "Reached") +
-            (started != null ? " · " + t("день ", "day ") + started : "") +
-            "</span>";
-        const chips = active
-          ? '<div class="ep-chips">' +
-            sp
-              .chips()
-              .map((c) => "<span>" + esc(c) + "</span>")
-              .join("") +
-            "</div>"
-          : "";
-        return (
-          '<article class="epoch-card ep-' +
-          sp.key +
-          (active ? " is-active" : " is-done") +
-          '" style="--ep-art:url(\'' +
-          sp.art +
-          '\')">' +
-          '<div class="epoch-card-bg" aria-hidden="true"></div>' +
-          '<div class="epoch-card-body">' +
-          '<div class="epoch-card-top"><span class="ep-roman">' +
-          sp.roman +
-          "</span><div><h3>" +
-          sp.title +
-          "</h3><small>" +
-          sp.sub +
-          "</small></div>" +
-          badge +
-          "</div><p>" +
-          sp.desc +
-          "</p>" +
-          chips +
-          "</div></article>"
-        );
-      })
-      .join("");
+    const sp = specs[selectedIdx];
+    const isCurrent = sp.idx === epochNow;
+    const started = eDays[sp.idx];
+    const badge = isCurrent
+      ? '<span class="ep-badge active">' + t("Текущая эпоха", "Current epoch") + "</span>"
+      : '<span class="ep-badge done">' +
+        t("Пройдена", "Reached") +
+        (started != null ? " · " + t("день ", "day ") + started : "") +
+        "</span>";
+
+    const heroCard =
+      '<article class="epoch-hero ep-' + sp.key + (isCurrent ? " is-active" : " is-done") + '">' +
+      '<div class="epoch-hero-banner" style="--ep-art:url(\'' + sp.art + '\')">' +
+      '<div class="epoch-hero-scrim" aria-hidden="true"></div>' +
+      '<div class="epoch-hero-title">' +
+      '<span class="ep-roman">' + sp.roman + "</span>" +
+      "<div><h3>" + sp.title + "</h3><small>" + sp.sub + "</small></div>" +
+      badge +
+      "</div>" +
+      '<p class="epoch-hero-desc">' + sp.desc + "</p>" +
+      "</div>" +
+      '<div class="epoch-hero-body">' +
+      sp.panel(isCurrent) +
+      "</div></article>";
 
     epochsBody =
       '<section class="epochs-view">' +
@@ -3192,24 +3329,25 @@ export function magicView(g, ui = {}) {
       W.worldNumber(g) +
       "</h2><p>" +
       t(
-        "Каждый мир проходит свой исторический путь. Будущие эпохи остаются скрытыми, пока мир сам не шагнёт в них.",
-        "Every world walks its own historical path. Future epochs remain veiled until the world crosses into them.",
+        "Выберите открытую эпоху на шкале ниже. Будущие эпохи остаются скрытыми, пока мир сам не шагнёт в них.",
+        "Select any unlocked epoch on the timeline below. Future epochs stay veiled until the world crosses into them.",
       ) +
       '</p></div><span class="ep-world-day">' +
       (epochNow === 3
         ? t("День ", "Day ") + g.day + " (" + totalDay + ")"
         : t("День мира: ", "World day: ") + g.day) +
       "</span></div>" +
-      '<div class="ep-track">' +
+      '<div class="ep-track" role="tablist">' +
       stepPills +
       "</div>" +
-      '<div class="epoch-grid">' +
-      cards +
-      "</div></section>";
+      heroCard +
+      "</section>";
   }
 
   return (
-    '<main class="veil-backdrop"><section class="veil-window" role="dialog" aria-label="' +
+    '<main class="veil-backdrop"><section class="veil-window' +
+    (vTab === "epochs" ? " is-epochs" : "") +
+    '" role="dialog" aria-label="' +
     t("Пелена", "The Veil") +
     '"><header class="veil-window-head tab-' +
     vTab +
@@ -3599,6 +3737,30 @@ export function kingdomsView(g, ui) {
     );
   };
 
+  const bulkPeace = playerWars > 1 ? W.bulkPeaceSummary(g) : null;
+  const bulkPeaceBtn =
+    bulkPeace
+      ? btn(
+          "askPeaceAll",
+          t("Предложить мир всем согласным", "Offer peace to all willing") +
+            " (" +
+            bulkPeace.affordable.length +
+            (bulkPeace.totalCost ? " · " + bulkPeace.totalCost + t(" з.", " g") : "") +
+            ")",
+          "flag",
+          "tiny-btn bulk-peace-btn",
+          bulkPeace.affordable.length === 0
+            ? 'disabled title="' +
+              esc(
+                (g.reputation || 0) >= 100
+                  ? t("Недоверие мира ≥ 100% — королевства отвергнут мир", "World distrust ≥ 100% — realms will refuse peace")
+                  : t("Нет согласных держав (граница ≤ 5 кл., Гегемон или не хватает золота)", "No realms willing (5-tile border, Hegemon, or not enough gold)"),
+              ) +
+              '"'
+            : "",
+        )
+      : "";
+
   const filterBar =
     tab === "list" && list.length
       ? '<div class="bribe-filters k-filters">' +
@@ -3606,6 +3768,7 @@ export function kingdomsView(g, ui) {
         (playerWars
           ? btn("kingdomFilter:war", t("В войне", "At war") + " (" + playerWars + ")", "", "tiny-btn " + (filter === "war" ? "on" : ""))
           : "") +
+        bulkPeaceBtn +
         btn("kingdomFilter:world", t("Влияют на мир", "World impact"), "", "tiny-btn " + (filter === "world" ? "on" : "")) +
         btn("kingdomFilter:needRep", t("Реп. < 100%", "Standing < 100%"), "", "tiny-btn " + (filter === "needRep" ? "on" : "")) +
         (hasDebt
@@ -3864,6 +4027,62 @@ function ordersView(g, ui) {
     <td>${btn("gotoCity:" + c.id, W.flagSvg(k,22) + esc(k.name[lang]) + " · " + esc(W.siteName(c,lang)), "", "soft realm-link")}</td>
     <td class="num">${range}</td><td class="num"><b>${reward}</b></td></tr>`).join("")}</tbody></table></div>` :
     '<p class="panel">' + t("Сейчас городам не угрожают монстры.", "No monsters currently threaten any town.") + '</p>'}</section>`;
+}
+
+export function bulkPeaceDialog(g) {
+  const sum = W.bulkPeaceSummary(g);
+  const reasonLabel = (ev) => {
+    if (ev.reason === "hegemon") return t("Гегемон (вечная война)", "Hegemon (eternal war)");
+    if (ev.reason === "reputation") return t("Недоверие мира ≥ 100%", "World distrust ≥ 100%");
+    if (ev.reason === "border") return t("Граница ≤ 5 кл. (", "Border ≤ 5 tiles (") + ev.minDist + ")";
+    if (ev.reason === "gold") return t("Не хватает золота (", "Not enough gold (") + ev.cost + t(" з.)", " g)");
+    return "";
+  };
+  const acceptItems = sum.affordable
+    .map(
+      (ev) =>
+        `<span class="bp-pill is-ok">${W.flagSvg(ev.k, 16)}<b>${esc(W.kingdomTitle(g, ev.k, lang))}</b>${ev.cost ? `<small>${ev.cost}${t(" з.", " g")}</small>` : ""}</span>`,
+    )
+    .join("");
+  const allRefused = [...sum.refused, ...sum.tooExpensive];
+  const refuseItems = allRefused
+    .map(
+      (ev) =>
+        `<span class="bp-pill is-no">${W.flagSvg(ev.k, 16)}<b>${esc(W.kingdomTitle(g, ev.k, lang))}</b><small>${esc(reasonLabel(ev))}</small></span>`,
+    )
+    .join("");
+  return `<div class="bp-modal">
+    <div class="bp-summary">
+      <div><small>${t("Активных войн", "Active wars")}</small><b>${sum.warCount}</b></div>
+      <div><small>${t("Примут мир", "Will accept")}</small><b class="is-ok">${sum.affordable.length}</b></div>
+      <div><small>${t("Откажут / недоступно", "Refuse / unavailable")}</small><b>${allRefused.length}</b></div>
+      <div><small>${t("Итого золота", "Total gold")}</small><b>${sum.totalCost ? sum.totalCost.toLocaleString(lang) + t(" з.", " g") : t("Бесплатно", "Free")}</b></div>
+    </div>
+    ${
+      sum.affordable.length
+        ? `<div class="bp-section"><h4>${t("Заключат мир", "Will make peace")} (${sum.affordable.length})</h4><div class="bp-pills">${acceptItems}</div></div>`
+        : `<p class="bp-empty">${t("Ни одно из королевств сейчас не согласится на мир.", "No warring realm will accept peace right now.")}</p>`
+    }
+    ${
+      allRefused.length
+        ? `<details class="bp-section" ${sum.affordable.length ? "" : "open"}><summary>${t("Откажут в мире", "Will refuse peace")} (${allRefused.length})</summary><div class="bp-pills">${refuseItems}</div></details>`
+        : ""
+    }
+    <div class="bp-actions">
+      ${btn("close", t("Отмена", "Cancel"), "cross", "soft")}
+      ${btn(
+        "confirmPeaceAll",
+        t("Заключить мир", "Make peace") +
+          " (" +
+          sum.affordable.length +
+          (sum.totalCost ? " · " + sum.totalCost + t(" з.", " g") : "") +
+          ")",
+        "flag",
+        "primary",
+        sum.affordable.length ? "" : "disabled",
+      )}
+    </div>
+  </div>`;
 }
 
 export function warTable(g, owner = 0) {

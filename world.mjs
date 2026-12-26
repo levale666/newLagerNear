@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ha";
+export const VERSION = "0.15hb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -4307,6 +4307,114 @@ export function proposePeace(g, kingdomId) {
     'Peace accepted! "' + kingdomTitle(g, k, "en") + '" agreed to peace.',
     { kind: "build", accepted: true },
   );
+}
+
+export function evaluatePeaceOffer(g, kingdomId) {
+  const k = kingdomById(g, kingdomId);
+  if (!k || !isAtWar(g, 0, k.id)) return { k, ok: false, reason: "notAtWar", cost: 0, minDist: Infinity };
+  if (isHegemon(g, k.id)) return { k, ok: false, reason: "hegemon", cost: 0, minDist: Infinity };
+  if ((g.reputation || 0) >= 100) return { k, ok: false, reason: "reputation", cost: 0, minDist: Infinity };
+  const myTowns = cities(g);
+  const foeTowns = factionCities(g, k.id);
+  let minDist = Infinity;
+  for (const a of myTowns) {
+    for (const b of foeTowns) {
+      const d = distance(a, b);
+      if (d < minDist) minDist = d;
+    }
+  }
+  const alliedPeace = (k.favor || 0) >= 100 || (g.reputation || 0) <= -100;
+  if (minDist <= BORDER_RANGE && !alliedPeace) {
+    return { k, ok: false, reason: "border", cost: 0, minDist };
+  }
+  const cost = peaceCost(g, k);
+  return { k, ok: true, reason: null, cost, minDist };
+}
+
+export function bulkPeaceSummary(g) {
+  const warKingdoms = (g.kingdoms || []).filter((k) => isAtWar(g, 0, k.id));
+  const willing = [];
+  const refused = [];
+  for (const k of warKingdoms) {
+    const ev = evaluatePeaceOffer(g, k.id);
+    if (ev.ok) willing.push(ev);
+    else refused.push(ev);
+  }
+  // Free peace offers first, then cheaper ones, then larger realms
+  willing.sort((a, b) => a.cost - b.cost || factionPop(g, b.k.id) - factionPop(g, a.k.id));
+  const affordable = [];
+  const tooExpensive = [];
+  let goldLeft = g.gold || 0;
+  let totalCost = 0;
+  for (const ev of willing) {
+    if (ev.cost <= goldLeft) {
+      goldLeft -= ev.cost;
+      totalCost += ev.cost;
+      affordable.push(ev);
+    } else {
+      tooExpensive.push({ ...ev, ok: false, reason: "gold" });
+    }
+  }
+  return {
+    warCount: warKingdoms.length,
+    willing,
+    affordable,
+    totalCost,
+    refused,
+    tooExpensive,
+  };
+}
+
+export function proposePeaceAllWilling(g) {
+  const sum = bulkPeaceSummary(g);
+  if (!sum.affordable.length) {
+    return {
+      ok: false,
+      count: 0,
+      totalCost: 0,
+      accepted: [],
+      refusedCount: sum.refused.length + sum.tooExpensive.length,
+      ru: "Ни одно из воюющих королевств сейчас не готово принять мир.",
+      en: "None of the warring kingdoms are willing to accept peace right now.",
+    };
+  }
+  const accepted = [];
+  let totalCost = 0;
+  for (const ev of sum.affordable) {
+    const k = ev.k;
+    const cost = peaceCost(g, k);
+    if (cost > g.gold) continue;
+    g.gold -= cost;
+    totalCost += cost;
+    if (cost) k.favor = 0;
+    k.manualWar = false;
+    setWar(g, 0, k.id, false);
+    accepted.push(k);
+  }
+  syncCityDefense(g, { dissolve: true, rollFn: roll });
+  const ruMsg =
+    "Мир заключён с " +
+    accepted.length +
+    " держ." +
+    (totalCost ? " (потрачено " + totalCost + " з.)" : " (бесплатно)") +
+    ".";
+  const enMsg =
+    "Peace agreed with " +
+    accepted.length +
+    " realm" +
+    (accepted.length === 1 ? "" : "s") +
+    (totalCost ? " (" + totalCost + " g spent)" : " (free)") +
+    ".";
+  note(g, ruMsg, enMsg, "build");
+  return {
+    ok: true,
+    count: accepted.length,
+    totalCost,
+    accepted,
+    refusedCount: sum.refused.length + sum.tooExpensive.length,
+    ru: ruMsg,
+    en: enMsg,
+  };
 }
 export function tradeValue(g, p = party(g), s = siteAt(g, p)) {
   if (!p || !s || s.type !== "city" || !(s.factionId > 0)) return 0;
