@@ -2299,7 +2299,9 @@ export function tournamentBattleReport(g, r) {
     const badge = isDraw
       ? `<span class="tr-side-badge is-draw">${t("Ничья · проходит дальше", "Draw · advances")}</span>`
       : side.won
-        ? `<span class="tr-side-badge is-win">${t("Победа · проходит дальше", "Victory · advances")}</span>`
+        ? r.champion
+          ? `<span class="tr-side-badge is-win">🏆 ${t("Чемпион", "Champion")}</span>`
+          : `<span class="tr-side-badge is-win">${t("Победа · проходит дальше", "Victory · advances")}</span>`
         : `<span class="tr-side-badge is-loss">${t("Поражение · выбыл из сетки", "Defeat · eliminated")}</span>`;
     return `<section class="tr-report-col${side.won ? " is-win" : isDraw ? " is-draw" : " is-loss"}">
       <div class="tr-report-col-head">

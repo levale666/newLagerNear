@@ -2400,6 +2400,8 @@ export function kingdomsTurn(g, api) {
   const fastWar = (a, b) => a !== b && ((a > 0 && !!p6WarMap.get(a)?.has(b)) || (b > 0 && !!p6WarMap.get(b)?.has(a)));
   const p6CityByTile = new Map();
   const p6CitiesByFac = new Map();
+  const p6SmithsByFac = new Map();
+  const p6FieldArmiesByFac = new Map();
   const p6AllCities = [];
   for (const s of g.sites) {
     if (s.type !== "city") continue;
@@ -2409,6 +2411,14 @@ export function kingdomsTurn(g, api) {
     let arr = p6CitiesByFac.get(fid);
     if (!arr) { arr = []; p6CitiesByFac.set(fid, arr); }
     arr.push(s);
+    const ore = s.resourseLevel?.ore || 0;
+    if (ore > 0) p6SmithsByFac.set(fid, (p6SmithsByFac.get(fid) || 0) + ore);
+  }
+  for (const a of g.armies) {
+    if (a.level <= 0 || a.defense) continue;
+    let arr = p6FieldArmiesByFac.get(a.factionId);
+    if (!arr) { arr = []; p6FieldArmiesByFac.set(a.factionId, arr); }
+    arr.push(a);
   }
   const p6ArmyTiles = new Map();
   const addArmyTile = (a) => {
@@ -2545,15 +2555,24 @@ export function kingdomsTurn(g, api) {
   const DRAFT_REGION_RADIUS = 10;
   const spawnedIds = new Set();
   const draftFieldAt = (k, myCities, spawnCity, towards = null) => {
-    const pot = potentialDraft(g, k.id, spawnCity, DRAFT_REGION_RADIUS);
-    if (pot.power < 1) return null;
-    const regionCities = pot.cities || myCities;
+    const regionCities = spawnCity
+      ? myCities.filter(
+          (c) => Math.abs(c.x - spawnCity.x) + Math.abs(c.y - spawnCity.y) <= DRAFT_REGION_RADIUS,
+        )
+      : myCities;
     const totalPop = regionCities.reduce((a, c) => a + (c.humans || 0), 0);
-    let left = pot.draft;
+    const draft = Math.floor(totalPop * 0.1);
+    const base = Math.floor(draft / 20);
+    if (base < 1) return null;
+    const smiths = p6SmithsByFac.get(k.id) || 0;
+    const bonus = Math.min(base, Math.floor(smiths / 10));
+    const power = base + bonus;
+    if (power < 1) return null;
+    let left = draft;
     for (const c of regionCities) {
       const share = Math.min(
         Math.max(0, c.humans - 1),
-        Math.floor((pot.draft * c.humans) / Math.max(1, totalPop)),
+        Math.floor((draft * c.humans) / Math.max(1, totalPop)),
       );
       c.humans -= share;
       left -= share;
@@ -2571,7 +2590,7 @@ export function kingdomsTurn(g, api) {
       factionId: k.id,
       x: pos.x,
       y: pos.y,
-      level: pot.power,
+      level: power,
       ai: roll(g, 1, 3),
     };
     g.armies.push(army);
@@ -2583,12 +2602,10 @@ export function kingdomsTurn(g, api) {
 
   const MOBILIZATION_MIN_POP = 1500;
   for (const k of g.kingdoms) {
-    const myCities = factionCities(g, k.id);
+    const myCities = p6CitiesByFac.get(k.id) || [];
     if (!myCities.length) continue;
-    const fieldArmies = factionArmies(g, k.id).filter(
-      (a) => !a.defense && a.level > 0,
-    );
-    const warWithPlayer = isAtWar(g, k.id, 0);
+    const fieldArmies = (p6FieldArmiesByFac.get(k.id) || []).slice();
+    const warWithPlayer = fastWar(k.id, 0);
     const inWar = (k.wars || []).length > 0;
     const kPop = myCities.reduce((s, c) => s + (c.humans || 0), 0);
 
@@ -2643,18 +2660,18 @@ export function kingdomsTurn(g, api) {
           }
           const base = Math.floor(actualDraft / 20);
           if (base >= 1 && capital) {
-            const smiths = factionSmiths(g, k.id);
+            const smiths = p6SmithsByFac.get(k.id) || 0;
             const bonus = Math.min(base, Math.floor(smiths / 10));
             const power = base + bonus;
             const warPool = [
-              ...allCities().filter(
-                (ec) => ec.humans > 0 && isAtWar(g, k.id, ec.factionId || 0),
+              ...p6AllCities.filter(
+                (ec) => ec.humans > 0 && fastWar(k.id, ec.factionId || 0),
               ),
               ...g.armies.filter(
                 (o) =>
                   o.level > 0 &&
                   !o.defense &&
-                  isAtWar(g, k.id, o.factionId) &&
+                  fastWar(k.id, o.factionId) &&
                   distance(capital, o) <= THREAT_RANGE,
               ),
               ...(warWithPlayer
@@ -2786,11 +2803,11 @@ export function kingdomsTurn(g, api) {
     }
     if (fieldArmies.length === 0 && (k.wars || []).length > 0) {
       const warTargets = [
-        ...allCities().filter(
-          (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
+        ...p6AllCities.filter(
+          (c) => c.humans > 0 && fastWar(k.id, c.factionId || 0),
         ),
         ...g.armies.filter(
-          (o) => o.level > 0 && !o.defense && isAtWar(g, k.id, o.factionId),
+          (o) => o.level > 0 && !o.defense && fastWar(k.id, o.factionId),
         ),
         ...(warWithPlayer ? surfaceParties : []),
       ];
@@ -2869,10 +2886,17 @@ export function kingdomsTurn(g, api) {
           a.y = targetCity.y;
         }
         api.evacuateGovernors(g, targetCity, captorAlive);
+        p6PartyTiles.add(idx(targetCity.x, targetCity.y, g));
       }
       g.sites = g.sites.filter((s) => s !== targetCity);
       p6CityByTile.delete(idx(targetCity.x, targetCity.y, g));
+      const lostOre = targetCity.resourseLevel?.ore || 0;
+      if (lostOre > 0) {
+        const tfid = targetCity.factionId || 0;
+        p6SmithsByFac.set(tfid, Math.max(0, (p6SmithsByFac.get(tfid) || 0) - lostOre));
+      }
       releaseCityDefense(g, targetCity);
+      p6TargetPoolCache.clear();
       if (isPlayerCity || g.seen[idx(targetCity.x, targetCity.y, g)]) {
         note(
           g,

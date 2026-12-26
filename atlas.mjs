@@ -1601,6 +1601,16 @@ export function mountMap(canvas, g, events) {
     }
     if (inShadow) {
       const hasProps = !!shadowPropsImg?.naturalWidth;
+      const showNums = z > 23;
+      const useRound = z >= 34;
+      ctx.save();
+      if (showNums) {
+        ctx.textAlign = "center";
+        ctx.font =
+          "600 " +
+          factor * Math.min(18, Math.round(z * 0.32)) +
+          'px "Source Sans 3", sans-serif';
+      }
       for (let y = top; y <= bottom; y++)
         for (let x = left; x <= right; x++) {
           const i = idx(x, y, g);
@@ -1620,15 +1630,28 @@ export function mountMap(canvas, g, events) {
             ctx.fillStyle = inVis
               ? "rgba(166, 56, 242, " + alpha.toFixed(2) + ")"
               : "rgba(92, 24, 152, " + alpha.toFixed(2) + ")";
-            ctx.beginPath();
-            ctx.roundRect(sx(x) - box / 2, sy(y) - box / 2, box, box, rad);
-            ctx.fill();
-            if (frac > 0.72 && z >= 20) {
-              ctx.strokeStyle = inVis
-                ? "rgba(232, 168, 255, 0.52)"
-                : "rgba(182, 108, 232, 0.32)";
-              ctx.lineWidth = Math.max(1, z * 0.03);
-              ctx.stroke();
+            const bx = sx(x) - box / 2,
+              by = sy(y) - box / 2;
+            if (useRound && rad >= 1.5) {
+              ctx.beginPath();
+              ctx.roundRect(bx, by, box, box, rad);
+              ctx.fill();
+              if (frac > 0.72) {
+                ctx.strokeStyle = inVis
+                  ? "rgba(232, 168, 255, 0.52)"
+                  : "rgba(182, 108, 232, 0.32)";
+                ctx.lineWidth = Math.max(1, z * 0.03);
+                ctx.stroke();
+              }
+            } else {
+              ctx.fillRect(bx, by, box, box);
+              if (frac > 0.72 && z >= 20) {
+                ctx.strokeStyle = inVis
+                  ? "rgba(232, 168, 255, 0.52)"
+                  : "rgba(182, 108, 232, 0.32)";
+                ctx.lineWidth = Math.max(1, z * 0.03);
+                ctx.strokeRect(bx, by, box, box);
+              }
             }
           } else {
             ctx.fillStyle = inVis
@@ -1654,7 +1677,6 @@ export function mountMap(canvas, g, events) {
                 const ps = z * (0.68 + dice(x, y, 193) * 0.22);
                 const ox = (dice(x, y, 211) - 0.5) * z * 0.18;
                 const oy = (dice(x, y, 241) - 0.5) * z * 0.14;
-                ctx.save();
                 ctx.globalAlpha = v > 0 ? (inVis ? 0.88 : 0.54) : (inVis ? 0.48 : 0.28);
                 ctx.drawImage(
                   shadowPropsImg,
@@ -1667,25 +1689,21 @@ export function mountMap(canvas, g, events) {
                   ps,
                   ps,
                 );
-                ctx.restore();
+                ctx.globalAlpha = 1;
               }
             }
           }
-          if (v > 0 && z > 23) {
+          if (v > 0 && showNums) {
             const cx = sx(x),
               cy = sy(y) - z * 0.16,
               maxW = z * 0.92;
-            ctx.textAlign = "center";
-            ctx.font =
-              "600 " +
-              factor * Math.min(18, Math.round(z * 0.32)) +
-              'px "Source Sans 3", sans-serif';
             ctx.fillStyle = "#090212";
             ctx.fillText(v, cx, cy + 1, maxW);
             ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
             ctx.fillText(v, cx, cy, maxW);
           }
         }
+      ctx.restore();
       const consecrate = events.consecrateCells?.();
       if (consecrate?.length) {
         ctx.save();
@@ -1707,6 +1725,7 @@ export function mountMap(canvas, g, events) {
     } else if (mode === "veil") {
       const showNums = z > 23;
       const useRound = z >= 34;
+      ctx.save();
       if (showNums) {
         ctx.textAlign = "center";
         ctx.font =
@@ -1757,6 +1776,7 @@ export function mountMap(canvas, g, events) {
             ctx.fillText(v, cx, cy, maxW);
           }
         }
+      ctx.restore();
     }
     if (z > 15) {
       for (const cell of [selected, over]) {
