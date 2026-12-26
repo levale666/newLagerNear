@@ -1022,7 +1022,7 @@ function finishBattle() {
       }
     } else {
       e.level = r.enemyRemaining;
-      if (!e.boss && !e.plane && !b.enemyArmy) e.hold = true;
+      if (!e.boss && !e.plane) e.hold = true;
     }
   }
   const won = r.status === "victory";

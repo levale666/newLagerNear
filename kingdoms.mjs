@@ -1604,6 +1604,12 @@ export function kingdomsTurn(g, api) {
 
   const surfaceMobs = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
   const surfaceParties = g.parties.filter((q) => !q.plane);
+  const ablePartyIds = new Set(
+    (g.heroes || [])
+      .filter((h) => h.groupId === 1 && h.health.damage < h.health.mainStat * 100)
+      .map((h) => h.partyId),
+  );
+  const activeSurfaceParties = surfaceParties.filter((q) => ablePartyIds.has(q.id));
   const activeArmies = (g.armies || []).filter((a) => a.level > 0);
 
   // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
@@ -1780,7 +1786,7 @@ export function kingdomsTurn(g, api) {
         }
       }
       if (isAtWar(g, k.id, 0)) {
-        for (const q of surfaceParties) czSources.push(q);
+        for (const q of activeSurfaceParties) czSources.push(q);
       }
       if (czSources.length >= 45) {
         markCombatZoneBulk(czSources, curCombatMark);
@@ -2447,6 +2453,7 @@ export function kingdomsTurn(g, api) {
     arr.push(e);
   }
   const p6PartyTiles = new Set(surfaceParties.map((p) => idx(p.x, p.y, g)));
+  const p6ActivePartyTiles = new Set(activeSurfaceParties.map((p) => idx(p.x, p.y, g)));
   const p6MilitiaTiles = new Map();
   for (const m of g.militia || []) {
     if (!(m.level > 0)) continue;
@@ -2469,7 +2476,7 @@ export function kingdomsTurn(g, api) {
       const allUnits = [
         ...surfaceMonsters,
         ...g.armies.filter((o) => o.level > 0 && !o.defense && fastWar(k.id, o.factionId)),
-        ...(warWithPlayer ? surfaceParties : []),
+        ...(warWithPlayer ? activeSurfaceParties : []),
       ];
       const enemyCities = hasWars
         ? p6AllCities.filter((c) => c.humans > 0 && fastWar(k.id, c.factionId || 0))
@@ -2675,7 +2682,7 @@ export function kingdomsTurn(g, api) {
                   distance(capital, o) <= THREAT_RANGE,
               ),
               ...(warWithPlayer
-                ? surfaceParties.filter((p) => distance(capital, p) <= THREAT_RANGE)
+                ? activeSurfaceParties.filter((p) => distance(capital, p) <= THREAT_RANGE)
                 : []),
             ];
             const towards = nearestOf(capital, warPool);
@@ -2772,7 +2779,7 @@ export function kingdomsTurn(g, api) {
     };
     for (const e of surfaceMonsters) addThreat(e, false);
     if (warWithPlayer) {
-      for (const p of surfaceParties) addThreat(p, false);
+      for (const p of activeSurfaceParties) addThreat(p, false);
     }
     for (const o of g.armies) {
       if (o.level <= 0 || o.defense || !fastWar(k.id, o.factionId)) continue;
@@ -2809,7 +2816,7 @@ export function kingdomsTurn(g, api) {
         ...g.armies.filter(
           (o) => o.level > 0 && !o.defense && fastWar(k.id, o.factionId),
         ),
-        ...(warWithPlayer ? surfaceParties : []),
+        ...(warWithPlayer ? activeSurfaceParties : []),
       ];
       let spawnCity = myCities.reduce((a, b) => (b.humans > a.humans ? b : a));
       let bestTarget = null;
@@ -2936,7 +2943,19 @@ export function kingdomsTurn(g, api) {
   );
   const myPlayerTowns = new Set((p6CitiesByFac.get(0) || []).map(c => c.id));
   const crusadePlayerCities = crusade ? (p6CitiesByFac.get(0) || []) : null;
-  const crusadeHostileUnits = crusade ? [...surfaceMonsters, ...surfaceParties] : null;
+  const crusadeHostileUnits = crusade ? [...surfaceMonsters, ...activeSurfaceParties] : null;
+  const guardTiles = new Set();
+  for (const a of g.armies) {
+    if (a.level <= 0 || a.defense) continue;
+    const aTile = idx(a.x, a.y, g);
+    if (a.hold) {
+      if (fastWar(a.factionId, 0) && p6PartyTiles.has(aTile)) {
+        guardTiles.add(aTile + ":" + a.factionId);
+      } else {
+        delete a.hold;
+      }
+    }
+  }
   for (const a of g.armies) {
     if (a.level <= 0 || a.defense) continue;
     const k = kingdomById(g, a.factionId);
@@ -2945,9 +2964,17 @@ export function kingdomsTurn(g, api) {
       continue;
     }
     const startX = a.x, startY = a.y;
-    // Skip moving if currently engaged on the same tile as a hostile player party
-    if (fastWar(a.factionId, 0) && p6PartyTiles.has(idx(a.x, a.y, g))) {
-      continue;
+    const startTile = idx(startX, startY, g);
+    // Stay put if engaged with an active hostile player party, or if designated as the guard holding captured parties.
+    // Other friendly armies passing through a tile with already-guarded captured parties keep moving without jamming.
+    if (fastWar(a.factionId, 0) && p6PartyTiles.has(startTile)) {
+      if (p6ActivePartyTiles.has(startTile)) continue;
+      const gKey = startTile + ":" + a.factionId;
+      if (a.hold || !guardTiles.has(gKey)) {
+        a.hold = true;
+        guardTiles.add(gKey);
+        continue;
+      }
     }
     const rawMyCities = p6CitiesByFac.get(k.id);
     const myCities = rawMyCities ? rawMyCities.filter((c) => c.humans > 0) : [];
@@ -3058,11 +3085,15 @@ export function kingdomsTurn(g, api) {
   }
 
   // Merge friendly field armies standing on the same tile and drop dead ones.
-  // Defense armies stay separate while holding a city; once released they merge normally.
+  // Defense and captor-guard (hold) armies stay separate from passing field armies so transit troops do not get glued.
   const merged = new Map();
   g.armies = g.armies.filter((a) => {
     if (a.level <= 0) return false;
-    const key = idx(a.x, a.y, g) + ":" + a.factionId + (a.defense ? ":def:" + a.id : "");
+    const key =
+      idx(a.x, a.y, g) +
+      ":" +
+      a.factionId +
+      (a.defense ? ":def:" + a.id : a.hold ? ":hold" : "");
     const host = merged.get(key);
     if (!host) {
       merged.set(key, a);
