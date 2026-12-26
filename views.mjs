@@ -4670,14 +4670,28 @@ export function epochEventDialog(g, ev) {
     art = "assets/epoch-kingdoms.webp";
     eyebrow = t("Спасение мира", "World saved");
     heading = t("Хаос остановлен — Эпоха Королевств!", "Chaos halted — Age of Kingdoms!");
-    text = t(
-      "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван на дне " +
-        ev.day +
-        ". Мир вновь возвращается в Эпоху Королевств.",
-      "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped on day " +
-        ev.day +
-        ". The world returns to the Age of Kingdoms.",
-    );
+    text =
+      ev.leftDays != null
+        ? t(
+            "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван за " +
+              ev.leftDays +
+              " дн. до гибели. Мир вновь возвращается в Эпоху Королевств (день " +
+              ev.day +
+              ").",
+            "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped with " +
+              ev.leftDays +
+              " days left until collapse. The world returns to the Age of Kingdoms (day " +
+              ev.day +
+              ").",
+          )
+        : t(
+            "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван на дне " +
+              ev.day +
+              ". Мир вновь возвращается в Эпоху Королевств.",
+            "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped on day " +
+              ev.day +
+              ". The world returns to the Age of Kingdoms.",
+          );
   } else if (ev.type === "worldCollapsed") {
     art = "assets/epoch-chaos.webp";
     eyebrow = t("Гибель мира", "World collapse");

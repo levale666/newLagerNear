@@ -1876,27 +1876,42 @@ function drawDialog() {
       body =
         '<div class="consecrate-box">' +
         labelLine(t("Сила живых героев (ур.)", "Living hero power (Lv.)"), prev.power) +
-        labelLine(t("Затронутых клеток Пелены", "Affected Veil tiles"), prev.dirtyCells.length) +
+        labelLine(
+          t("Затронутых клеток Пелены", "Affected Veil tiles"),
+          prev.dirtyCells.length + " / " + prev.totalCells,
+        ) +
         labelLine(t("Будет очищено Пелены", "Veil to be cleansed"), prev.totalVeil.toLocaleString(lang)) +
         labelLine(t("Ожидаемая Тёмная Эссенция", "Estimated Dark Essence"), "+" + prev.essenceEst.toLocaleString(lang)) +
         "</div>" +
         (prev.totalVeil === 0
           ? '<p class="risk">' +
-            t(
-              "В радиусе действия нет клеток с Пеленой — вы потратите 24 ч и призовёте врага, ничего не очистив.",
-              "No Veil tiles are in range — you will spend 24 h and spawn a foe without cleansing anything.",
-            ) +
+            (prev.willSpawn
+              ? t(
+                  "В радиусе действия нет клеток с Пеленой — вы потратите 24 ч и призовёте врага, ничего не очистив.",
+                  "No Veil tiles are in range — you will spend 24 h and spawn a foe without cleansing anything.",
+                )
+              : t(
+                  "На карте не осталось Пелены — ритуал потратит 24 ч впустую, новый враг не появится.",
+                  "No Veil remains on the map — the ritual will spend 24 h without cleansing or spawning a foe.",
+                )) +
             "</p>"
-          : "<p>" +
-            t(
-              "Золотой рамкой на карте отмечены все клетки, которые будут очищены. Ритуал займёт 24 ч и породит 1 монстра в Изнанке силой до " +
-                prev.power +
-                ".",
-              "All tiles to be cleansed are outlined in gold on the map. The ritual takes 24 h and spawns 1 Shadow monster up to strength " +
-                prev.power +
-                ".",
-            ) +
-            "</p>") +
+          : !prev.willSpawn
+            ? "<p>" +
+              t(
+                "Золотой рамкой отмечены последние клетки Пелены на карте. Ритуал займёт 24 ч, полностью очистит Пелену и не породит нового монстра.",
+                "The final Veil tiles on the map are outlined in gold. The ritual takes 24 h, clears all remaining Veil, and will not spawn a new monster.",
+              ) +
+              "</p>"
+            : "<p>" +
+              t(
+                "Золотой рамкой на карте отмечены все клетки, которые будут очищены. Ритуал займёт 24 ч и породит 1 монстра в Изнанке силой до " +
+                  prev.power +
+                  ".",
+                "All tiles to be cleansed are outlined in gold on the map. The ritual takes 24 h and spawns 1 Shadow monster up to strength " +
+                  prev.power +
+                  ".",
+              ) +
+              "</p>") +
         '<div class="dialog-actions confirm-actions">' +
         btn("confirmConsecrate", t("Освятить · 24 ч", "Consecrate · 24 h"), "spark", prev.totalVeil > 0 ? "primary" : "danger") +
         btn("close", t("Отмена", "Cancel"), "", "soft") +

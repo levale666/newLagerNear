@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15gb";
+export const VERSION = "0.15gc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -174,6 +174,7 @@ export function ensureEpochState(g) {
   if (g.hegemonId === undefined) g.hegemonId = null;
   if (g.hegemonName === undefined) g.hegemonName = null;
   if (g.coalitionTargetId === undefined) g.coalitionTargetId = null;
+  if (g.worldSeed === undefined && Number.isInteger(g.seed)) g.worldSeed = g.seed >>> 0;
   if (g.chaosTotalDay === undefined) g.chaosTotalDay = null;
   if (g.epoch === 3 && !Number.isInteger(g.chaosTotalDay)) {
     g.chaosTotalDay = Math.max(1, g.day || 1);
@@ -1259,6 +1260,7 @@ export function newGame(
     militia: [],
     nextMilitia: 1,
     seed,
+    worldSeed: seed >>> 0,
     day: 1,
     jumps: 0,
     stage: 0,
@@ -2524,7 +2526,9 @@ export function consecratePreview(g, p = party(g)) {
     }
   }
   const essenceEst = Math.floor(((p.veilLootRem || 0) + totalVeil) / 1000);
-  return { power, totalCells: chosen.length, dirtyCells, totalVeil, essenceEst };
+  const remainingVeilAfter = Math.max(0, veilTotal(g) - totalVeil);
+  const willSpawn = power > 0 && remainingVeilAfter > 0;
+  return { power, totalCells: chosen.length, dirtyCells, totalVeil, essenceEst, remainingVeilAfter, willSpawn };
 }
 function consecrateArea(g, p) {
   ensureShadowState(g);
@@ -3112,6 +3116,7 @@ function magic(g, p, action) {
       delete e.huntPartyId;
     }
     if (wasChaos) {
+      const leftDays = g.day;
       g.sites = g.sites.filter((o) => o.type !== "tear");
       g.day = totalDay;
       g.chaosTotalDay = null;
@@ -3120,7 +3125,7 @@ function magic(g, p, action) {
       g.hegemonId = null;
       g.hegemonName = null;
       g.victoryDay = totalDay;
-      g.pendingEpochEvent = { type: "chaosSaved", day: totalDay };
+      g.pendingEpochEvent = { type: "chaosSaved", day: totalDay, leftDays };
       return done(
         g,
         "Все 3 волны Хаоса запечатаны! Разрывы закрылись, обратный отсчёт остановлен — мир вернулся в Эпоху Королевств.",
@@ -3256,6 +3261,9 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   delete g.victoryDay;
   delete g.scry;
   g.day = 0;
+  const worldBase = Number.isInteger(g.worldSeed) ? g.worldSeed >>> 0 : (g.seed >>> 0);
+  g.worldSeed = worldBase;
+  g.seed = (worldBase ^ Math.imul((newIdx + 1) >>> 0, 0x9e3779b1)) >>> 0;
   g.size = roll(g, 50, 150);
   const unlocked = Math.min(5, Math.max(0, newIdx - 1));
   landscape(g, newIdx ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
@@ -3656,10 +3664,13 @@ export function act(g, key) {
     case "consecrate": {
       spend(p, 24);
       const res = consecrateArea(g, p);
+      const allCleared = res.cleared > 0 && veilTotal(g) === 0;
       return done(
         g,
         partyName(p, "ru") +
           " провёл Освящение (" +
+          res.dirtyCleared +
+          " из " +
           res.tiles +
           " кл., очищено силы " +
           res.cleared +
@@ -3668,9 +3679,13 @@ export function act(g, key) {
             ? " Пелена откликнулась: в Изнанке порождён монстр силы " +
               res.spawned.level +
               "."
-            : ""),
+            : allCleared
+              ? " Вся Пелена мира очищена — новый монстр не появился."
+              : ""),
         partyName(p, "en") +
           " performed Consecration (" +
+          res.dirtyCleared +
+          " of " +
           res.tiles +
           " tiles, cleared " +
           res.cleared +
@@ -3679,7 +3694,9 @@ export function act(g, key) {
             ? " The Veil retaliated: spawned a Shadow monster of strength " +
               res.spawned.level +
               "."
-            : ""),
+            : allCleared
+              ? " All Veil in this world is cleared — no monster spawned."
+              : ""),
         { kind: "veil" },
       );
     }
@@ -7020,6 +7037,8 @@ function collapseCurrentWorld(g) {
     g.shadow = null;
     g.reputation = 0;
     g.kingdoms = [];
+    g.usedKingdomNames = [];
+    g.paletteVersion = 2;
     g.armies = [];
     g.epoch = 0;
     g.epochDays = [0, null, null, null];
@@ -7031,6 +7050,9 @@ function collapseCurrentWorld(g) {
     delete g.victoryDay;
     delete g.scry;
     g.day = 0;
+    const worldBase = Number.isInteger(g.worldSeed) ? g.worldSeed >>> 0 : (g.seed >>> 0);
+    g.worldSeed = worldBase;
+    g.seed = (worldBase ^ Math.imul((freeIdx + 1) >>> 0, 0x9e3779b1)) >>> 0;
     g.size = roll(g, 50, 150);
     const unlocked = Math.min(5, Math.max(0, freeIdx - 1));
     landscape(g, freeIdx ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
@@ -7045,6 +7067,7 @@ function collapseCurrentWorld(g) {
     }
     pruneArmies(g);
     ensureExit(g);
+    generateRuins(g);
     g.pendingEpochEvent = {
       type: "worldCollapsed",
       collapsedWorld: curIdx + 1,

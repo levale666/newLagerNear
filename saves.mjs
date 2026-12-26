@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureKingdomState, rebalanceKingdomColors, packRle, unpackRle, pruneArmies } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureEpochState, ensureKingdomState, rebalanceKingdomColors, packRle, unpackRle, pruneArmies } from "./world.mjs";
 import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -360,6 +360,7 @@ export function decode(text, external = false) {
     ensureKingdomState(g);
     rebalanceKingdomColors(g);
     ensureDarkState(g);
+    ensureEpochState(g);
     pruneArmies(g);
     revealHumanSeen(g);
     g.forge.autoTier ??= 0;
@@ -490,6 +491,7 @@ function validImport(g) {
   if (g.chaosTotalDay !== undefined && g.chaosTotalDay !== null && !number(g.chaosTotalDay)) return false;
   if (g.hegemonId !== undefined && g.hegemonId !== null && !number(g.hegemonId)) return false;
   if (g.coalitionTargetId !== undefined && g.coalitionTargetId !== null && !number(g.coalitionTargetId)) return false;
+  if (g.worldSeed !== undefined && !number(g.worldSeed)) return false;
   if (g.destroyedWorlds !== undefined && (!Array.isArray(g.destroyedWorlds) || !g.destroyedWorlds.every(i => number(i, 100)))) return false;
   if (!Array.isArray(g.worlds) ||
       !g.worlds.every(w => !w || number(w.day)) || !number(g.nextMilitia) ||
