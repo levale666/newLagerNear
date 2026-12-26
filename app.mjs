@@ -2741,6 +2741,16 @@ function action(value) {
       }
       return;
     }
+    case "openChronicle": {
+      if (!g?.allWorldsDestroyed) return;
+      ui.epochEvent = {
+        type: "allWorldsDestroyed",
+        collapsedWorld: (g.worldIndex ?? 7) + 1,
+        totalDay: W.worldDayTotal(g),
+      };
+      modal("epochEvent");
+      return;
+    }
     case "newExpedition":
       modal("reset");
       return;

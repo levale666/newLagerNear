@@ -3332,11 +3332,15 @@ export function magicView(g, ui = {}) {
         "Выберите открытую эпоху на шкале ниже. Будущие эпохи остаются скрытыми, пока мир сам не шагнёт в них.",
         "Select any unlocked epoch on the timeline below. Future epochs stay veiled until the world crosses into them.",
       ) +
-      '</p></div><span class="ep-world-day">' +
+      '</p></div><div class="ep-head-right">' +
+      (g.allWorldsDestroyed
+        ? btn("openChronicle", t("Летопись 8 миров", "8-World Chronicle"), "book", "tiny-btn")
+        : "") +
+      '<span class="ep-world-day">' +
       (epochNow === 3
         ? t("День ", "Day ") + g.day + " (" + totalDay + ")"
         : t("День мира: ", "World day: ") + g.day) +
-      "</span></div>" +
+      "</span></div></div>" +
       '<div class="ep-track" role="tablist">' +
       stepPills +
       "</div>" +
@@ -4931,23 +4935,26 @@ export function epochEventDialog(g, ev) {
     );
   } else if (ev.type === "allWorldsDestroyed") {
     art = "assets/epoch-chaos.webp";
-    eyebrow = t("Конец времён", "End of Time");
-    heading = t("Все 8 миров поглощены Хаосом!", "All 8 worlds consumed by Chaos!");
+    eyebrow = t("Конец времён · Летопись экспедиции", "End of Time · Expedition Chronicle");
+    heading = t("Восемь миров обратились в пепел", "Eight Worlds Turned to Ash");
     text = t(
       "Мир #" +
         ev.collapsedWorld +
-        " пал последним. Все восемь миров рассыпались в пустоту — вы прошли путь до самой последней черты. Отличная работа, Странники!",
+        " пал последним. Врата умолкли навсегда — за спиной отряда не осталось ни одного берега, куда можно вернуться. Всё, что вы строили, защищали и разрушали, отныне существует лишь в памяти уцелевших Странников.",
       "World #" +
         ev.collapsedWorld +
-        " was the last to fall. All eight worlds have crumbled into the void — you walked the path to the very end of time. Well done, Wayfarers!",
+        " was the last to fall. The Waygates have gone silent forever — no shore remains behind your company to return to. Everything you built, defended, and unmade now survives only in the memory of the Wayfarers who outlived the worlds.",
     );
+    pathsHtml = endOfTimeChronicle(g, ev);
     actions =
       btn("newExpedition", t("Начать новую экспедицию", "Start new expedition"), "spark", "primary") +
       btn("close", t("Остаться здесь", "Stay here"), "", "soft");
   }
 
   return (
-    '<div class="epoch-event-modal">' +
+    '<div class="epoch-event-modal' +
+    (ev.type === "allWorldsDestroyed" ? " is-finale" : "") +
+    '">' +
     '<div class="ee-hero" style="--ep-art:url(\'' +
     art +
     '\')"><div class="ee-hero-inner"><span class="eyebrow">' +
@@ -4964,6 +4971,131 @@ export function epochEventDialog(g, ev) {
     actions +
     "</div></div>"
   );
+}
+
+function endOfTimeChronicle(g, ev) {
+  const maxWorlds = W.MAX_WORLDS || 8;
+  const worldRows = [];
+  let sumDays = 0;
+  let totalPlayerTowns = 0;
+  let peakTown = null;
+  const epochNames = [
+    t("Пелена", "Veil"),
+    t("Королевства", "Kingdoms"),
+    t("Империя", "Empire"),
+    t("Хаос", "Chaos"),
+  ];
+
+  for (let i = 0; i < maxWorlds; i++) {
+    const sn = g.worldSnapshots?.[i] || (i === g.worldIndex ? g : null);
+    const meta = g.worlds?.[i] || null;
+    if (!sn && !meta) continue;
+    const days = Math.max(
+      0,
+      Number(sn?.chaosTotalDay) ||
+        Number(meta?.chaosTotalDay) ||
+        Number(sn?.day) ||
+        Number(meta?.day) ||
+        0,
+    );
+    sumDays += days;
+    const size = sn?.size || meta?.size || 100;
+    const sites = sn?.sites || [];
+    const ownTowns = sites.filter((s) => s.type === "city" && !(s.factionId > 0));
+    const aiTowns = sites.filter((s) => s.type === "city" && s.factionId > 0);
+    totalPlayerTowns += ownTowns.length;
+    const topOwn = ownTowns.slice().sort((a, b) => (b.humans || 0) - (a.humans || 0))[0] || null;
+    if (topOwn && (!peakTown || (topOwn.humans || 0) > (peakTown.humans || 0))) {
+      peakTown = { name: topOwn.name?.[lang] || topOwn.name?.ru || "", humans: topOwn.humans || 0, world: i + 1 };
+    }
+    const heg = sn?.hegemonName?.[lang] || sn?.hegemonName?.ru || "";
+    const victoryDay = sn?.victoryDay ?? meta?.victoryDay ?? null;
+    const isLast = i + 1 === ev.collapsedWorld;
+    const epochReached = Number.isInteger(sn?.epoch) ? epochNames[sn.epoch] || "" : "";
+
+    const lines = [];
+    lines.push(
+      `<span>${t("Прожито", "Lived")}: <b>${days.toLocaleString(lang)} ${t("дн.", "d")}</b>${victoryDay != null ? ` · ${t("победа д. ", "halted d. ")}${victoryDay.toLocaleString(lang)}` : ""}</span>`,
+    );
+    if (heg) {
+      lines.push(`<span>${t("Гегемон", "Hegemon")}: <b>${esc(heg)}</b></span>`);
+    }
+    if (topOwn) {
+      lines.push(
+        `<span>${t("Оплот", "Stronghold")}: <b>${esc(topOwn.name?.[lang] || topOwn.name?.ru || "")}</b> (${(topOwn.humans || 0).toLocaleString(lang)})${ownTowns.length > 1 ? ` · +${ownTowns.length - 1}` : ""}</span>`,
+      );
+    } else if (aiTowns.length > 0) {
+      lines.push(
+        `<span>${t("Уцелело городов ИИ", "AI towns at end")}: <b>${aiTowns.length}</b></span>`,
+      );
+    } else {
+      lines.push(
+        `<span class="ee-muted">${t("Поселения покинуты или пали до гибели", "Settlements abandoned or lost before collapse")}</span>`,
+      );
+    }
+
+    worldRows.push(
+      `<article class="ee-world-card${isLast ? " is-last" : ""}">
+        <div class="ee-world-head">
+          <b>${t("Мир #", "World #")}${i + 1}</b>
+          <small>${size}×${size}${epochReached ? " · " + epochReached : ""}</small>
+          <span class="ee-world-tag">${isLast ? t("Пал последним", "Last to fall") : t("Поглощён", "Consumed")}</span>
+        </div>
+        <div class="ee-world-meta">${lines.join("")}</div>
+      </article>`,
+    );
+  }
+
+  const heroes = (g.heroes || []).slice().sort((a, b) => (b.level || 0) - (a.level || 0) || a.id - b.id);
+  const maxGen = heroes.reduce((m, h) => Math.max(m, h.generation || 0), 0);
+  const veilChildren = heroes.filter((h) => (h.demonBlood || 0) > 0).length;
+  const topHeroes = heroes.slice(0, 6);
+  const moreHeroes = Math.max(0, heroes.length - topHeroes.length);
+
+  const heroCards = topHeroes
+    .map((h) => {
+      const role = roleName(h.weapon?.equipmentClass || 1, lang);
+      const tags = [
+        t("ур. ", "Lv. ") + (h.level || 0).toLocaleString(lang),
+        role,
+        h.generation ? t("пок. ", "gen. ") + h.generation : "",
+        (h.demonBlood || 0) > 0 ? t("Дитя Пелены", "Child of the Veil") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<div class="ee-hero-chip">
+        ${portrait(h)}
+        <div><b>${esc(heroName(h, lang))}</b><small>${esc(tags)}</small></div>
+      </div>`;
+    })
+    .join("");
+
+  const fourthStat = peakTown
+    ? [
+        t("Крупнейший оплот", "Greatest stronghold"),
+        `${esc(peakTown.name)} (${peakTown.humans.toLocaleString(lang)})`,
+      ]
+    : [
+        t("Сокровища и души", "Treasury & souls"),
+        `${(g.gold || 0).toLocaleString(lang)} ${t("з.", "g")}${g.souls ? " · " + g.souls.toLocaleString(lang) + " " + t("д.", "s.") : ""}`,
+      ];
+
+  return `<section class="ee-chronicle">
+    <div class="ee-totals">
+      <div><small>${t("Миров пережито", "Worlds crossed")}</small><b>${worldRows.length} / ${maxWorlds}</b></div>
+      <div><small>${t("Всего дней пути", "Total days lived")}</small><b>${sumDays.toLocaleString(lang)}</b></div>
+      <div><small>${t("Уцелело героев", "Surviving heroes")}</small><b>${heroes.length}${maxGen ? ` <small>(${t("пок. ", "gen. ")}${maxGen})</small>` : ""}${veilChildren ? ` · ✦${veilChildren}` : ""}</b></div>
+      <div><small>${fourthStat[0]}</small><b>${fourthStat[1]}</b></div>
+    </div>
+    <h4 class="ee-sub">${t("Летопись восьми миров", "Chronicle of the Eight Worlds")}</h4>
+    <div class="ee-world-grid">${worldRows.join("")}</div>
+    ${
+      topHeroes.length
+        ? `<h4 class="ee-sub">${t("Странники, дошедшие до конца", "Wayfarers Who Reached the End")}${moreHeroes ? ` <small>(+${moreHeroes})</small>` : ""}</h4>
+           <div class="ee-heroes-strip">${heroCards}</div>`
+        : ""
+    }
+  </section>`;
 }
 
 export function cityDefenseDialog(g, cityId) {

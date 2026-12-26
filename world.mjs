@@ -81,7 +81,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15hb";
+export const VERSION = "0.15hc";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -4447,9 +4447,9 @@ export function effectiveFacilityLevel(g, c, key) {
 export function cityGrowthPerDay(g, c) {
   if (!c || c.type !== "city") return 0;
   const isPlayer = !(c.factionId > 0);
-  const effWood = isPlayer ? effectiveFacilityLevel(g, c, "wood") : (c.resourseLevel?.wood || 0);
+  const baseWood = c.resourseLevel?.wood || 0;
   const govLv = isPlayer ? governorLevelSum(c) : 0;
-  return (c.growth || 0) + effWood + govLv;
+  return (c.growth || 0) + baseWood + govLv;
 }
 export function cityDefenceBreakdown(g, c) {
   if (!c || c.type !== "city") {
