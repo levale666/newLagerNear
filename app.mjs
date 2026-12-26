@@ -2850,12 +2850,11 @@ function action(value) {
     case "rvSouls": {
       if (ui.modal !== "restoreVeil") return;
       const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-      const avail = Math.max(0, g.souls || 0);
-      if (arg === "max") rv.souls = avail;
-      else if (arg === "need") {
-        const base = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-        rv.souls = Math.min(avail, Math.max(0, base.required - base.total));
-      } else rv.souls = Math.max(0, Math.min(avail, Number(arg) || 0));
+      const avail = Math.max(0, Math.floor(g.souls || 0));
+      const base = W.restoreVeilQuote(g, { ...rv, souls: 0 });
+      const cap = Math.min(avail, Math.max(0, base.required - base.total));
+      if (arg === "need" || arg === "max") rv.souls = cap;
+      else rv.souls = Math.max(0, Math.min(cap, Math.trunc(Number(arg) || 0)));
       drawDialog();
       return;
     }
@@ -2868,10 +2867,16 @@ function action(value) {
       if (!city) return;
       const maxK = Math.floor(Math.max(0, (city.humans || 0) - 1) / 1000);
       const curK = rv.cityPop[cid] || 0;
+      const curQuote = W.restoreVeilQuote(g, rv);
+      const rem = Math.max(0, curQuote.required - curQuote.total);
+      const capK = Math.min(maxK, curK + rem);
       let nextK = curK;
-      if (extra === "max") nextK = maxK;
+      if (extra === "need" || extra === "max") nextK = capK;
       else if (extra === "0") nextK = 0;
-      else nextK = Math.max(0, Math.min(maxK, curK + (Number(extra) || 0)));
+      else {
+        const delta = Number(extra) || 0;
+        nextK = delta > 0 ? Math.min(capK, curK + delta) : Math.max(0, curK + delta);
+      }
       if (nextK > 0) rv.cityPop[cid] = nextK;
       else delete rv.cityPop[cid];
       drawDialog();
@@ -2918,8 +2923,17 @@ function action(value) {
       rv.heroIds = Array.isArray(rv.heroIds) ? [...rv.heroIds] : [];
       const hid = Number(arg);
       const idxH = rv.heroIds.indexOf(hid);
-      if (idxH >= 0) rv.heroIds.splice(idxH, 1);
-      else if (rv.heroIds.length < Math.max(0, g.heroes.length - 1)) rv.heroIds.push(hid);
+      if (idxH >= 0) {
+        rv.heroIds.splice(idxH, 1);
+      } else {
+        const curQuote = W.restoreVeilQuote(g, rv);
+        if (curQuote.total < curQuote.required && rv.heroIds.length < Math.max(0, g.heroes.length - 1)) {
+          rv.heroIds.push(hid);
+          const after = W.restoreVeilQuote(g, { ...rv, souls: 0 });
+          const maxSouls = Math.max(0, after.required - after.total);
+          if (rv.souls > maxSouls) rv.souls = maxSouls;
+        }
+      }
       drawDialog();
       return;
     }
@@ -4165,10 +4179,41 @@ document.addEventListener("input", (e) => {
   const input = e.target;
   if (input.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
     const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {}, heroIds: [], partyFilter: 0, sort: "asc" });
-    rv.souls = Math.max(0, Math.min(g.souls || 0, Math.trunc(Number(input.value) || 0)));
-    drawDialog();
-    const sEl = dialog.querySelector("[data-rv-souls]");
-    if (sEl) sEl.focus({ preventScroll: true });
+    const req = Math.max(1, Number(input.dataset.rvReq) || 1);
+    const other = Math.max(0, Number(input.dataset.rvOther) || 0);
+    const cap = Math.min(Math.max(0, Math.floor(g.souls || 0)), Math.max(0, req - other));
+    const val = Math.max(0, Math.min(cap, Math.trunc(Number(input.value) || 0)));
+    rv.souls = val;
+    const total = val + other;
+    const rem = Math.max(0, req - total);
+    const ok = total >= req;
+    const pct = Math.min(100, Math.round((total / req) * 100));
+    const outEl = dialog.querySelector("[data-rv-souls-out]");
+    if (outEl) outEl.textContent = val.toLocaleString(lang);
+    const totEl = dialog.querySelector("[data-rv-total]");
+    if (totEl) {
+      totEl.textContent =
+        t("Набрано: ", "Gathered: ") +
+        total.toLocaleString(lang) +
+        " / " +
+        req.toLocaleString(lang) +
+        " " +
+        t("очк.", "pts");
+    }
+    const remEl = dialog.querySelector("[data-rv-rem]");
+    if (remEl) {
+      remEl.textContent = ok
+        ? t("Достаточно для обряда!", "Ready for the ritual!")
+        : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang);
+    }
+    const barEl = dialog.querySelector("[data-rv-bar]");
+    if (barEl) barEl.style.transform = "scaleX(" + pct / 100 + ")";
+    const btn0 = dialog.querySelector('[data-act="rvSouls:0"]');
+    if (btn0) btn0.disabled = val <= 0;
+    const btnNeed = dialog.querySelector('[data-act="rvSouls:need"]');
+    if (btnNeed) btnNeed.disabled = cap <= 0 || val >= cap;
+    const btnConfirm = dialog.querySelector('[data-act="confirmRestoreVeil"]');
+    if (btnConfirm) btnConfirm.disabled = !ok;
     return;
   }
   if (input.hasAttribute("data-land-threshold")) {
@@ -4233,6 +4278,10 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const c = e.target,
     k = c.dataset.change;
+  if (c.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
+    drawDialog();
+    return;
+  }
   if (c.id === "save-file") {
     readFile(c.files[0]);
     c.value = "";

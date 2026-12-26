@@ -4652,12 +4652,15 @@ export function restoreVeilDialog(g, ui) {
   const quote = W.restoreVeilQuote(g, rv);
   const pct = Math.max(0, Math.min(100, Math.round((quote.total / Math.max(1, quote.required)) * 100)));
   const rem = Math.max(0, quote.required - quote.total);
-  const soulsAvail = Math.max(0, g.souls || 0);
+  const soulsAvail = Math.max(0, Math.floor(g.souls || 0));
+  const otherPts = quote.popPts + quote.heroPts;
+  const soulsCap = Math.min(soulsAvail, Math.max(0, quote.required - otherPts));
+  const curSouls = Math.min(quote.souls, soulsCap);
   const ownCities = W.cities(g)
     .filter((c) => Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000) > 0)
     .sort((a, b) => b.humans - a.humans);
   const selectedSet = new Set(quote.heroIds);
-  const canPickMoreHeroes = quote.heroIds.length < Math.max(0, g.heroes.length - 1);
+  const canPickMoreHeroes = rem > 0 && quote.heroIds.length < Math.max(0, g.heroes.length - 1);
 
   const partyFilter = Number(rv.partyFilter) || 0;
   const heroSort = rv.sort === "party" ? "party" : "asc";
@@ -4675,20 +4678,31 @@ export function restoreVeilDialog(g, ui) {
     t("Души (1 очко = 1 Душа)", "Souls (1 pt = 1 Soul)") +
     '</h4><span>' +
     t("Вложено: ", "Pledged: ") +
-    "<b>" +
-    quote.souls.toLocaleString(lang) +
+    '<b data-rv-souls-out>' +
+    curSouls.toLocaleString(lang) +
     "</b> / " +
-    soulsAvail.toLocaleString(lang) +
+    soulsCap.toLocaleString(lang) +
+    (soulsAvail > soulsCap
+      ? ' <small class="rv-avail">(' +
+        t("всего ", "total ") +
+        soulsAvail.toLocaleString(lang) +
+        ")</small>"
+      : "") +
     '</span></div><div class="rv-souls-row">' +
     '<input type="range" min="0" max="' +
-    soulsAvail +
+    soulsCap +
     '" step="1" value="' +
-    quote.souls +
-    '" data-rv-souls="1">' +
+    curSouls +
+    '" data-rv-souls="1" data-rv-req="' +
+    quote.required +
+    '" data-rv-other="' +
+    otherPts +
+    '"' +
+    (soulsCap <= 0 ? " disabled" : "") +
+    ">" +
     '<div class="rv-quick">' +
-    btn("rvSouls:0", "0", "", "tiny-btn") +
-    btn("rvSouls:need", t("Сколько нужно", "Fill need"), "", "tiny-btn", soulsAvail <= 0 ? "disabled" : "") +
-    btn("rvSouls:max", t("Все", "Max"), "", "tiny-btn", soulsAvail <= 0 ? "disabled" : "") +
+    btn("rvSouls:0", "0", "", "tiny-btn", curSouls <= 0 ? "disabled" : "") +
+    btn("rvSouls:need", t("Сколько нужно", "Fill need"), "", "tiny-btn", soulsCap <= 0 || curSouls >= soulsCap ? "disabled" : "") +
     "</div></div></section>";
 
   const cityRows = ownCities.length
@@ -4696,6 +4710,8 @@ export function restoreVeilDialog(g, ui) {
         .map((c) => {
           const maxK = Math.floor(Math.max(0, c.humans - 1) / 1000);
           const curK = quote.cityPledges[c.id] || 0;
+          const capK = Math.min(maxK, curK + rem);
+          const canAdd = rem > 0 && curK < capK;
           return (
             '<div class="rv-row"><div><b>' +
             esc(W.siteName(c, lang)) +
@@ -4711,9 +4727,9 @@ export function restoreVeilDialog(g, ui) {
             btn("rvCity:" + c.id + ":-10", "−10", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
             btn("rvCity:" + c.id + ":-1", "−1", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
             '<b class="' + (curK > 0 ? "on" : "") + '">' + curK + "k</b>" +
-            btn("rvCity:" + c.id + ":1", "+1", "", "tiny-btn", curK >= maxK ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":10", "+10", "", "tiny-btn", curK >= maxK ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":max", t("Макс", "Max"), "", "tiny-btn", curK >= maxK ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":1", "+1", "", "tiny-btn", !canAdd ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":10", "+10", "", "tiny-btn", !canAdd ? "disabled" : "") +
+            btn("rvCity:" + c.id + ":need", t("Добрать", "Fill"), "", "tiny-btn", !canAdd ? "disabled" : "") +
             "</div></div>"
           );
         })
@@ -4847,20 +4863,20 @@ export function restoreVeilDialog(g, ui) {
       "Чтобы восстановить мир Пелены из Изнанки и обрушить на мир Эпоху Хаоса, заполните пустые клетки жертвенной силой. Все три источника можно комбинировать.",
       "To restore the Veil world from the Shadow and unleash the Age of Chaos, fill the empty tiles with sacrificial power. All three sources can be combined.",
     ) +
-    '</p><div class="rv-progress-row"><b>' +
+    '</p><div class="rv-progress-row"><b data-rv-total>' +
     t("Набрано: ", "Gathered: ") +
     quote.total.toLocaleString(lang) +
     " / " +
     quote.required.toLocaleString(lang) +
     " " +
     t("очк.", "pts") +
-    "</b><span>" +
+    '</b><span data-rv-rem>' +
     (quote.ok
       ? t("Достаточно для обряда!", "Ready for the ritual!")
       : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang)) +
-    '</span></div><div class="rv-bar"><i style="width:' +
-    pct +
-    '%"></i></div></div></div>' +
+    '</span></div><div class="rv-bar"><i data-rv-bar style="transform:scaleX(' +
+    (pct / 100) +
+    ')"></i></div></div></div>' +
     soulsCard +
     citiesCard +
     heroesCard +

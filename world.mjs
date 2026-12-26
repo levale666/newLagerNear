@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jg";
+export const VERSION = "0.15jh";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -7462,7 +7462,7 @@ export function canRestoreVeil(g) {
 
 export function restoreVeilQuote(g, offer = {}) {
   const required = Math.max(1, emptyVeilTiles(g));
-  const soulsMax = Math.max(0, g.souls || 0);
+  const soulsMax = Math.min(required, Math.max(0, Math.floor(g.souls || 0)));
   const souls = Math.max(0, Math.min(soulsMax, Math.trunc(offer.souls || 0)));
   const ownCities = cities(g);
   const cityPledges = {};
