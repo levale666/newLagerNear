@@ -4579,8 +4579,8 @@ export function guide(page = "basics") {
         "Ancient & Grand ruins: new worlds spawn ruins on rich biome clusters (×3 and ×5). Standing on a ruins tile lets a company restore 3 (Lv. 8/6/6) or 5 (Lv. 20/16/12) linked settlements at once. Kingdoms settling on the tile overwrite the ruins.",
       ) +
       txt(
-        "Управленцы: в поселение можно назначить героев из стоящего в нём отряда (1 слот до 100 ур. города, 2 слота до 200 ур., 3 слота от 200 ур.). Уровень управленцев прибавляется к ключевой постройке биома (не повышая базовый уровень города и цены улучшений), к приросту населения и к обороне города. При каждом повышении уровня города каждый управленец получает ⌊уровень города / 10⌋ опыта. Снаряжение автоматически снимается на склад; забрать управленца обратно в отряд можно не раньше чем через max(10, уровень) дней. Управленцы остаются в своём мире при переходах, а при падении города не погибают, а собираются в отряд (или попадают в плен, если город разрушен врагом).",
-        "Governors: heroes from a company standing in your settlement can be assigned as governors (1 slot below town Lv. 100, 2 slots below 200, 3 slots at 200+). Their levels add to the town’s key biome facility (without raising base town level or upgrade costs), population growth, and city defence. Each time the town gains a level, every governor earns ⌊town level / 10⌋ XP. Equipped gear moves to Storage automatically, and a governor can only be recalled to a company here after max(10, level) days. Governors stay in their world on jumps and never die when a town falls — they form a company on the ruins (or are captured if razed by foes).",
+        "Управленцы: в поселение можно назначить героев из стоящего в нём отряда (1 слот до 100 ур. города, 2 слота до 200 ур., 3 слота от 200 ур.). Уровень управленцев прибавляется к ключевой постройке биома (не повышая базовый уровень города и цены улучшений), к приросту населения и к обороне города. При каждом повышении уровня города каждый управленец получает ⌊уровень города / 10⌋ опыта. После повышения уровня управленца остаток сгорает, а опыт за улучшения снова начисляется со следующего дня. Снаряжение отправляется на склад. Срок службы равен уровню при назначении, минимум 10 дней. Управленцы остаются в своём мире при переходах, а при падении города не погибают, а собираются в отряд (или попадают в плен, если город разрушен врагом).",
+        "Governors: heroes from a company standing in your settlement can be assigned as governors (1 slot below town Lv. 100, 2 slots below 200, 3 slots at 200+). Their levels add to the town’s key biome facility (without raising base town level or upgrade costs), population growth, and city defence. Each time the town gains a level, every governor earns ⌊town level / 10⌋ XP. On leveling up, the governor loses any excess XP and earns no more town XP until the next day. Gear moves to Storage. The term in days equals the hero’s level at assignment, with a minimum of 10 days. Governors stay in their world on jumps and never die when a town falls — they form a company on the ruins (or are captured if razed by foes).",
       ) +
       "</details>";
   if (page === "realms") body =
@@ -5445,7 +5445,7 @@ function governorsContent(g, c) {
       govs
         .map((h) => {
           const need = xpForLevel(h);
-          const leftDays = Math.max(0, (h.governorUnlockDay || 0) - g.day);
+          const leftDays = Math.max(0, (h.governorUnlockDay || 0) - W.worldDayTotal(g));
           const canRecall = local && leftDays === 0 && !g.battle;
           return (
             '<div class="gov-card is-assigned">' +
@@ -5476,8 +5476,8 @@ function governorsContent(g, c) {
               ? '<span class="gov-lock-pill" title="' +
                 esc(
                   t(
-                    "Можно забрать в отряд с дня " + h.governorUnlockDay,
-                    "Can be recalled from day " + h.governorUnlockDay,
+                    "Можно забрать в отряд с " + h.governorUnlockDay + "-го дня мира",
+                    "Can be recalled from world day " + h.governorUnlockDay,
                   ),
                 ) +
                 '">' +
@@ -5619,7 +5619,7 @@ export function confirmAssignGovernorDialog(g, cityId, heroId) {
   const hasArmour = !!h.armour?.id;
   const lv = h.level || 0;
   const term = W.governorTermDays(h);
-  const unlockDay = g.day + term;
+  const unlockDay = W.worldDayTotal(g) + term;
   const keyRes = W.RES[W.tile(g, c)];
   const fName = W.NAMES.facilities[W.RES.indexOf(keyRes)][lang === "ru" ? 0 : 1];
   const xpPerUp = Math.floor(W.townLevel(c) / 10);
@@ -5628,12 +5628,12 @@ export function confirmAssignGovernorDialog(g, cityId, heroId) {
     "<b>+" + lv + "</b> " + esc(fName) + " <small>(" + t("без повышения базового уровня и цены улучшений", "without raising base town Lv. or upgrade costs") + ")</small>",
     "<b>+" + lv + "</b> " + t("к ежедневному приросту населения", "to daily population growth"),
     "<b>+" + lv + "</b> " + t("к обороне поселения", "to settlement defence"),
-    "<b>+" + xpPerUp + "</b> " + t("опыта управленцу за каждый новый уровень города", "XP to the governor per town level gained"),
+    "<b>+" + xpPerUp + "</b> " + t("опыта за уровень города, максимум один уровень героя в день", "XP per town level, up to one hero level per day"),
   ];
   const terms = [
     t(
-      "Герой покинет отряд «" + esc(q ? W.partyName(q, "ru") : "") + "» и будет <b>заблокирован в городе на " + term + " дн.</b> (до дня " + unlockDay + ") — забрать раньше нельзя.",
-      "The hero leaves \"" + esc(q ? W.partyName(q, "en") : "") + "\" and is <b>locked in this town for " + term + " days</b> (until day " + unlockDay + ") — cannot be recalled earlier.",
+      "Герой покинет отряд «" + esc(q ? W.partyName(q, "ru") : "") + "» на <b>" + term + " дн.</b> Забрать его можно с " + unlockDay + "-го дня мира.",
+      "The hero leaves \"" + esc(q ? W.partyName(q, "en") : "") + "\" for <b>" + term + " days</b> and can be recalled from world day " + unlockDay + ".",
     ),
     t(
       "При переходе в другой мир управленец <b>останется в этом городе</b> (в этом мире).",

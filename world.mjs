@@ -2,6 +2,7 @@ import {
   weaponName, armourName,
   createHero,
   gainExperience,
+  xpForLevel,
   recruitmentCost,
   maxHealth,
   availableHp,
@@ -88,7 +89,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jm";
+export const VERSION = "0.15jn";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -4518,9 +4519,13 @@ function grantGovernorsCityXp(g, c, newTownLv) {
   if (!govs.length) return;
   const xp = Math.floor(Math.max(0, newTownLv) / 10);
   if (xp <= 0) return;
+  // Automatic upgrades and gold purchases share one promotion per governor per world day.
+  const dayKey = worldNumber(g) + "/" + worldDayTotal(g);
   for (const h of govs) {
-    const gained = gainExperience(h, xp, () => random(g));
+    if (h.governorLevelDay === dayKey) continue;
+    const gained = gainExperience(h, Math.min(xp, xpForLevel(h) - h.currentExp), () => random(g));
     if (gained > 0) {
+      h.governorLevelDay = dayKey;
       syncHealth([h]);
       note(
         g,
@@ -4606,9 +4611,9 @@ export function assignGovernor(g, cityId, heroId) {
   h.groupId = 0;
   h.partyPosition = 0;
   h.governorCityId = c.id;
-  h.governorSince = g.day;
+  h.governorSince = worldDayTotal(g);
   const term = governorTermDays(h);
-  h.governorUnlockDay = g.day + term;
+  h.governorUnlockDay = h.governorSince + term;
   govs.push(h);
   let disbandedName = null;
   if (willDisband) {
@@ -4683,7 +4688,7 @@ export function recallGovernor(g, cityId, heroId) {
   const ix = govs.findIndex((x) => x.id === Number(heroId));
   if (ix < 0) return refusal("stage");
   const h = govs[ix];
-  if (g.day < (h.governorUnlockDay || 0)) return refusal("governorLocked");
+  if (worldDayTotal(g) < (h.governorUnlockDay || 0)) return refusal("governorLocked");
   govs.splice(ix, 1);
   if (!govs.length) delete c.governors;
   delete h.governorCityId;
