@@ -1273,7 +1273,8 @@ export function mountMap(canvas, g, events) {
   }
   function fillWarnings() {
     for (const node of document.querySelectorAll(".map-side [data-threat]")) {
-      const enemy = g.enemies.find(e => e.id === Number(node.dataset.threat));
+      const list = node.dataset.threatArmy ? g.armies || [] : g.enemies;
+      const enemy = list.find(e => e.id === Number(node.dataset.threat));
       if (enemy && forecast(enemy)) node.outerHTML = warning(g, enemy);
     }
   }

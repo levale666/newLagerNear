@@ -86,7 +86,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15ja";
+export const VERSION = "0.15jb";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -2099,7 +2099,7 @@ export function move(g, x, y) {
       }
     } else {
       reveal(g, lead);
-      syncCityDefense(g, { dissolve: false, rollFn: roll });
+      syncCityDefense(g, { dissolve: false, rollFn: roll, nearPos: lead });
     }
     const foe = members.map((q) => blockingEnemy(g, q)).find(Boolean);
     if (foe)
@@ -2138,7 +2138,7 @@ export function move(g, x, y) {
     }
   } else {
     reveal(g, p);
-    syncCityDefense(g, { dissolve: false, rollFn: roll });
+    syncCityDefense(g, { dissolve: false, rollFn: roll, nearPos: p });
   }
   const foe = blockingEnemy(g, p);
   if (foe)
@@ -4766,6 +4766,7 @@ export function abandonCity(g, cityId) {
   );
 }
 function isCityBesieged(g, s, ctx = null) {
+  if (ctx?.besiegedIds) return ctx.besiegedIds.has(s.id);
   const fid = s.factionId || 0;
   const mobs = ctx ? ctx.surfaceEnemies : g.enemies;
   for (const e of mobs) {
@@ -4988,6 +4989,76 @@ function dawnCities(g, cityList, report, ctx) {
       continue;
     }
     // Sort deterministically by logistics level desc, then id asc so list order never affects sharing
+    if (!isPlayer) {
+      const sorted = pool.slice().sort(
+        (a, b) => b.resourseLevel.stones - a.resourseLevel.stones || a.id - b.id,
+      );
+      const n = sorted.length;
+      if (n < 2) continue;
+      const sx = new Int16Array(n);
+      const sy = new Int16Array(n);
+      const sr = new Int32Array(n);
+      const stocks = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const c = sorted[i];
+        sx[i] = c.x;
+        sy[i] = c.y;
+        sr[i] = c.resourseLevel.stones;
+        stocks[i] = c.resourseCurrent;
+      }
+      const linked = [];
+      for (let i = 0; i < n - 1; i++) {
+        const road = sr[i];
+        if (road < 2) break; // sorted desc by stones: all remaining have stones < 2!
+        const x0 = sx[i], y0 = sy[i];
+        linked.length = 0;
+        const st0 = stocks[i];
+        let tf = st0.food, ts = st0.stones, tw = st0.wood, th = st0.herbs, to = st0.ore, tg = st0.gems;
+        // Because sorted is strictly ordered by (stones desc, id asc), every j > i satisfies
+        // (road > other || (road === other && s.id < c.id)) and no j <= i ever can.
+        for (let j = i + 1; j < n; j++) {
+          let dx = sx[j] - x0;
+          if (dx < 0) dx = -dx;
+          if (dx > road) continue;
+          let dy = sy[j] - y0;
+          if (dy < 0) dy = -dy;
+          if (dx + dy > road) continue;
+          const os = stocks[j];
+          tf += os.food;
+          ts += os.stones;
+          tw += os.wood;
+          th += os.herbs;
+          to += os.ore;
+          tg += os.gems;
+          linked.push(os);
+        }
+        const cnt = linked.length;
+        if (!cnt) continue;
+        const div = cnt + 1;
+        const pf = Math.floor(tf / div);
+        const ps = Math.floor(ts / div);
+        const pw = Math.floor(tw / div);
+        const ph = Math.floor(th / div);
+        const po = Math.floor(to / div);
+        const pg = Math.floor(tg / div);
+        st0.food = tf - pf * cnt;
+        st0.stones = ts - ps * cnt;
+        st0.wood = tw - pw * cnt;
+        st0.herbs = th - ph * cnt;
+        st0.ore = to - po * cnt;
+        st0.gems = tg - pg * cnt;
+        for (let li = 0; li < cnt; li++) {
+          const os = linked[li];
+          os.food = pf;
+          os.stones = ps;
+          os.wood = pw;
+          os.herbs = ph;
+          os.ore = po;
+          os.gems = pg;
+        }
+      }
+      continue;
+    }
     const sorted = [...pool].sort(
       (a, b) => effectiveFacilityLevel(g, b, "stones") - effectiveFacilityLevel(g, a, "stones") || a.id - b.id,
     );
@@ -4996,10 +5067,6 @@ function dawnCities(g, cityList, report, ctx) {
       exchangeLinks(s, pool, baseLinks);
       if (!baseLinks.length) continue;
       const stock = s.resourseCurrent;
-      if (!isPlayer) {
-        shareKingdomStock(stock, baseLinks);
-        continue;
-      }
       for (const k of RES) {
         if (routedPairs.has(s.id + ":" + k)) continue;
         let links = baseLinks;
@@ -5157,35 +5224,97 @@ function intercept(g, e) {
 
 function musterMilitia(g) {
   const towns = allCities(g);
-  g.militia = g.militia.filter(m => towns.some(c => c.id === m.cityId));
+  const townById = new Map();
+  const cityByTile = new Map();
   for (const c of towns) {
+    townById.set(c.id, c);
+    cityByTile.set(idx(c.x, c.y, g), c);
+  }
+  g.militia = g.militia.filter(m => townById.has(m.cityId));
+  const militiaByCity = new Map();
+  for (const m of g.militia) {
+    let arr = militiaByCity.get(m.cityId);
+    if (!arr) { arr = []; militiaByCity.set(m.cityId, arr); }
+    arr.push(m);
+  }
+  const partyTiles = new Set();
+  for (const p of g.parties) {
+    if (!p.plane) partyTiles.add(idx(p.x, p.y, g));
+  }
+  const warMap = new Map();
+  for (const k of g.kingdoms || []) warMap.set(k.id, new Set(k.wars || []));
+  const fastWar = (a, b) => a !== b && ((a > 0 && !!warMap.get(a)?.has(b)) || (b > 0 && !!warMap.get(b)?.has(a)));
+
+  const besiegedIds = new Set();
+  const approachByCity = new Map();
+  const addApproach = (cid, unit) => {
+    let arr = approachByCity.get(cid);
+    if (!arr) { arr = []; approachByCity.set(cid, arr); }
+    arr.push(unit);
+  };
+  const D1 = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+  const D2 = [[2,0],[-2,0],[0,2],[0,-2],[1,1],[1,-1],[-1,1],[-1,-1]];
+  for (const e of g.enemies) {
+    if (e.plane) continue;
+    for (const [dx, dy] of D1) {
+      const nx = e.x + dx, ny = e.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const c = cityByTile.get(idx(nx, ny, g));
+      if (c) besiegedIds.add(c.id);
+    }
+    if (!e.hold) {
+      for (const [dx, dy] of D2) {
+        const nx = e.x + dx, ny = e.y + dy;
+        if (!valid(nx, ny, g)) continue;
+        const c = cityByTile.get(idx(nx, ny, g));
+        if (c) addApproach(c.id, e);
+      }
+    }
+  }
+  for (const a of g.armies || []) {
+    if (!(a.level > 0)) continue;
+    for (const [dx, dy] of D1) {
+      const nx = a.x + dx, ny = a.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const c = cityByTile.get(idx(nx, ny, g));
+      if (c && fastWar(a.factionId, c.factionId || 0)) besiegedIds.add(c.id);
+    }
+    for (const [dx, dy] of D2) {
+      const nx = a.x + dx, ny = a.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const c = cityByTile.get(idx(nx, ny, g));
+      if (c && fastWar(a.factionId, c.factionId || 0)) addApproach(c.id, a);
+    }
+  }
+  if (!approachByCity.size) return;
+
+  for (const c of towns) {
+    const rawApproaches = approachByCity.get(c.id);
+    if (!rawApproaches || besiegedIds.has(c.id)) continue;
     const fid = c.factionId || 0;
     const effOre = fid ? c.resourseLevel.ore : effectiveFacilityLevel(g, c, "ore");
-    if (!effOre || (!fid && g.parties.some(p => !p.plane && distance(p, c) === 0)) ||
-        g.enemies.some(e => !e.plane && distance(e, c) <= 1) ||
-        (g.armies || []).some(a => a.level > 0 && distance(a, c) <= 1 && isAtWar(g, a.factionId, fid))) continue;
-    const guards = g.militia.filter(m => m.cityId === c.id);
+    if (!effOre || (!fid && partyTiles.has(idx(c.x, c.y, g)))) continue;
+    const guards = militiaByCity.get(c.id) || [];
     const deployed = guards.reduce((n, m) => n + m.level, 0);
     // Every point represents ten people. All four posts share the town's budget.
     let budget = Math.min(effOre, Math.floor((c.humans + deployed * 10) / 100)) - deployed;
     if (budget <= 0) continue;
     const posts = [];
-    const approaches = [
-      ...g.enemies.filter(e => !e.plane && !e.hold && distance(e, c) === 2),
-      ...(g.armies || []).filter(a => a.level > 0 && distance(a, c) === 2 && isAtWar(g, a.factionId, fid)),
-    ].sort((a,b) => Number(Math.abs(a.x-c.x) === 1) - Number(Math.abs(b.x-c.x) === 1));
+    const approaches = rawApproaches.slice().sort(
+      (a, b) => Number(Math.abs(a.x - c.x) === 1) - Number(Math.abs(b.x - c.x) === 1),
+    );
     for (const e of approaches) {
-      if ([...guards, ...posts].some(m => distance(m,e) === 1)) continue;
-      const options = STEPS.map(([dx,dy]) => ({x:c.x+dx, y:c.y+dy}))
-        .filter(q => valid(q.x,q.y, g) && distance(e,q) === 1 && !g.parties.some(p => !p.plane && distance(p, q) === 0));
-      if (options.length) posts.push(options.length === 1 ? options[0] : options[roll(g,0,1)]);
+      if (guards.some(m => distance(m, e) === 1) || posts.some(m => distance(m, e) === 1)) continue;
+      const options = STEPS.map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy }))
+        .filter(q => valid(q.x, q.y, g) && distance(e, q) === 1 && !partyTiles.has(idx(q.x, q.y, g)));
+      if (options.length) posts.push(options.length === 1 ? options[0] : options[roll(g, 0, 1)]);
     }
     for (const [i, post] of posts.entries()) {
       if (budget < 1) break;
       const level = Math.ceil(budget / (posts.length - i));
       c.humans -= level * 10;
       budget -= level;
-      g.militia.push({ ...post, level, type:"militia", cityId:c.id, id:g.nextMilitia++ });
+      g.militia.push({ ...post, level, type: "militia", cityId: c.id, id: g.nextMilitia++ });
       if (!fid)
         note(g, c.name.ru + " · Вышло ополчение · " + level * 10 + " жителей",
           c.name.en + " · Militia deployed · " + level * 10 + " people");
@@ -5619,6 +5748,7 @@ function endDay(g) {
     if (surplus > 0) surplusGather.push({ p, surplus });
   }
   const citiesByFaction = new Map();
+  const cityByTile = new Map();
   const cityList = allCities(g);
   let playerCapital = null;
   for (const c of cityList) {
@@ -5629,13 +5759,38 @@ function endDay(g) {
       citiesByFaction.set(fid, arr);
     }
     arr.push(c);
+    cityByTile.set(idx(c.x, c.y, g), c);
     if (fid === 0 && c.capital) playerCapital = c;
+  }
+  const surfaceEnemies = g.enemies.filter((e) => !e.plane);
+  const activeArmies = (g.armies || []).filter((a) => a.level > 0);
+  const besiegedIds = new Set();
+  const warMap = new Map();
+  for (const k of g.kingdoms || []) warMap.set(k.id, new Set(k.wars || []));
+  const fastWar = (a, b) => a !== b && ((a > 0 && !!warMap.get(a)?.has(b)) || (b > 0 && !!warMap.get(b)?.has(a)));
+  const D1 = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+  for (const e of surfaceEnemies) {
+    for (const [dx, dy] of D1) {
+      const nx = e.x + dx, ny = e.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const c = cityByTile.get(idx(nx, ny, g));
+      if (c) besiegedIds.add(c.id);
+    }
+  }
+  for (const a of activeArmies) {
+    for (const [dx, dy] of D1) {
+      const nx = a.x + dx, ny = a.y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const c = cityByTile.get(idx(nx, ny, g));
+      if (c && fastWar(a.factionId, c.factionId || 0)) besiegedIds.add(c.id);
+    }
   }
   const cityCtx = {
     citiesByFaction,
     playerCapital,
-    surfaceEnemies: g.enemies.filter((e) => !e.plane),
-    activeArmies: (g.armies || []).filter((a) => a.level > 0),
+    surfaceEnemies,
+    activeArmies,
+    besiegedIds,
   };
   // Surplus hours (>32) of companies resting in player settlements convert directly into city supplies
   for (const { p, surplus } of surplusGather) {

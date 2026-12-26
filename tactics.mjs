@@ -216,7 +216,38 @@ export const riskName = (i) =>
     t("Победа маловероятна", "Victory unlikely"),
     t("Прогноз недоступен", "No forecast"),
   ][i];
-const forecastKey = (team, selected) => JSON.stringify([selected, team]) + ":";
+const forecastKey = (team, selected) => {
+  let out = selected + "|";
+  for (let i = 0; i < team.length; i++) {
+    const h = team[i];
+    const w = h.weapon, a = h.armour;
+    out +=
+      h.id + "," + h.groupId + "," + h.partyPosition + "," + h.level + "," +
+      h.str + "," + h.dex + "," + h.mag + "," + h.chr + "," +
+      h.health.damage + "," + (h.health.bonusDamage || 0) + ",";
+    for (let si = 0; si < H.SKILLS.length; si++) {
+      out += (h[H.SKILLS[si]]?.mainStat || 0) + ",";
+    }
+    out +=
+      (w?.equipmentClass || 0) + "," + (w?.level || 0) + "," + (w?.tier || 0) + "," + (w?.id || 0) + "," + (w?.demonEffect || 0) + "," +
+      (a?.equipmentClass || 0) + "," + (a?.level || 0) + "," + (a?.tier || 0) + "," + (a?.id || 0) + "," +
+      (h.demonBlood || 0) + ";";
+    if (h.talentList) {
+      for (let ti = 0; ti < h.talentList.length; ti++) {
+        const tl = h.talentList[ti];
+        if (tl) out += tl.talentType + "." + tl.firstCondition + "." + tl.bonusType + "." + tl.secondCondition + "." + tl.bonusLevel + "/";
+      }
+    }
+    if (w?.bonuses?.length) {
+      for (const b of w.bonuses) out += b.key + b.value + ",";
+    }
+    if (a?.bonuses?.length) {
+      for (const b of a.bonuses) out += b.key + b.value + ",";
+    }
+    out += "|";
+  }
+  return out + ":";
+};
 function remember(key, result) {
   if (cache.size >= 300) cache.delete(cache.keys().next().value);
   cache.set(key, result);
@@ -236,7 +267,7 @@ export function estimateParty(g, partyId, enemyLevel, enemy = null) {
     for (let i = 0; i < 10; i++) {
       let state = { seed: 17533 + 1107 * i },
         rng = () => W.random(state),
-        b = B.createBattle(team, enemyLevel, { partyId, rng, kingdomArmy: enemy?.factionId > 0, victories: enemy?.victories || 0 });
+        b = B.createBattle(team, enemyLevel, { partyId, rng, kingdomArmy: enemy?.factionId > 0, victories: enemy?.victories || 0, fastSim: true });
       for (let j = 0; j < 180 && b.status === "active"; j++)
         B.takeAction(b, "auto", null, rng);
       if (b.status === "victory") wins++;
@@ -280,6 +311,7 @@ export function findSafeGroupSlice(g, partyId, maxLevel, enemy = null) {
         rng,
         kingdomArmy,
         victories,
+        fastSim: true,
       });
       for (let j = 0; j < 180 && b.status === "active"; j++) {
         B.takeAction(b, "auto", null, rng);
@@ -365,8 +397,8 @@ export function mapForecasts(g, ready) {
   };
 }
 export function mapWarning(g, e) {
-  if (e.factionId > 0 || !mapJobs.available || cache.has(forecastKey(ranks(g), g.selected) + threatKey(e))) return warning(g,e);
-  return '<div class="danger-note" data-threat="' + e.id + '" style="--risk:' + colors[4] + '">' +
+  if (!mapJobs.available || cache.has(forecastKey(ranks(g), g.selected) + threatKey(e))) return warning(g,e);
+  return '<div class="danger-note" data-threat="' + e.id + '"' + (e.factionId > 0 ? ' data-threat-army="1"' : '') + ' style="--risk:' + colors[4] + '">' +
     t("Рассчитываем прогноз боя…", "Calculating battle forecast…") + '</div>';
 }
 export const risk = (g,e) => estimate(g,e).n;
@@ -1061,11 +1093,14 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
 
   const makeHealthyTeam = (ord) =>
     ord.map((h, i) => {
-      const c = structuredClone(h);
-      c.groupId = 1;
-      c.partyPosition = i + 1;
-      c.health.damage = 0;
-      c.health.bonusDamage = 0;
+      const c = {
+        ...h,
+        groupId: 1,
+        partyPosition: i + 1,
+        weapon: h.weapon ? { ...h.weapon } : h.weapon,
+        armour: h.armour ? { ...h.armour } : h.armour,
+        health: { ...h.health, damage: 0, bonusDamage: 0 },
+      };
       delete c.health.peakDebt;
       return c;
     });
@@ -1076,7 +1111,7 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
       const seed = i < 10 ? 17533 + 1107 * i : 49157 + 2713 * (i - 10);
       const state = { seed };
       const rng = () => W.random(state);
-      const b = B.createBattle(team, lvl, { partyId: pid, rng });
+      const b = B.createBattle(team, lvl, { partyId: pid, rng, fastSim: true });
       for (let j = 0; j < 180 && b.status === "active"; j++) {
         B.takeAction(b, "auto", null, rng);
       }

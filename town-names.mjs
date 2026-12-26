@@ -239,34 +239,58 @@ export function townNameRegistry(g) {
 
 export function townName(g, randomIndex, registry = townNameRegistry(g)) {
   const { taken, first, second } = registry;
-  const frequencies = places.map(([noun]) => second.get(noun) || 0);
-  const minNoun = Math.min(...frequencies);
+  const pLen = prefixes.length, nLen = places.length;
+  const pCounts = new Int32Array(pLen);
+  const nCounts = new Int32Array(nLen);
+  let minP = Infinity, maxP = 0, minN = Infinity, maxN = 0;
+  for (let i = 0; i < pLen; i++) {
+    const c = first.get(prefixes[i][0]) || 0;
+    pCounts[i] = c;
+    if (c < minP) minP = c;
+    if (c > maxP) maxP = c;
+  }
+  const nByCount = new Map();
+  for (let j = 0; j < nLen; j++) {
+    const c = second.get(places[j][0]) || 0;
+    nCounts[j] = c;
+    if (c < minN) minN = c;
+    if (c > maxN) maxN = c;
+    let bucket = nByCount.get(c);
+    if (!bucket) {
+      bucket = [];
+      nByCount.set(c, bucket);
+    }
+    bucket.push(j);
+  }
+  const minSum = minP + minN, maxSum = maxP + maxN;
   // Prefer never-used words. After a full cycle, balance their reuse while
   // continuing to exclude complete names in both languages.
+  // Iterating sum from minSum..maxSum with ascending i and ascending j preserves
+  // the exact choices array order as the full nested scan.
   for (let round = 1; ; round++) {
     const suffix = round === 1 ? "" : " " + round;
-    let best = Infinity;
     const choices = [];
-    for (const [adj, prefix] of prefixes) {
-      const count = first.get(adj) || 0;
-      if (count + minNoun > best) continue;
-      for (let i = 0; i < places.length; i++) {
-        const cost = count + frequencies[i];
-        if (cost > best) continue;
-        const [noun, ending] = places[i];
-        const ru = adj + " " + noun + suffix, en = prefix + ending + suffix;
-        if (taken.has(ru) || taken.has(en)) continue;
-        if (cost < best) {
-          best = cost;
-          choices.length = 0;
+    for (let sum = minSum; sum <= maxSum; sum++) {
+      for (let i = 0; i < pLen; i++) {
+        const needN = sum - pCounts[i];
+        const bucket = nByCount.get(needN);
+        if (!bucket) continue;
+        const [adj, prefix] = prefixes[i];
+        const ruPrefix = adj + " ";
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const [noun, ending] = places[bucket[bi]];
+          const ru = ruPrefix + noun + suffix;
+          if (taken.has(ru)) continue;
+          const en = prefix + ending + suffix;
+          if (taken.has(en)) continue;
+          choices.push({ ru, en });
         }
-        choices.push({ ru, en });
       }
-    }
-    if (choices.length) {
-      const name = choices[randomIndex(choices.length)];
-      registry.add(name);
-      return name;
+      if (choices.length) {
+        const name = choices[randomIndex(choices.length)];
+        registry.add(name);
+        return name;
+      }
     }
   }
 }

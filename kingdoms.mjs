@@ -580,7 +580,7 @@ export function isAtWar(g, aId, bId) {
 
 export const unfinishedBattle = g => !!g.battle || !!(g.groupBattle && !g.groupBattle.finishedDefeat);
 
-export function setWar(g, aId, bId, active) {
+export function setWar(g, aId, bId, active, deferExpel = false) {
   if (aId === bId) return false;
   if (!active && (aId === 0 || bId === 0) && unfinishedBattle(g)) return false;
   const ka = aId > 0 ? kingdomById(g, aId) : null;
@@ -595,7 +595,7 @@ export function setWar(g, aId, bId, active) {
       kb.wars.push(aId);
       changed = true;
     }
-    if (changed) expelHostileArmiesFromCities(g);
+    if (changed && !deferExpel) expelHostileArmiesFromCities(g);
   } else {
     if (ka && ka.wars.includes(bId)) {
       ka.wars = ka.wars.filter((x) => x !== bId);
@@ -609,13 +609,6 @@ export function setWar(g, aId, bId, active) {
   return changed;
 }
 
-function isHostileCityTile(g, factionId, x, y) {
-  const s = (g?.sites || []).find(
-    (c) => c.type === "city" && c.humans > 0 && c.x === x && c.y === y,
-  );
-  return !!(s && isAtWar(g, factionId, s.factionId || 0));
-}
-
 export function expelHostileArmiesFromCities(g) {
   if (!g?.armies?.length || !g?.sites?.length) return;
   const size = g.size || 100;
@@ -623,11 +616,30 @@ export function expelHostileArmiesFromCities(g) {
     (g.battle?.isArmy && g.battle.enemyId) ||
     (g.groupBattle?.isArmy && !g.groupBattle.finishedDefeat && g.groupBattle.enemyId) ||
     0;
+  const cityByTile = new Map();
+  const citiesByFac = new Map();
+  for (const s of g.sites) {
+    if (s.type !== "city" || !(s.humans > 0)) continue;
+    cityByTile.set((s.y - 1) * size + (s.x - 1), s);
+    const fid = s.factionId || 0;
+    let arr = citiesByFac.get(fid);
+    if (!arr) { arr = []; citiesByFac.set(fid, arr); }
+    arr.push(s);
+  }
+  if (!cityByTile.size) return;
+  const warMap = new Map();
+  for (const k of g.kingdoms || []) warMap.set(k.id, new Set(k.wars || []));
+  const fastWar = (a, b) => a !== b && ((a > 0 && !!warMap.get(a)?.has(b)) || (b > 0 && !!warMap.get(b)?.has(a)));
+  const isHostile = (fid, x, y) => {
+    if (x < 1 || y < 1 || x > size || y > size) return false;
+    const s = cityByTile.get((y - 1) * size + (x - 1));
+    return !!(s && fastWar(fid, s.factionId || 0));
+  };
   const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   for (const a of g.armies) {
     if (a.level <= 0 || a.defense || a.id === activeBattleId) continue;
-    if (!isHostileCityTile(g, a.factionId, a.x, a.y)) continue;
-    const ownCities = factionCities(g, a.factionId);
+    if (!isHostile(a.factionId, a.x, a.y)) continue;
+    const ownCities = citiesByFac.get(a.factionId) || [];
     const home = ownCities.length
       ? ownCities.reduce((b, c) => (!b || dist(a, c) < dist(a, b) ? c : b), null)
       : null;
@@ -646,7 +658,7 @@ export function expelHostileArmiesFromCities(g) {
           if (seen.has(key)) continue;
           seen.add(key);
           const pt = { x: nx, y: ny };
-          if (!isHostileCityTile(g, a.factionId, nx, ny)) {
+          if (!isHostile(a.factionId, nx, ny)) {
             candidates.push(pt);
           } else {
             next.push(pt);
@@ -735,33 +747,116 @@ export function releaseCityDefense(g, city) {
   }
 }
 
-export function syncCityDefense(g, { dissolve = true, rollFn } = {}) {
+export function syncCityDefense(g, { dissolve = true, rollFn, nearPos = null } = {}) {
   if (!g?.kingdoms?.length) return;
   ensureKingdomState(g);
-  const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-  const surfaceMonsters = (g.enemies || []).filter(
-    (e) => !e.plane && !e.gone && e.level > 0,
-  );
-  const surfaceParties = (g.parties || []).filter((p) => !p.plane);
-  const isDirectThreat = (kId, c) =>
-    surfaceMonsters.some((e) => dist(e, c) <= 1) ||
-    g.armies.some(
-      (o) => o.level > 0 && dist(o, c) <= 1 && isAtWar(g, kId, o.factionId),
-    ) ||
-    (isAtWar(g, kId, 0) && surfaceParties.some((p) => dist(p, c) <= 1));
+  const size = g.size || 100;
+  const keyOf = (x, y) => (y - 1) * size + (x - 1);
+  const D1 = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+  const warMap = new Map();
+  for (const k of g.kingdoms) warMap.set(k.id, new Set(k.wars || []));
+  const fastWar = (a, b) => a !== b && ((a > 0 && !!warMap.get(a)?.has(b)) || (b > 0 && !!warMap.get(b)?.has(a)));
+
+  // Fast local path for player movement (only the 5 cells around nearPos can become newly threatened!)
+  if (nearPos && !dissolve) {
+    const localCities = [];
+    for (const s of g.sites || []) {
+      if (
+        s.type === "city" &&
+        s.factionId > 0 &&
+        s.humans >= 40 &&
+        Math.abs(s.x - nearPos.x) + Math.abs(s.y - nearPos.y) <= 1 &&
+        fastWar(s.factionId, 0)
+      ) {
+        localCities.push(s);
+      }
+    }
+    if (!localCities.length) return;
+    const defIds = new Set();
+    for (const a of g.armies) if (a.defense && a.level > 0) defIds.add(a.cityId);
+    const localByFac = new Map();
+    for (const c of localCities) {
+      if (defIds.has(c.id)) continue;
+      let arr = localByFac.get(c.factionId);
+      if (!arr) { arr = []; localByFac.set(c.factionId, arr); }
+      arr.push(c);
+    }
+    if (!localByFac.size) return;
+    for (const k of g.kingdoms) {
+      const list = localByFac.get(k.id);
+      if (!list) continue;
+      for (const c of list) {
+        const def = cityDefenseDraft(g, c);
+        if (def.power < 1 || c.humans - def.draft < 1) continue;
+        c.humans -= def.draft;
+        g.armies.push({
+          id: g.nextArmy++,
+          victories: 0,
+          factionId: k.id,
+          x: c.x,
+          y: c.y,
+          level: def.power,
+          ai: rollFn ? rollFn(g, 1, 3) : 1 + ((g.nextArmy || 0) % 3),
+          defense: true,
+          cityId: c.id,
+          drafted: def.draft,
+        });
+      }
+    }
+    return;
+  }
+
+  const cityByTile = new Map();
+  const cityById = new Map();
+  const citiesByFac = new Map();
+  const smithsByFac = new Map();
+  for (const s of g.sites || []) {
+    if (s.type !== "city" || !(s.factionId > 0) || !(s.humans > 0)) continue;
+    cityByTile.set(keyOf(s.x, s.y), s);
+    cityById.set(s.id, s);
+    let arr = citiesByFac.get(s.factionId);
+    if (!arr) { arr = []; citiesByFac.set(s.factionId, arr); }
+    arr.push(s);
+    const ore = s.resourseLevel?.ore || 0;
+    if (ore > 0) smithsByFac.set(s.factionId, (smithsByFac.get(s.factionId) || 0) + ore);
+  }
+
+  // Invert threat scan: O((Mobs + Armies + Parties) * 5) instead of O(Cities * (Mobs + Armies + Parties))!
+  const threatenedIds = new Set();
+  for (const e of g.enemies || []) {
+    if (e.plane || e.gone || !(e.level > 0)) continue;
+    for (const [dx, dy] of D1) {
+      const nx = e.x + dx, ny = e.y + dy;
+      if (nx < 1 || ny < 1 || nx > size || ny > size) continue;
+      const c = cityByTile.get(keyOf(nx, ny));
+      if (c) threatenedIds.add(c.id);
+    }
+  }
+  for (const o of g.armies) {
+    if (!(o.level > 0)) continue;
+    for (const [dx, dy] of D1) {
+      const nx = o.x + dx, ny = o.y + dy;
+      if (nx < 1 || ny < 1 || nx > size || ny > size) continue;
+      const c = cityByTile.get(keyOf(nx, ny));
+      if (c && fastWar(c.factionId, o.factionId)) threatenedIds.add(c.id);
+    }
+  }
+  for (const p of g.parties || []) {
+    if (p.plane) continue;
+    for (const [dx, dy] of D1) {
+      const nx = p.x + dx, ny = p.y + dy;
+      if (nx < 1 || ny < 1 || nx > size || ny > size) continue;
+      const c = cityByTile.get(keyOf(nx, ny));
+      if (c && fastWar(c.factionId, 0)) threatenedIds.add(c.id);
+    }
+  }
 
   if (dissolve) {
     for (const a of g.armies) {
       if (!a.defense || a.level <= 0) continue;
-      const c = (g.sites || []).find(
-        (s) =>
-          s.type === "city" &&
-          s.id === a.cityId &&
-          s.factionId === a.factionId &&
-          s.humans > 0,
-      );
-      if (!c) {
-        if (factionCities(g, a.factionId).length > 0) {
+      const c = cityById.get(a.cityId);
+      if (!c || c.factionId !== a.factionId) {
+        if ((citiesByFac.get(a.factionId)?.length || 0) > 0) {
           delete a.defense;
           delete a.cityId;
           delete a.drafted;
@@ -770,7 +865,7 @@ export function syncCityDefense(g, { dissolve = true, rollFn } = {}) {
         }
         continue;
       }
-      if (!isDirectThreat(a.factionId, c)) {
+      if (!threatenedIds.has(c.id)) {
         const returned = Math.floor((a.drafted ?? a.level * 20) * 0.5);
         c.humans += returned;
         a.level = 0;
@@ -779,26 +874,35 @@ export function syncCityDefense(g, { dissolve = true, rollFn } = {}) {
     g.armies = g.armies.filter((a) => a.level > 0);
   }
 
+  if (!threatenedIds.size) return;
+  const defenseCityIds = new Set();
+  for (const a of g.armies) if (a.defense && a.level > 0) defenseCityIds.add(a.cityId);
+
   for (const k of g.kingdoms) {
-    const myCities = factionCities(g, k.id);
+    const myCities = citiesByFac.get(k.id);
+    if (!myCities) continue;
+    const smiths = smithsByFac.get(k.id) || 0;
     for (const c of myCities) {
-      if (c.humans < 40 || !isDirectThreat(k.id, c)) continue;
-      if (g.armies.some((a) => a.defense && a.cityId === c.id && a.level > 0))
-        continue;
-      const def = cityDefenseDraft(g, c);
-      if (def.power < 1 || c.humans - def.draft < 1) continue;
-      c.humans -= def.draft;
+      if (c.humans < 40 || !threatenedIds.has(c.id) || defenseCityIds.has(c.id)) continue;
+      const draft = Math.min(c.humans - 1, Math.floor(c.humans * 0.5));
+      const base = Math.floor(draft / 20);
+      if (base < 1) continue;
+      const bonus = Math.min(base, Math.floor(smiths / 10));
+      const power = base + bonus;
+      if (power < 1 || c.humans - draft < 1) continue;
+      c.humans -= draft;
+      defenseCityIds.add(c.id);
       g.armies.push({
         id: g.nextArmy++,
         victories: 0,
         factionId: k.id,
         x: c.x,
         y: c.y,
-        level: def.power,
+        level: power,
         ai: rollFn ? rollFn(g, 1, 3) : 1 + ((g.nextArmy || 0) % 3),
         defense: true,
         cityId: c.id,
-        drafted: def.draft,
+        drafted: draft,
       });
     }
   }
@@ -1581,6 +1685,7 @@ export function kingdomsTurn(g, api) {
   const playerCities = citiesByFac.get(0) || [];
   const tested = new Uint32Array(g.size * g.size);
   const combatBlocked = new Uint32Array(g.size * g.size);
+  const combatDist = new Uint16Array(g.size * g.size);
   const COMBAT_ZONE_RADIUS = 10;
   let pass = 0;
   let combatPass = 0;
@@ -1588,12 +1693,44 @@ export function kingdomsTurn(g, api) {
     const r = COMBAT_ZONE_RADIUS;
     const minX = Math.max(1, sx - r);
     const maxX = Math.min(g.size, sx + r);
+    const sz = g.size;
     for (let x = minX; x <= maxX; x++) {
       const rem = r - Math.abs(x - sx);
       const minY = Math.max(1, sy - rem);
-      const maxY = Math.min(g.size, sy + rem);
+      const maxY = Math.min(sz, sy + rem);
+      const xm1 = x - 1;
       for (let y = minY; y <= maxY; y++) {
-        combatBlocked[idx(x, y, g)] = mark;
+        combatBlocked[(y - 1) * sz + xm1] = mark;
+      }
+    }
+  };
+  const markCombatZoneBulk = (sources, mark) => {
+    const sz = g.size;
+    const total = sz * sz;
+    combatDist.fill(65535);
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      combatDist[(s.y - 1) * sz + (s.x - 1)] = 0;
+    }
+    for (let y = 0; y < sz; y++) {
+      const row = y * sz;
+      for (let x = 0; x < sz; x++) {
+        const i = row + x;
+        let v = combatDist[i];
+        if (x > 0 && combatDist[i - 1] + 1 < v) v = combatDist[i - 1] + 1;
+        if (y > 0 && combatDist[i - sz] + 1 < v) v = combatDist[i - sz] + 1;
+        combatDist[i] = v;
+      }
+    }
+    for (let y = sz - 1; y >= 0; y--) {
+      const row = y * sz;
+      for (let x = sz - 1; x >= 0; x--) {
+        const i = row + x;
+        let v = combatDist[i];
+        if (x + 1 < sz && combatDist[i + 1] + 1 < v) v = combatDist[i + 1] + 1;
+        if (y + 1 < sz && combatDist[i + sz] + 1 < v) v = combatDist[i + sz] + 1;
+        combatDist[i] = v;
+        if (v <= COMBAT_ZONE_RADIUS) combatBlocked[i] = mark;
       }
     }
   };
@@ -1628,22 +1765,28 @@ export function kingdomsTurn(g, api) {
     if (hasWars) {
       combatPass++;
       curCombatMark = combatPass;
+      const czSources = [];
       for (const fid of k.wars) {
         const foeCities = citiesByFac.get(fid);
         if (foeCities) {
           for (const fc of foeCities) {
-            if (fc.humans > 0) markCombatZone(fc.x, fc.y, curCombatMark);
+            if (fc.humans > 0) czSources.push(fc);
           }
         }
       }
       for (const a of activeArmies) {
         if (a.factionId !== k.id && isAtWar(g, k.id, a.factionId)) {
-          markCombatZone(a.x, a.y, curCombatMark);
+          czSources.push(a);
         }
       }
       if (isAtWar(g, k.id, 0)) {
-        for (const q of surfaceParties) {
-          markCombatZone(q.x, q.y, curCombatMark);
+        for (const q of surfaceParties) czSources.push(q);
+      }
+      if (czSources.length >= 45) {
+        markCombatZoneBulk(czSources, curCombatMark);
+      } else {
+        for (let i = 0; i < czSources.length; i++) {
+          markCombatZone(czSources[i].x, czSources[i].y, curCombatMark);
         }
       }
     }
@@ -1722,20 +1865,35 @@ export function kingdomsTurn(g, api) {
       }
     };
 
+    const sz = g.size;
     for (const hub of hubs) {
       const r = Math.min(12, hub.resourseLevel.stones || 0);
+      const hx = hub.x, hy = hub.y;
       for (let dx = -1; dx <= 1; dx++) {
+        const nx = hx + dx;
+        if (nx < 1 || nx > sz) continue;
+        const xm1 = nx - 1;
         for (let dy = -1; dy <= 1; dy++) {
           if (!dx && !dy) continue;
-          consider(hub.x + dx, hub.y + dy);
+          const ny = hy + dy;
+          if (ny < 1 || ny > sz) continue;
+          const ci = (ny - 1) * sz + xm1;
+          if (tested[ci] !== pass) consider(nx, ny);
         }
       }
       if (r >= 2) {
         for (let dx = -r; dx <= r; dx++) {
-          const maxDy = r - Math.abs(dx);
-          for (let dy = -maxDy; dy <= maxDy; dy++) {
-            if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
-            consider(hub.x + dx, hub.y + dy);
+          const nx = hx + dx;
+          if (nx < 1 || nx > sz) continue;
+          const xm1 = nx - 1;
+          const absDx = dx < 0 ? -dx : dx;
+          const maxDy = r - absDx;
+          const minY = Math.max(1, hy - maxDy);
+          const maxY = Math.min(sz, hy + maxDy);
+          for (let ny = minY; ny <= maxY; ny++) {
+            if (absDx <= 1 && Math.abs(ny - hy) <= 1) continue;
+            const ci = (ny - 1) * sz + xm1;
+            if (tested[ci] !== pass) consider(nx, ny);
           }
         }
       }
@@ -1774,6 +1932,7 @@ export function kingdomsTurn(g, api) {
   for (const s of g.sites) {
     if (s.type === "city") addToDip(s.factionId || 0, s);
   }
+  const dipDistCache = new Map();
   const minFactionDist = (aId, bId) => {
     const ca = dipCities.get(aId),
       cb = dipCities.get(bId);
@@ -1783,6 +1942,27 @@ export function kingdomsTurn(g, api) {
     const dx = ba.maxX < bb.minX ? bb.minX - ba.maxX : bb.maxX < ba.minX ? ba.minX - bb.maxX : 0;
     const dy = ba.maxY < bb.minY ? bb.minY - ba.maxY : bb.maxY < ba.minY ? ba.minY - bb.maxY : 0;
     if (dx + dy > BORDER_RANGE) return dx + dy;
+    if (ca.length * cb.length > 6000) {
+      const bigId = ca.length >= cb.length ? aId : bId;
+      const small = ca.length >= cb.length ? cb : ca;
+      const big = ca.length >= cb.length ? ca : cb;
+      let grid = dipDistCache.get(bigId);
+      if (!grid) {
+        grid = cityDistances(g.size, big);
+        dipDistCache.set(bigId, grid);
+      }
+      const sz = g.size;
+      let best = Infinity;
+      for (let i = 0; i < small.length; i++) {
+        const s = small[i];
+        const d = grid[(s.y - 1) * sz + (s.x - 1)];
+        if (d < best) {
+          best = d;
+          if (best <= BORDER_RANGE) return best;
+        }
+      }
+      return best;
+    }
     let best = Infinity;
     for (const a of ca) {
       for (const b of cb) {
@@ -2106,9 +2286,9 @@ export function kingdomsTurn(g, api) {
       );
       for (let i = 0; i < members.length; i++) {
         for (let j = i + 1; j < members.length; j++) {
-          setWar(g, members[i], members[j], false);
+          setWar(g, members[i], members[j], false, true);
         }
-        setWar(g, members[i], coalTarget, true);
+        setWar(g, members[i], coalTarget, true, true);
       }
     }
   }
@@ -2141,7 +2321,7 @@ export function kingdomsTurn(g, api) {
       if (d <= BORDER_RANGE) {
         // Kingdoms (1500+), Empires, comparable AI, or AI vs Player: declare border war!
         if (!isAtWar(g, aId, bId)) {
-          setWar(g, aId, bId, true);
+          setWar(g, aId, bId, true, true);
           const ka = aId > 0 ? kingdomById(g, aId) : null;
           const kb = bId > 0 ? kingdomById(g, bId) : null;
           if (aId === 0 || bId === 0) {
@@ -2213,39 +2393,107 @@ export function kingdomsTurn(g, api) {
       (a, b) => (!a || distance(from, b) < distance(from, a) ? b : a),
       null,
     );
+
+  // Fast spatial & faction indices for Phases 5b and 6 (updated in O(1) on city loss / army spawn)
+  const p6WarMap = new Map();
+  for (const k of g.kingdoms) p6WarMap.set(k.id, new Set(k.wars || []));
+  const fastWar = (a, b) => a !== b && ((a > 0 && !!p6WarMap.get(a)?.has(b)) || (b > 0 && !!p6WarMap.get(b)?.has(a)));
+  const p6CityByTile = new Map();
+  const p6CitiesByFac = new Map();
+  const p6AllCities = [];
+  for (const s of g.sites) {
+    if (s.type !== "city") continue;
+    p6AllCities.push(s);
+    if (s.humans > 0) p6CityByTile.set(idx(s.x, s.y, g), s);
+    const fid = s.factionId || 0;
+    let arr = p6CitiesByFac.get(fid);
+    if (!arr) { arr = []; p6CitiesByFac.set(fid, arr); }
+    arr.push(s);
+  }
+  const p6ArmyTiles = new Map();
+  const addArmyTile = (a) => {
+    const k = idx(a.x, a.y, g);
+    let arr = p6ArmyTiles.get(k);
+    if (!arr) { arr = []; p6ArmyTiles.set(k, arr); }
+    arr.push(a);
+  };
+  const moveArmyTile = (a, oldX, oldY) => {
+    if (a.x === oldX && a.y === oldY) return;
+    const ok = idx(oldX, oldY, g);
+    const arr = p6ArmyTiles.get(ok);
+    if (arr) {
+      const ix = arr.indexOf(a);
+      if (ix >= 0) arr.splice(ix, 1);
+      if (!arr.length) p6ArmyTiles.delete(ok);
+    }
+    addArmyTile(a);
+  };
+  for (const a of g.armies) if (a.level > 0) addArmyTile(a);
+  const p6EnemyTiles = new Map();
+  for (const e of surfaceMonsters) {
+    const k = idx(e.x, e.y, g);
+    let arr = p6EnemyTiles.get(k);
+    if (!arr) { arr = []; p6EnemyTiles.set(k, arr); }
+    arr.push(e);
+  }
+  const p6PartyTiles = new Set(surfaceParties.map((p) => idx(p.x, p.y, g)));
+  const p6MilitiaTiles = new Map();
+  for (const m of g.militia || []) {
+    if (!(m.level > 0)) continue;
+    const k = idx(m.x, m.y, g);
+    let arr = p6MilitiaTiles.get(k);
+    if (!arr) { arr = []; p6MilitiaTiles.set(k, arr); }
+    arr.push(m);
+  }
+
   const hostileCityAt = (factionId, pos) => {
-    const s = siteAt(g, pos);
-    return s && s.type === "city" && s.humans > 0 && isAtWar(g, factionId, s.factionId || 0)
-      ? s
-      : null;
+    const s = p6CityByTile.get(idx(pos.x, pos.y, g));
+    return s && s.humans > 0 && fastWar(factionId, s.factionId || 0) ? s : null;
+  };
+  const p6TargetPoolCache = new Map();
+  const getTargetPool = (k) => {
+    let pool = p6TargetPoolCache.get(k.id);
+    if (!pool) {
+      const warWithPlayer = fastWar(k.id, 0);
+      const hasWars = (k.wars || []).length > 0;
+      const allUnits = [
+        ...surfaceMonsters,
+        ...g.armies.filter((o) => o.level > 0 && !o.defense && fastWar(k.id, o.factionId)),
+        ...(warWithPlayer ? surfaceParties : []),
+      ];
+      const enemyCities = hasWars
+        ? p6AllCities.filter((c) => c.humans > 0 && fastWar(k.id, c.factionId || 0))
+        : [];
+      pool = { allUnits, enemyCities };
+      p6TargetPoolCache.set(k.id, pool);
+    }
+    return pool;
   };
   const armyTargets = (k) => {
-    const warWithPlayer = isAtWar(g, k.id, 0);
-    const hasWars = (k.wars || []).length > 0;
-    const allUnits = [
-      ...g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0),
-      ...g.armies.filter(
-        (o) => o.level > 0 && !o.defense && isAtWar(g, k.id, o.factionId),
-      ),
-      ...(warWithPlayer ? surfaceParties : []),
-    ];
-    const enemyCities = hasWars
-      ? allCities().filter(
-          (c) => c.humans > 0 && isAtWar(g, k.id, c.factionId || 0),
-        )
-      : [];
+    const { allUnits, enemyCities } = getTargetPool(k);
     return (from) => {
       let targetUnit = null,
         unitDist = Infinity;
-      for (const u of allUnits) {
+      for (let i = 0; i < allUnits.length; i++) {
+        const u = allUnits[i];
+        if (u.gone || (u.level !== undefined && u.level <= 0)) continue;
         const d = distance(from, u);
         if (d <= THREAT_RANGE && d < unitDist) {
           unitDist = d;
           targetUnit = u;
         }
       }
-      const targetCity = nearestOf(from, enemyCities);
-      const cityDist = targetCity ? distance(from, targetCity) : Infinity;
+      let targetCity = null,
+        cityDist = Infinity;
+      for (let i = 0; i < enemyCities.length; i++) {
+        const c = enemyCities[i];
+        if (c.humans <= 0) continue;
+        const d = distance(from, c);
+        if (d < cityDist) {
+          cityDist = d;
+          targetCity = c;
+        }
+      }
       if (!targetUnit && !targetCity) return null;
       // Closest target wins; on equal distance, city has priority
       if (targetCity && cityDist <= unitDist) {
@@ -2254,18 +2502,26 @@ export function kingdomsTurn(g, api) {
       return { kind: "unit", target: targetUnit };
     };
   };
-  const isTileOccupied = (pt) =>
-    !!(
-      siteAt(g, pt)?.type === "city" ||
-      g.armies.some((o) => o.level > 0 && o.x === pt.x && o.y === pt.y) ||
-      g.enemies.some((e) => !e.plane && !e.gone && e.level > 0 && e.x === pt.x && e.y === pt.y) ||
-      g.parties.some((p) => !p.plane && p.x === pt.x && p.y === pt.y) ||
-      (g.militia || []).some((m) => m.level > 0 && m.x === pt.x && m.y === pt.y)
-    );
-  const hasHostileUnitAt = (factionId, pt) =>
-    g.enemies.some((e) => !e.plane && !e.gone && e.level > 0 && e.x === pt.x && e.y === pt.y) ||
-    g.armies.some((o) => o.level > 0 && o.x === pt.x && o.y === pt.y && isAtWar(g, factionId, o.factionId)) ||
-    (isAtWar(g, factionId, 0) && g.parties.some((p) => !p.plane && p.x === pt.x && p.y === pt.y));
+  const isTileOccupied = (pt) => {
+    const k = idx(pt.x, pt.y, g);
+    if (p6CityByTile.has(k) || p6PartyTiles.has(k)) return true;
+    const aArr = p6ArmyTiles.get(k);
+    if (aArr && aArr.some((o) => o.level > 0)) return true;
+    const eArr = p6EnemyTiles.get(k);
+    if (eArr && eArr.some((e) => !e.gone && e.level > 0)) return true;
+    const mArr = p6MilitiaTiles.get(k);
+    if (mArr && mArr.some((m) => m.level > 0)) return true;
+    return false;
+  };
+  const hasHostileUnitAt = (factionId, pt) => {
+    const k = idx(pt.x, pt.y, g);
+    const eArr = p6EnemyTiles.get(k);
+    if (eArr && eArr.some((e) => !e.gone && e.level > 0)) return true;
+    const aArr = p6ArmyTiles.get(k);
+    if (aArr && aArr.some((o) => o.level > 0 && fastWar(factionId, o.factionId))) return true;
+    if (fastWar(factionId, 0) && p6PartyTiles.has(k)) return true;
+    return false;
+  };
   const distSq = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
   const pickSpawnTile = (factionId, spawnCity, towards) => {
     if (!towards) return { x: spawnCity.x, y: spawnCity.y };
@@ -2319,6 +2575,8 @@ export function kingdomsTurn(g, api) {
       ai: roll(g, 1, 3),
     };
     g.armies.push(army);
+    addArmyTile(army);
+    p6TargetPoolCache.clear();
     spawnedIds.add(army.id);
     return army;
   };
@@ -2415,6 +2673,8 @@ export function kingdomsTurn(g, api) {
               ai: roll(g, 1, 3),
             };
             g.armies.push(mobArmy);
+            addArmyTile(mobArmy);
+            p6TargetPoolCache.clear();
             spawnedIds.add(mobArmy.id);
             fieldArmies.push(mobArmy);
           }
@@ -2426,14 +2686,67 @@ export function kingdomsTurn(g, api) {
     }
 
     const threats = [];
+    let nearGridD = null, nearGridIdx = null;
+    if (myCities.length >= 24) {
+      const sz = g.size;
+      const tot = sz * sz;
+      nearGridD = new Uint16Array(tot);
+      nearGridIdx = new Int32Array(tot);
+      nearGridD.fill(65535);
+      nearGridIdx.fill(-1);
+      for (let i = 0; i < myCities.length; i++) {
+        const c = myCities[i];
+        const ci = (c.y - 1) * sz + (c.x - 1);
+        const prev = nearGridIdx[ci];
+        if (prev < 0 || c.humans > myCities[prev].humans) {
+          nearGridD[ci] = 0;
+          nearGridIdx[ci] = i;
+        }
+      }
+      const relax = (i, ni) => {
+        const nd = nearGridD[ni] + 1;
+        if (nd > nearGridD[i]) return;
+        const nIdx = nearGridIdx[ni];
+        if (nIdx < 0) return;
+        if (nd < nearGridD[i] || myCities[nIdx].humans > myCities[nearGridIdx[i]].humans) {
+          nearGridD[i] = nd;
+          nearGridIdx[i] = nIdx;
+        }
+      };
+      for (let y = 0; y < sz; y++) {
+        const row = y * sz;
+        for (let x = 0; x < sz; x++) {
+          const i = row + x;
+          if (x > 0) relax(i, i - 1);
+          if (y > 0) relax(i, i - sz);
+        }
+      }
+      for (let y = sz - 1; y >= 0; y--) {
+        const row = y * sz;
+        for (let x = sz - 1; x >= 0; x--) {
+          const i = row + x;
+          if (x + 1 < sz) relax(i, i + 1);
+          if (y + 1 < sz) relax(i, i + sz);
+        }
+      }
+    }
     const addThreat = (pos, isCity = false) => {
       let bestC = null,
         bestD = Infinity;
-      for (const c of myCities) {
-        const d = distance(pos, c);
-        if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
-          bestD = d;
-          bestC = c;
+      if (nearGridD) {
+        const ci = (pos.y - 1) * g.size + (pos.x - 1);
+        const ni = nearGridIdx[ci];
+        if (ni >= 0) {
+          bestD = nearGridD[ci];
+          bestC = myCities[ni];
+        }
+      } else {
+        for (const c of myCities) {
+          const d = distance(pos, c);
+          if (d < bestD || (d === bestD && (!bestC || c.humans > bestC.humans))) {
+            bestD = d;
+            bestC = c;
+          }
         }
       }
       if (!bestC) return;
@@ -2445,12 +2758,12 @@ export function kingdomsTurn(g, api) {
       for (const p of surfaceParties) addThreat(p, false);
     }
     for (const o of g.armies) {
-      if (o.level <= 0 || o.defense || !isAtWar(g, k.id, o.factionId)) continue;
+      if (o.level <= 0 || o.defense || !fastWar(k.id, o.factionId)) continue;
       addThreat(o, false);
     }
     if ((k.wars || []).length > 0) {
-      for (const ec of allCities()) {
-        if (ec.humans <= 0 || !isAtWar(g, k.id, ec.factionId || 0)) continue;
+      for (const ec of p6AllCities) {
+        if (ec.humans <= 0 || !fastWar(k.id, ec.factionId || 0)) continue;
         addThreat(ec, true);
       }
     }
@@ -2558,6 +2871,7 @@ export function kingdomsTurn(g, api) {
         api.evacuateGovernors(g, targetCity, captorAlive);
       }
       g.sites = g.sites.filter((s) => s !== targetCity);
+      p6CityByTile.delete(idx(targetCity.x, targetCity.y, g));
       releaseCityDefense(g, targetCity);
       if (isPlayerCity || g.seen[idx(targetCity.x, targetCity.y, g)]) {
         note(
@@ -2594,9 +2908,11 @@ export function kingdomsTurn(g, api) {
   };
 
   const cityOwnerById = new Map(
-    g.sites.filter((s) => s.type === "city").map((c) => [c.id, c.factionId || 0]),
+    p6AllCities.map((c) => [c.id, c.factionId || 0]),
   );
-  const myPlayerTowns = new Set(factionCities(g, 0).map(c => c.id));
+  const myPlayerTowns = new Set((p6CitiesByFac.get(0) || []).map(c => c.id));
+  const crusadePlayerCities = crusade ? (p6CitiesByFac.get(0) || []) : null;
+  const crusadeHostileUnits = crusade ? [...surfaceMonsters, ...surfaceParties] : null;
   for (const a of g.armies) {
     if (a.level <= 0 || a.defense) continue;
     const k = kingdomById(g, a.factionId);
@@ -2604,14 +2920,13 @@ export function kingdomsTurn(g, api) {
       a.level = 0;
       continue;
     }
+    const startX = a.x, startY = a.y;
     // Skip moving if currently engaged on the same tile as a hostile player party
-    if (
-      isAtWar(g, a.factionId, 0) &&
-      g.parties.some((p) => !p.plane && p.x === a.x && p.y === a.y)
-    ) {
+    if (fastWar(a.factionId, 0) && p6PartyTiles.has(idx(a.x, a.y, g))) {
       continue;
     }
-    const myCities = factionCities(g, k.id);
+    const rawMyCities = p6CitiesByFac.get(k.id);
+    const myCities = rawMyCities ? rawMyCities.filter((c) => c.humans > 0) : [];
     if (!myCities.length) {
       a.level = 0;
       continue;
@@ -2621,11 +2936,8 @@ export function kingdomsTurn(g, api) {
       // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
       // and follow one of 2 direct orders: (1) hunt nearest monster/player party, (2) march on nearest player city.
       const orderCity = a.ai % 2 === 1;
-      const pCities = allCities().filter((c) => c.humans > 0 && !(c.factionId > 0));
-      const hostileUnits = [
-        ...g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0),
-        ...g.parties.filter((p) => !p.plane),
-      ];
+      const pCities = crusadePlayerCities.filter((c) => c.humans > 0);
+      const hostileUnits = crusadeHostileUnits.filter((u) => !u.gone && (u.level === undefined || u.level > 0));
       const targetCity = nearestOf(a, pCities);
       const targetUnit = nearestOf(a, hostileUnits);
       const target = orderCity && targetCity ? targetCity : targetUnit || targetCity;
@@ -2669,45 +2981,54 @@ export function kingdomsTurn(g, api) {
         }
       }
     }
+    moveArmyTile(a, startX, startY);
+    const tileKey = idx(a.x, a.y, g);
 
     // Resolve tile clash vs Monsters
-    for (const e of g.enemies) {
-      if (a.level <= 0) break;
-      if (e.plane === 1 || e.gone || e.level <= 0) continue;
-      if (e.x !== a.x || e.y !== a.y) continue;
-      const loss = Math.min(a.level, e.level);
-      a.level -= loss;
-      e.level -= loss;
-      if (e.level <= 0) {
-        if (a.level > 0) a.victories = (a.victories || 0) + 1;
-        e.gone = true;
-        guardianFell(g, e);
+    const tileEnemies = p6EnemyTiles.get(tileKey);
+    if (tileEnemies) {
+      for (const e of tileEnemies) {
+        if (a.level <= 0) break;
+        if (e.gone || e.level <= 0) continue;
+        const loss = Math.min(a.level, e.level);
+        a.level -= loss;
+        e.level -= loss;
+        if (e.level <= 0) {
+          if (a.level > 0) a.victories = (a.victories || 0) + 1;
+          e.gone = true;
+          guardianFell(g, e);
+        }
       }
     }
     // Resolve tile clash vs hostile Kingdom Armies
-    for (const o of g.armies) {
-      if (a.level <= 0) break;
-      if (o.x !== a.x || o.y !== a.y) continue;
-      if (o === a || o.level <= 0 || !isAtWar(g, a.factionId, o.factionId))
-        continue;
-      const loss = Math.min(a.level, o.level);
-      a.level -= loss;
-      o.level -= loss;
-      const winner = a.level > 0 ? a : o.level > 0 ? o : null;
-      if (winner) winner.victories = (winner.victories || 0) + 1;
+    const tileArmies = p6ArmyTiles.get(tileKey);
+    if (tileArmies && tileArmies.length > 1) {
+      for (const o of tileArmies) {
+        if (a.level <= 0) break;
+        if (o === a || o.level <= 0 || !fastWar(a.factionId, o.factionId))
+          continue;
+        const loss = Math.min(a.level, o.level);
+        a.level -= loss;
+        o.level -= loss;
+        const winner = a.level > 0 ? a : o.level > 0 ? o : null;
+        if (winner) winner.victories = (winner.victories || 0) + 1;
+      }
     }
     // Resolve tile clash vs hostile Militia (player or enemy kingdom)
     if (a.level > 0) {
-      for (const m of g.militia || []) {
-        if (a.level <= 0) break;
-        if (m.level <= 0 || m.x !== a.x || m.y !== a.y) continue;
-        const mFid = cityOwnerById.get(m.cityId) ?? 0;
-        if (!isAtWar(g, a.factionId, mFid)) continue;
-        const loss = Math.min(a.level, m.level);
-        a.level -= loss;
-        m.level -= loss;
-        if (!a.level && myPlayerTowns.has(m.cityId)) api.playerVictory(g, a);
-        if (a.level > 0 && !m.level) a.victories = (a.victories || 0) + 1;
+      const tileMilitia = p6MilitiaTiles.get(tileKey);
+      if (tileMilitia) {
+        for (const m of tileMilitia) {
+          if (a.level <= 0) break;
+          if (m.level <= 0) continue;
+          const mFid = cityOwnerById.get(m.cityId) ?? 0;
+          if (!fastWar(a.factionId, mFid)) continue;
+          const loss = Math.min(a.level, m.level);
+          a.level -= loss;
+          m.level -= loss;
+          if (!a.level && myPlayerTowns.has(m.cityId)) api.playerVictory(g, a);
+          if (a.level > 0 && !m.level) a.victories = (a.victories || 0) + 1;
+        }
       }
     }
   }

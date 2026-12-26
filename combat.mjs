@@ -262,7 +262,7 @@ export function createMonsterPack(
       rng,
     );
     for (let step = 0; step < strength; step++) {
-      const key = sample(["str", "dex", "mag", "health"], rng);
+      const key = sample(MONSTER_STATS, rng);
       if (key === "health") monster.health.mainStat++;
       else monster[key]++;
     }
@@ -374,10 +374,19 @@ export function initiative(unit) {
 // Smooth, strictly monotonic speed curve for continuous turn order.
 // Heavy plate (negative initiative) slows down to a soft floor (~35) instead of stalling;
 // high-tier monsters keep scaling progressively without exploding into extreme turn loops.
-export function turnSpeed(unit) {
-  const raw = initiative(unit);
+function turnSpeedFromRaw(raw) {
   if (raw >= 0) return Math.round(60 + (140 * raw) / (raw + 130));
   return Math.round(35 + (25 * 50) / (50 - raw));
+}
+
+export function turnSpeed(unit) {
+  return turnSpeedFromRaw(initiative(unit));
+}
+
+function syncUnitSpeed(battle, unit) {
+  const raw = initiative(unit);
+  battle.initiative[unit.id] = raw;
+  battle.speed[unit.id] = turnSpeedFromRaw(raw);
 }
 
 function compareReady(a, b) {
@@ -392,10 +401,7 @@ function compareReady(a, b) {
 function syncSpeeds(battle) {
   battle.initiative = {};
   battle.speed = {};
-  for (const unit of battle.units) {
-    battle.initiative[unit.id] = initiative(unit);
-    battle.speed[unit.id] = turnSpeed(unit);
-  }
+  for (const unit of battle.units) syncUnitSpeed(battle, unit);
 }
 
 function nextTurnDt(entries) {
@@ -470,43 +476,82 @@ function initAtb(battle, rng) {
 }
 
 function stepAtb(battle) {
-  syncSpeeds(battle);
+  if (!battle.speed || !battle.initiative) syncSpeeds(battle);
+  const units = battle.units;
+  const speedMap = battle.speed;
+  const initMap = battle.initiative;
+  const gaugeMap = battle.gauge;
   for (let guard = 0; guard < 24; guard++) {
-    const living = battle.units.filter((unit) => unit.currentHp > 0);
-    if (!living.length) {
+    let best = null;
+    let bestSpeed = 0;
+    let bestRaw = 0;
+    let minDt = Infinity;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u.currentHp <= 0) continue;
+      const sp = speedMap[u.id];
+      const raw = initMap[u.id];
+      const gVal = gaugeMap[u.id] ?? 0;
+      const dt = gVal >= ATB_THRESHOLD ? 0 : (ATB_THRESHOLD - gVal) / sp;
+      if (
+        dt < minDt - 1e-9 ||
+        (Math.abs(dt - minDt) <= 1e-9 &&
+          (!best ||
+            sp > bestSpeed ||
+            (sp === bestSpeed &&
+              (raw > bestRaw ||
+                (raw === bestRaw &&
+                  ((u.groupId === PLAYER ? 0 : 1) - (best.groupId === PLAYER ? 0 : 1) ||
+                    u.id - best.id) < 0)))))
+      ) {
+        minDt = dt;
+        best = u;
+        bestSpeed = sp;
+        bestRaw = raw;
+      }
+    }
+    if (!best) {
       battle.order = [];
       battle.cursor = 0;
       return;
     }
-    const entries = living.map((unit) => ({
-      id: unit.id,
-      groupId: unit.groupId,
-      raw: battle.initiative[unit.id],
-      speed: battle.speed[unit.id],
-      gauge: battle.gauge[unit.id] ?? 0,
-    }));
-    const { best, minDt } = nextTurnDt(entries);
     if (minDt > 0) {
       battle.clock += minDt;
-      for (const e of entries) battle.gauge[e.id] = e.gauge + e.speed * minDt;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.currentHp <= 0) continue;
+        gaugeMap[u.id] = (gaugeMap[u.id] ?? 0) + speedMap[u.id] * minDt;
+      }
     }
-    battle.gauge[best.id] = ATB_THRESHOLD;
+    gaugeMap[best.id] = ATB_THRESHOLD;
     battle.completedRounds = Math.floor(battle.clock / ROUND_CLOCK);
     battle.round = battle.completedRounds + 1;
-    const readyUnit = getUnit(battle, best.id);
-    if (readyUnit?.stun > 0) {
-      readyUnit.stun--;
-      addEvent(battle, "stunned", readyUnit, null, readyUnit.stun);
-      battle.gauge[best.id] = Math.max(0, battle.gauge[best.id] - ATB_THRESHOLD);
+    if (best.stun > 0) {
+      best.stun--;
+      addEvent(battle, "stunned", best, null, best.stun);
+      gaugeMap[best.id] = Math.max(0, gaugeMap[best.id] - ATB_THRESHOLD);
       continue;
     }
-    battle.order = buildQueue(battle, best.id);
+    battle.order = battle.fastSim ? [best.id] : buildQueue(battle, best.id);
     battle.cursor = 0;
     return;
   }
 }
 
+const MONSTER_STATS = ["str", "dex", "mag", "health"];
+
+function cloneFighterFast(h) {
+  const c = {
+    ...h,
+    weapon: h.weapon ? { ...h.weapon } : h.weapon,
+    armour: h.armour ? { ...h.armour } : h.armour,
+  };
+  for (const key of TRAINABLE) c[key] = { ...h[key] };
+  return c;
+}
+
 function addEvent(battle, code, actor, target, value) {
+  if (battle.fastSim) return;
   battle.sequence++;
   battle.log.push({
     sequence: battle.sequence,
@@ -522,9 +567,10 @@ function addEvent(battle, code, actor, target, value) {
 export function createBattle(
   heroes,
   monsterLevel,
-  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, victories = 0, enemyFactionId = 0, boss = false, shadowBoss = false } = {},
+  { enemyPartyId = -1, partyId, rng = Math.random, kingdomArmy = false, victories = 0, enemyFactionId = 0, boss = false, shadowBoss = false, fastSim = false } = {},
 ) {
-  const fighters = structuredClone(fightersOf(heroes, partyId));
+  const baseFighters = fightersOf(heroes, partyId);
+  const fighters = fastSim ? baseFighters.map(cloneFighterFast) : structuredClone(baseFighters);
   assignFormation(fighters, partyId);
   const validation = validateFormation(fighters, partyId);
   if (!validation.ok)
@@ -551,6 +597,7 @@ export function createBattle(
     status: "active",
     log: [],
     sequence: 0,
+    fastSim: !!fastSim,
     formation: fighters.map((unit) => [unit.id, unit.partyPosition]),
   };
   // The rear cannot be targeted and cannot attack. Move a healthy leader into a fallen or empty front slot for this battle.
@@ -737,7 +784,10 @@ function strikeOne(battle, actor, target, rng) {
   const isCrit = hit && crit > 0 && roll(rng, 1, 100) <= crit;
   const dealt = isCrit ? damage * 2 : damage;
   const type = actor.weapon.equipmentClass;
-  skillUp(actor[ATTACK[type]], hit);
+  const atkSkill = actor[ATTACK[type]];
+  const prevAtkStat = atkSkill.mainStat;
+  skillUp(atkSkill, hit);
+  if (atkSkill.mainStat !== prevAtkStat && battle.speed) syncUnitSpeed(battle, actor);
   skillUp(target[DEFENSE[type]], !hit);
   skillUp(target.health, !hit);
   addEvent(
