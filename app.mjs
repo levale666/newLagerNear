@@ -3869,6 +3869,13 @@ function action(value) {
     case "plannerCombatStop": {
       plannerRunId++;
       if (ui.planner) {
+        if (ui.planner._search && ui.planner.combat) {
+          const cur = ui.planner._search.ensureCurrent();
+          ui.planner.combat.currentEntry = cur;
+          ui.planner.combat.currentCeiling = cur ? cur.ceiling : 0;
+          ui.planner.combat.top3 = ui.planner._search.top3.slice();
+        }
+        ui.planner._search = null;
         ui.planner.running = false;
         drawDialog();
       }
@@ -3882,7 +3889,9 @@ function action(value) {
       st.combat = null;
       st.combatPick = 0;
       const search = T.createCombatSearch(g, { trials: st.trials });
+      st._search = search;
       if (search.done) {
+        st._search = null;
         st.running = false;
         drawDialog();
         return;
@@ -3900,6 +3909,7 @@ function action(value) {
           if (snap) {
             st.combat = {
               currentCeiling: snap.currentCeiling,
+              currentEntry: snap.currentEntry,
               top3: snap.top3.slice(),
               tested: snap.index,
               total: snap.total,
@@ -3927,6 +3937,7 @@ function action(value) {
           await yieldUi();
         }
         if (runId !== plannerRunId || ui.modal !== "planner" || ui.planner !== st) return;
+        st._search = null;
         st.running = false;
         st.combatPick = 0;
         drawDialog();

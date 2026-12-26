@@ -213,7 +213,9 @@
 .ig-card .ig-title small {color:inherit;font-size:.88em}
 .ig-card .ig-scaled {color:#ffd08a}
 .ig-card .ig-base {border-top:1px solid #baced32e;padding-top:5px;font-size:.94em}
-.ig-item {display:flex;flex-direction:column;gap:4px;padding:0;background:none;border:none;border-radius:9px;font:inherit}
+.ig-item {display:flex;flex-direction:column;gap:4px;padding:0;background:none;border:none;border-radius:9px;font:inherit;content-visibility:auto;contain-intrinsic-size:auto 132px}
+.ig-view-compact .ig-item {contain-intrinsic-size:auto 56px}
+.ig-view-icons .ig-item {contain-intrinsic-size:auto 68px}
 .ig-item .ig-card {width:100%;flex:1}
 .ig-item[aria-pressed=true] .ig-card,.ig-item:hover .ig-card {box-shadow:0 0 0 2px #f2c575}
 .ig-mod,.ig-deltas .gain {color:#8feabd;font-size:.92em}

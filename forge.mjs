@@ -820,16 +820,19 @@ function massSellPanel(g, u) {
             )
       }</small>
     </div>
-    <div class="ig-grid ig-view-${viewMode}">${filteredList
-      .map(q => {
-        const on = s.picked.has(q.id);
-        const inPile = f.pile.includes(q);
-        const origin = inPile ? t("Кузня", "Smithy") : t("Хранилище", "Storage");
-        const isPerf = I.isTopQualityT5(q);
-        return `<button class="ig-item ig-batch ig-sell-card" aria-pressed="${on}" data-act="ig:sellToggle:${q.id}" title="${itemTip(q)}">
+    <div class="ig-grid ig-view-${viewMode}">${(() => {
+      const pileSet = new Set(f.pile);
+      return filteredList
+        .map(q => {
+          const on = s.picked.has(q.id);
+          const inPile = pileSet.has(q);
+          const origin = inPile ? t("Кузня", "Smithy") : t("Хранилище", "Storage");
+          const isPerf = I.isTopQualityT5(q);
+          return `<button class="ig-item ig-batch ig-sell-card" aria-pressed="${on}" data-act="ig:sellToggle:${q.id}" title="${itemTip(q)}">
           <b class="ig-sell-head"><span>${on ? t("✓ Продать", "✓ Sell") : t("Оставить", "Keep")}</span><small>${origin}${isPerf ? " · ★ " + t("Макс. Т5", "Max T5") : ""}</small></b>${card(q, null, q.slot, false, isPerf)}</button>`;
-      })
-      .join("")}</div>
+        })
+        .join("");
+    })()}</div>
     ${filteredList.length ? "" : '<p class="ig-empty">' + t("Нет предметов без замка по выбранным фильтрам.", "No unlocked items match the active filters.") + "</p>"}
   </div>`;
 }

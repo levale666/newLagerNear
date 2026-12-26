@@ -271,8 +271,54 @@ export async function initStorage() {
   }
 }
 
-export function flushStorage() {
+const pendingIdb = new Map();
+let idbFlushTimer = 0;
+
+function flushIdbNow() {
+  if (idbFlushTimer) {
+    clearTimeout(idbFlushTimer);
+    idbFlushTimer = 0;
+  }
+  if (storageMode !== "idb" || !idb || !pendingIdb.size) return idbQueue;
+  const batch = [...pendingIdb.entries()];
+  pendingIdb.clear();
+  idbQueue = idbQueue
+    .then(async () => {
+      const records = [];
+      for (const [slot, packedStr] of batch) {
+        const rec = await compressRecord(packedStr);
+        records.push([slot, { codec: rec.codec, data: rec.data }]);
+        storedBytes[slot] = rec.bytes;
+        rawBytes[slot] = rec.raw;
+      }
+      await idbPutMany(idb, records);
+      lastStorageError = null;
+    })
+    .catch((err) => {
+      lastStorageError = String(err?.message || err);
+    });
   return idbQueue;
+}
+
+function scheduleIdbFlush() {
+  if (idbFlushTimer) return;
+  idbFlushTimer = setTimeout(() => {
+    idbFlushTimer = 0;
+    flushIdbNow();
+  }, 180);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => flushIdbNow());
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) flushIdbNow();
+    });
+  }
+}
+
+export function flushStorage() {
+  return flushIdbNow();
 }
 
 export function storageInfo() {
@@ -528,17 +574,8 @@ export function writeSlot(g, slot = "now") {
     if (storageMode === "idb" && idb) {
       cache[slot] = packedStr;
       rawBytes[slot] = packedStr.length;
-      idbQueue = idbQueue
-        .then(async () => {
-          const rec = await compressRecord(packedStr);
-          await idbPutMany(idb, [[slot, { codec: rec.codec, data: rec.data }]]);
-          storedBytes[slot] = rec.bytes;
-          rawBytes[slot] = rec.raw;
-          lastStorageError = null;
-        })
-        .catch((err) => {
-          lastStorageError = String(err?.message || err);
-        });
+      pendingIdb.set(slot, packedStr);
+      scheduleIdbFlush();
       return true;
     }
     localStorage.setItem(keys[slot], packedStr);
@@ -571,6 +608,11 @@ export function installSave({current,previous}) {
     const curStr = serializeSlot(current);
     const prevStr = previous ? serializeSlot(previous) : null;
     if (storageMode === "idb" && idb) {
+      if (idbFlushTimer) {
+        clearTimeout(idbFlushTimer);
+        idbFlushTimer = 0;
+      }
+      pendingIdb.clear();
       cache.now = curStr;
       cache.previous = prevStr;
       rawBytes.now = curStr.length;
@@ -620,6 +662,11 @@ export function clearSlots() {
     rawBytes.now = 0;
     rawBytes.previous = 0;
     if (storageMode === "idb" && idb) {
+      if (idbFlushTimer) {
+        clearTimeout(idbFlushTimer);
+        idbFlushTimer = 0;
+      }
+      pendingIdb.clear();
       idbQueue = idbQueue
         .then(() => idbClear(idb))
         .catch((err) => {

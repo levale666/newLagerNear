@@ -162,7 +162,7 @@ export const portrait = (h, cl = "") => {
     cl +
     (hasBossArt ? " boss-portrait" : "") +
     (isMH ? " mh-portrait" : "") +
-    '" src="' +
+    '" decoding="async" src="' +
     src +
     '" alt="" draggable="false">'
   );

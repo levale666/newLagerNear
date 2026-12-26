@@ -1904,36 +1904,62 @@ export function plannerDialog(g, ui) {
         )}</p>
       </div>`;
     } else if (c && c.top3.length > 0) {
+      const shortPos = (pos) => (pos === 5 ? t("Лид.", "Lead") : String(pos));
+      const renderMiniSlots = (slots, showMoves) =>
+        slots
+          .map((s) => {
+            const clsIcon = icon(["", "sword", "bow", "wand"][s.targetClass] || "sword", 13);
+            const moved = showMoves && s.origPos !== s.pos;
+            const moveTag = moved
+              ? `<span class="pl-move-arrow" title="${esc(
+                  t(
+                    "Смена позиции без смены класса: поз. " + shortPos(s.origPos) + " → поз. " + shortPos(s.pos),
+                    "Position swap only (class unchanged): slot " + shortPos(s.origPos) + " → slot " + shortPos(s.pos),
+                  ),
+                )}">⇄ ${shortPos(s.origPos)}→${shortPos(s.pos)}</span>`
+              : "";
+            return `<div class="pl-mini-slot${s.pos === 5 ? " is-lead" : s.preferred ? " is-fit" : " is-off"}${moved ? " is-moved" : ""}">
+              <span class="pl-mini-pos">${s.pos === 5 ? "⚑ 5" : s.pos}</span>
+              ${portrait(s.hero)}
+              <div><b>${esc(H.heroName(s.hero, lang).split(" ")[0])}</b><small>${clsIcon} ${esc(H.roleName(s.targetClass, lang))}</small>${moveTag}</div>
+            </div>`;
+          })
+          .join("");
+
+      const hasCurrentInTop = c.top3.some((e) => e.isCurrent);
       const baseNote = `<div class="pl-combat-base">
-        <span>${t("Текущий строй", "Current formation")}: <b>${t("победил ур. ", "beat Lv. ")}${c.currentCeiling}</b>${c.currentCeiling < 2000 ? ` <small>(${t("проиграл ур. ", "lost at Lv. ")}${c.currentCeiling + 1})</small>` : ""}</span>
+        <span>${
+          c.currentEntry
+            ? `${t("Текущий строй", "Current formation")}: <b>${t("победил ур. ", "beat Lv. ")}${c.currentCeiling}</b>${c.currentCeiling < 2000 ? ` <small>(${t("проиграл ур. ", "lost at Lv. ")}${c.currentCeiling + 1})</small>` : ""}`
+            : t("Без смены классов — подбираются только перестановки позиций (⇄)", "Classes unchanged — position swaps only (⇄)")
+        }</span>
         <span>${t("Проверено расстановок", "Formations tested")}: <b>${c.tested} / ${c.total}</b> · ${t("прогонов", "trials")}: <b>${c.trials}</b></span>
       </div>`;
 
       const cards = c.top3
         .map((entry, idx) => {
           const picked = st.combatPick === idx;
-          const delta = entry.ceiling - c.currentCeiling;
+          const movedCount = entry.slots.filter((s) => s.origPos !== s.pos).length;
+          const delta = c.currentEntry ? entry.ceiling - c.currentCeiling : null;
           const deltaTxt =
-            delta > 0
-              ? `<span class="pl-delta is-up">+${delta}</span>`
-              : delta < 0
-                ? `<span class="pl-delta is-down">${delta}</span>`
-                : `<span class="pl-delta">${t("как сейчас", "same")}</span>`;
-          const lineupHtml = entry.slots
-            .map((s) => {
-              const clsIcon = icon(["", "sword", "bow", "wand"][s.targetClass] || "sword", 13);
-              return `<div class="pl-mini-slot${s.pos === 5 ? " is-lead" : s.preferred ? " is-fit" : " is-off"}">
-                <span class="pl-mini-pos">${s.pos === 5 ? "⚑ 5" : s.pos}</span>
-                ${portrait(s.hero)}
-                <div><b>${esc(H.heroName(s.hero, lang).split(" ")[0])}</b><small>${clsIcon} ${esc(H.roleName(s.targetClass, lang))}</small></div>
-              </div>`;
-            })
-            .join("");
+            delta == null
+              ? ""
+              : delta > 0
+                ? `<span class="pl-delta is-up">+${delta}</span>`
+                : delta < 0
+                  ? `<span class="pl-delta is-down">${delta}</span>`
+                  : `<span class="pl-delta">${t("как сейчас", "same")}</span>`;
+          const swapNote = entry.isCurrent
+            ? `<span class="pl-move-pill is-same">${t("без перестановок", "no swaps")}</span>`
+            : `<span class="pl-move-pill" title="${esc(
+                t("Классы и снаряжение не меняются — только смена позиций", "Classes and gear stay the same — position swaps only"),
+              )}">⇄ ${t("только позиции", "positions only")} (${movedCount})</span>`;
           return `<div class="pl-top-card${picked ? " selected" : ""}" data-act="plannerPick:${idx}" role="button" tabindex="0">
             <div class="pl-top-head">
               <div class="pl-top-rank">
                 <span class="pl-rank-badge">#${idx + 1}</span>
                 <b>${t("Топ ", "Top ")}${idx + 1}${entry.isCurrent ? " · " + t("текущий строй", "current") : ""}</b>
+                ${swapNote}
               </div>
               <div class="pl-top-ceil">
                 <strong>${t("Победил врага ур. ", "Beat enemy Lv. ")}${entry.ceiling}</strong>
@@ -1941,7 +1967,7 @@ export function plannerDialog(g, ui) {
                 ${deltaTxt}
               </div>
             </div>
-            <div class="pl-mini-line">${lineupHtml}</div>
+            <div class="pl-mini-line">${renderMiniSlots(entry.slots, !entry.isCurrent)}</div>
             <div class="pl-top-foot">
               <span>${t("Лидерство", "Leadership")} +${entry.metrics.leadBonus}%</span>
               <span>HP ${entry.metrics.totalMaxHp.toLocaleString()}</span>
@@ -1951,7 +1977,31 @@ export function plannerDialog(g, ui) {
           </div>`;
         })
         .join("");
-      resultsHtml = baseNote + `<div class="pl-top-list">${cards}</div>`;
+
+      const currentRefCard =
+        !hasCurrentInTop && c.currentEntry
+          ? `<div class="pl-current-card">
+              <div class="pl-top-head">
+                <div class="pl-top-rank">
+                  <span class="pl-rank-badge is-current">${t("Текущий", "Current")}</span>
+                  <b>${t("Текущий строй (не вошёл в Топ-3)", "Current formation (outside Top 3)")}</b>
+                </div>
+                <div class="pl-top-ceil">
+                  <strong>${t("Победитель врага ур. ", "Defeats enemy Lv. ")}${c.currentEntry.ceiling}</strong>
+                  ${c.currentEntry.failedAt ? `<small>${t("проиграл ур. ", "lost at Lv. ")}${c.currentEntry.failedAt} (${c.currentEntry.nextWins}/${c.currentEntry.trials})</small>` : ""}
+                </div>
+              </div>
+              <div class="pl-mini-line">${renderMiniSlots(c.currentEntry.slots, false)}</div>
+              <div class="pl-top-foot">
+                <span>${t("Лидерство", "Leadership")} +${c.currentEntry.metrics.leadBonus}%</span>
+                <span>HP ${c.currentEntry.metrics.totalMaxHp.toLocaleString()}</span>
+                <span>${t("Проф. слотов", "Preferred")} ${c.currentEntry.preferredCount}/${Math.min(4, c.currentEntry.slots.filter((x) => x.pos < 5).length)}</span>
+                <span>${t("Таланты", "Talents")}: ${t("поп.", "hit")} +${c.currentEntry.metrics.totalHit}%, ${t("урон", "dmg")} +${c.currentEntry.metrics.totalDmg}%, HP +${c.currentEntry.metrics.totalHpPct}%</span>
+              </div>
+            </div>`
+          : "";
+
+      resultsHtml = baseNote + `<div class="pl-top-list">${cards}${currentRefCard}</div>`;
 
       const pickedEntry = c.top3[st.combatPick];
       canConfirm = !st.running && !!pickedEntry && !pickedEntry.isCurrent;

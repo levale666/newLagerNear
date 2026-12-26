@@ -1026,27 +1026,30 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
       done: true,
       trials: cleanTrials,
       currentCeiling: 0,
+      currentEntry: null,
       top3: [],
+      ensureCurrent() { return null; },
       step() {
-        return { done: true, index: 0, total: 0, currentCeiling: 0, top3: [] };
+        return { done: true, index: 0, total: 0, currentCeiling: 0, currentEntry: null, top3: [] };
       },
     };
   }
 
   const keyOf = (ord) => ord.map((h) => h.id).join(",");
+  const currentKey = keyOf(active);
   const allPerms = permutations(active);
   const seen = new Set();
   const queue = [];
-  const pushUnique = (ord) => {
+  const pushUnique = (ord, skipCurrent = true) => {
     if (!ord || ord.length !== active.length) return;
     const k = keyOf(ord);
-    if (seen.has(k)) return;
+    if (seen.has(k) || (skipCurrent && k === currentKey)) return;
     seen.add(k);
     queue.push(ord);
   };
 
-  // Seed best heuristics first so branch-and-bound cutoff rises immediately!
-  pushUnique(active);
+  // Seed best non-current heuristics first so branch-and-bound cutoff rises immediately,
+  // then evaluate the current formation at the end if not already placed.
   const smartNow = planSmartNow(g, { useReserve: false, allowOffSlot: false });
   if (smartNow?.slots) pushUnique(smartNow.slots.map((s) => s.hero));
   const smartOff = planSmartNow(g, { useReserve: false, allowOffSlot: true });
@@ -1054,6 +1057,7 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
   const legacyPlan = plan(g);
   if (legacyPlan?.length === active.length) pushUnique(legacyPlan);
   for (const ord of allPerms) pushUnique(ord);
+  pushUnique(active, false);
 
   const makeHealthyTeam = (ord) =>
     ord.map((h, i) => {
@@ -1114,14 +1118,14 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
 
   let index = 0;
   let currentCeiling = 0;
-  let currentKey = keyOf(active);
+  let currentEntry = null;
   const top3 = [];
 
-  const insertTop = (ord, res) => {
+  const buildEntry = (ord, res) => {
     const entries = ord.map((h, i) => ({ hero: h, pos: i + 1, cls: h.weapon.equipmentClass }));
     const metrics = evaluateFormationMetrics(entries, { healthy: true });
     const k = keyOf(ord);
-    top3.push({
+    return {
       key: k,
       isCurrent: k === currentKey,
       ceiling: res.ceiling,
@@ -1143,7 +1147,11 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
           maxHp: hm.maxHp,
         };
       }),
-    });
+    };
+  };
+
+  const insertTop = (entry) => {
+    top3.push(entry);
     top3.sort(
       (a, b) =>
         b.ceiling - a.ceiling ||
@@ -1154,6 +1162,15 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
     if (top3.length > 3) top3.length = 3;
   };
 
+  const evaluateCurrent = () => {
+    if (currentEntry) return currentEntry;
+    const res = findCeiling(active, 1) || { ceiling: 0, nextWins: 0 };
+    currentEntry = buildEntry(active, res);
+    currentCeiling = currentEntry.ceiling;
+    if (!top3.some((e) => e.isCurrent)) insertTop(currentEntry);
+    return currentEntry;
+  };
+
   return {
     partyId: pid,
     total: queue.length,
@@ -1161,19 +1178,24 @@ export function createCombatSearch(g, { trials = 10 } = {}) {
     get index() { return index; },
     get done() { return index >= queue.length; },
     get currentCeiling() { return currentCeiling; },
+    get currentEntry() { return currentEntry; },
     get top3() { return top3; },
+    ensureCurrent: evaluateCurrent,
     step() {
       if (index >= queue.length) {
-        return { done: true, index, total: queue.length, currentCeiling, top3 };
+        return { done: true, index, total: queue.length, currentCeiling, currentEntry, top3 };
       }
       const ord = queue[index];
-      const isBaseline = index === 0;
-      const minAllowed = isBaseline || top3.length < 3 ? 1 : top3[2].ceiling;
-      const res = findCeiling(ord, minAllowed);
-      if (isBaseline) currentCeiling = res ? res.ceiling : 0;
-      if (res) insertTop(ord, res);
+      const isCur = keyOf(ord) === currentKey;
+      if (isCur) {
+        evaluateCurrent();
+      } else {
+        const minAllowed = top3.length < 3 ? 1 : top3[2].ceiling;
+        const res = findCeiling(ord, minAllowed);
+        if (res) insertTop(buildEntry(ord, res));
+      }
       index++;
-      return { done: index >= queue.length, index, total: queue.length, currentCeiling, top3 };
+      return { done: index >= queue.length, index, total: queue.length, currentCeiling, currentEntry, top3 };
     },
   };
 }

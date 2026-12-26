@@ -222,8 +222,15 @@ export function trail(ctx, g, pos, sx, sy, z) {
 export const direction = (unit) => facing.get(unit) ?? 1;
 
 const horse = new Image();
-horse.src = "assets/gallop.webp";
+let horseLoaded = false;
+function ensureHorse() {
+  if (!horseLoaded) {
+    horseLoaded = true;
+    horse.src = "assets/gallop.webp";
+  }
+}
 export function rider(ctx, unit, pos, x, y, scale) {
+  ensureHorse();
   if (!horse.naturalWidth) return false;
   const phase = pos.phase ?? 1;
   const frame =
@@ -257,5 +264,6 @@ export function rider(ctx, unit, pos, x, y, scale) {
   return true;
 }
 export function readyRider(draw) {
+  ensureHorse();
   if (!horse.complete) horse.addEventListener("load", draw, { once: true });
 }

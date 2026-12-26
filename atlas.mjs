@@ -517,10 +517,24 @@ export function atlasAction(a) {
   }
 }
 export const atlasMode = () => mode;
-// Start decoding the textures on the title screen. Callbacks always repaint
-// the current map, even if the original view was closed during loading.
+// Load map textures when entering the map instead of competing with the title screen.
 const repaint = () => live?.invalidate();
-loadArt(repaint);
+let artLoaded = false;
+let shadowDisc = null;
+function getShadowDisc() {
+  if (shadowDisc) return shadowDisc;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g2 = c.getContext("2d");
+  const gr = g2.createRadialGradient(32, 32, 4, 32, 32, 30);
+  gr.addColorStop(0, "rgba(0, 10, 26, 0.52)");
+  gr.addColorStop(0.65, "rgba(0, 10, 26, 0.24)");
+  gr.addColorStop(1, "rgba(0, 10, 26, 0)");
+  g2.fillStyle = gr;
+  g2.fillRect(0, 0, 64, 64);
+  shadowDisc = c;
+  return c;
+}
 let textures, sentTerrain;
 let threaded = typeof OffscreenCanvas !== "undefined" &&
   typeof createImageBitmap === "function" && !!OffscreenCanvas.prototype.transferToImageBitmap;
@@ -638,11 +652,20 @@ function foreignRoads(g, routes, x, y, rx, ry) {
 
 export function mountMap(canvas, g, events) {
   disposeMap();
-  const ctx = canvas.getContext("2d", { alpha: true }),
+  if (!artLoaded) {
+    artLoaded = true;
+    loadArt(repaint);
+  }
+  const ctx = canvas.getContext("2d", { alpha: false }),
     pointers = new Map(),
     ev = new AbortController();
   let w = 0,
     h = 0,
+    canvasRect = null,
+    canvasOffsetTop = 0,
+    readoutKey = "",
+    readoutW = 0,
+    readoutH = 0,
     over = null,
     start = null,
     pinch = 0,
@@ -657,6 +680,18 @@ export function mountMap(canvas, g, events) {
   const fogCanvas = document.createElement("canvas");
   fogCanvas.width = fogCanvas.height = SIZE;
   const fogCtx = fogCanvas.getContext("2d");
+  const fogImage = fogCtx.createImageData(SIZE, SIZE);
+  const fogU32 = new Uint32Array(fogImage.data.buffer);
+  const fogSample = new ImageData(1, 1);
+  fogSample.data[0] = 10;
+  fogSample.data[1] = 17;
+  fogSample.data[2] = 29;
+  fogSample.data[3] = 138;
+  const FOG_RGBA32 = new Uint32Array(fogSample.data.buffer)[0];
+  const shadowMini = document.createElement("canvas");
+  shadowMini.width = shadowMini.height = 200;
+  const shadowMiniCtx = shadowMini.getContext("2d");
+  let shadowMiniDirty = true;
   let vis = new Uint8Array(SIZE * SIZE);
   let humanVis = new Uint8Array(SIZE * SIZE);
   let shadowVis = new Uint8Array(SIZE * SIZE);
@@ -668,24 +703,25 @@ export function mountMap(canvas, g, events) {
   function rebuildVisibility() {
     if (g.epoch >= 1 || g.finished || g.kingdoms?.length || g.armies?.length)
       loadKingdomArt();
-    if (viewShadow() || g.parties.some(p => p.plane === 1) || g.sites.some(s => s.type === "tear"))
-      loadShadowArt();
+    const needShadow =
+      viewShadow() ||
+      g.parties.some((p) => p.plane === 1) ||
+      g.sites.some((s) => s.type === "tear");
+    if (needShadow) loadShadowArt();
     vis = computeVisible(g, 0);
     humanVis = computeHumanVisible(g);
-    shadowVis = computeVisible(g, 1);
+    shadowVis = needShadow ? computeVisible(g, 1) : new Uint8Array(SIZE * SIZE);
     let mv = 0;
     const arr = g.veil;
     for (let i = 0; i < arr.length; i++) if (arr[i] > mv) mv = arr[i];
     maxVeil = Math.max(1, mv);
-    fogCtx.clearRect(0, 0, SIZE, SIZE);
-    fogCtx.fillStyle = "rgba(10, 17, 29, 0.54)";
-    for (let y = 0; y < SIZE; y++) {
-      const row = y * SIZE;
-      for (let x = 0; x < SIZE; x++) {
-        const k = row + x;
-        if (g.seen[k] && !vis[k]) fogCtx.fillRect(x, y, 1, 1);
-      }
+    const seen = g.seen;
+    const total = SIZE * SIZE;
+    for (let k = 0; k < total; k++) {
+      fogU32[k] = seen[k] && !vis[k] ? FOG_RGBA32 : 0;
     }
+    fogCtx.putImageData(fogImage, 0, 0);
+    shadowMiniDirty = true;
   }
   const tones = [
     "#bfbd79",
@@ -729,26 +765,34 @@ export function mountMap(canvas, g, events) {
   }
   revealOverview();
   rebuildVisibility();
+  function rebuildShadowMini() {
+    shadowMiniDirty = false;
+    const ratio = 200 / SIZE;
+    shadowMiniCtx.fillStyle = "#110620";
+    shadowMiniCtx.fillRect(0, 0, 200, 200);
+    const step = Math.max(1, Math.floor(SIZE / 100));
+    const cellSz = Math.max(1.4, step * ratio);
+    for (let y = 0; y < SIZE; y += step) {
+      const row = y * SIZE;
+      for (let x = 0; x < SIZE; x += step) {
+        const val = g.veil[row + x];
+        if (val <= 0) continue;
+        const frac = Math.pow(Math.min(1, val / maxVeil), 0.38);
+        const a = 0.25 + 0.72 * frac;
+        shadowMiniCtx.fillStyle = "rgba(176, 68, 245, " + a.toFixed(2) + ")";
+        shadowMiniCtx.fillRect(x * ratio, y * ratio, cellSz, cellSz);
+      }
+    }
+  }
   function overview() {
     if (!inset.clientWidth) return;
     const mini = inset.getContext("2d");
     const ratio = 200 / SIZE;
     const inShadow = viewShadow();
+    const selParty = party(g);
     if (inShadow) {
-      mini.fillStyle = "#110620";
-      mini.fillRect(0, 0, 200, 200);
-      const step = Math.max(1, Math.floor(SIZE / 100));
-      for (let y = 0; y < SIZE; y += step) {
-        const row = y * SIZE;
-        for (let x = 0; x < SIZE; x += step) {
-          const val = g.veil[row + x];
-          if (val <= 0) continue;
-          const frac = Math.pow(Math.min(1, val / maxVeil), 0.38);
-          const a = 0.25 + 0.72 * frac;
-          mini.fillStyle = "rgba(176, 68, 245, " + a.toFixed(2) + ")";
-          mini.fillRect(x * ratio, y * ratio, Math.max(1.4, step * ratio), Math.max(1.4, step * ratio));
-        }
-      }
+      if (shadowMiniDirty) rebuildShadowMini();
+      mini.drawImage(shadowMini, 0, 0);
       for (const s of g.sites) {
         if (s.type !== "tear") continue;
         mini.fillStyle = tearUnstable(s) ? "#ff95d5" : "#5ef4ff";
@@ -761,7 +805,7 @@ export function mountMap(canvas, g, events) {
         mini.fillStyle = isSouls(g, v) ? "#8ef6ff" : "#ffce64";
         mini.beginPath();
         const marker = travel.sample(v);
-        mini.arc((marker.x - 0.5) * ratio, (marker.y - 0.5) * ratio, v === party(g) ? 5 : 3.2, 0, Math.PI * 2);
+        mini.arc((marker.x - 0.5) * ratio, (marker.y - 0.5) * ratio, v === selParty ? 5 : 3.2, 0, Math.PI * 2);
         mini.fill();
       }
     } else {
@@ -770,14 +814,12 @@ export function mountMap(canvas, g, events) {
       mini.imageSmoothingEnabled = false;
       mini.drawImage(base, 0, 0, 200, 200);
       mini.drawImage(fogCanvas, 0, 0, 200, 200);
-      for (const v of [...g.sites, ...g.parties]) {
-        if (g.parties.includes(v) && v.plane === 1) continue;
+      for (const v of g.sites) {
         const mk = idx(v.x, v.y, g);
         if (!g.seen[mk]) continue;
         if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk] && !humanVis[mk]) continue;
-        mini.fillStyle = g.parties.includes(v)
-          ? "#ffce64"
-          : v.type === "city"
+        mini.fillStyle =
+          v.type === "city"
             ? v.factionId > 0
               ? kingdomById(g, v.factionId)?.color || "#9cb4cf"
               : v.metropolis && metropolisRadius(v) > 0
@@ -787,19 +829,34 @@ export function mountMap(canvas, g, events) {
               ? v.kind === 5
                 ? "#ffd978"
                 : "#cde0b8"
-            : v.type === "tower"
-              ? "#8df2b8"
-              : v.type === "tear"
-                ? tearUnstable(v)
-                  ? "#ff95d5"
-                  : "#5ef4ff"
-                : "#ff95ef";
+              : v.type === "tower"
+                ? "#8df2b8"
+                : v.type === "tear"
+                  ? tearUnstable(v)
+                    ? "#ff95d5"
+                    : "#5ef4ff"
+                  : "#ff95ef";
         mini.beginPath();
-        const marker = g.parties.includes(v) ? travel.sample(v) : v;
         mini.arc(
-          (marker.x - .5) * ratio,
-          (marker.y - .5) * ratio,
-          v === party(g) ? 5 : v.type === "tear" || v.metropolis ? 4.5 : 3,
+          (v.x - 0.5) * ratio,
+          (v.y - 0.5) * ratio,
+          v.type === "tear" || v.metropolis ? 4.5 : 3,
+          0,
+          Math.PI * 2,
+        );
+        mini.fill();
+      }
+      for (const v of g.parties) {
+        if (v.plane === 1) continue;
+        const mk = idx(v.x, v.y, g);
+        if (!g.seen[mk]) continue;
+        mini.fillStyle = "#ffce64";
+        mini.beginPath();
+        const marker = travel.sample(v);
+        mini.arc(
+          (marker.x - 0.5) * ratio,
+          (marker.y - 0.5) * ratio,
+          v === selParty ? 5 : 3,
           0,
           Math.PI * 2,
         );
@@ -862,15 +919,33 @@ export function mountMap(canvas, g, events) {
     capitalCityImg.src = "assets/capital-city.webp";
   }
   readyRider(repaint);
-  function describe(point) {
-    const cell = cellAt(point.x, point.y),
+  function placeReadout(point, shadowStyle) {
+    const rx = shadowStyle
+      ? clamp(point.x + 14, 8, Math.max(8, w - readoutW - 8))
+      : clamp(point.x + 16, 8, Math.max(8, w - readoutW - 8));
+    const ry = shadowStyle
+      ? clamp(point.y - readoutH - 12, 8, Math.max(8, h - readoutH - 8))
+      : canvasOffsetTop +
+        (point.y > readoutH + 25 ? point.y - readoutH - 14 : point.y + 18);
+    readout.style.transform =
+      "translate3d(" + Math.round(rx) + "px," + Math.round(ry) + "px,0)";
+  }
+  function describe(point, preCell) {
+    const cell = preCell || cellAt(point.x, point.y),
       p = party(g),
       inShadow = viewShadow(),
       ownPlane = inShadow === isShadow(p);
     if (!valid(cell.x, cell.y, g)) {
       readout.hidden = true;
+      readoutKey = "";
       return;
     }
+    const nextKey = (inShadow ? "S:" : "L:") + cell.x + "," + cell.y + ":" + (events.rich?.() ? 1 : 0);
+    if (nextKey === readoutKey && !readout.hidden) {
+      placeReadout(point, inShadow);
+      return;
+    }
+    readoutKey = nextKey;
     const k = idx(cell.x, cell.y, g);
     if (inShadow) {
       const liveVis = !!shadowVis[k],
@@ -909,12 +984,9 @@ export function mountMap(canvas, g, events) {
       }
       readout.textContent = info.join(" · ");
       readout.hidden = false;
-      const box = readout.getBoundingClientRect();
-      readout.style.left =
-        clamp(point.x + 14, 8, Math.max(8, w - box.width - 8)) + "px";
-      readout.style.top =
-        clamp(point.y - box.height - 12, 8, Math.max(8, h - box.height - 8)) +
-        "px";
+      readoutW = readout.offsetWidth;
+      readoutH = readout.offsetHeight;
+      placeReadout(point, true);
       canvas.style.cursor = ownPlane && distance(cell, p) === 1 ? "pointer" : "grab";
       return;
     }
@@ -1057,18 +1129,18 @@ export function mountMap(canvas, g, events) {
       info.push(t("ПКМ — прогноз", "Right-click for forecast"));
     readout.textContent = info.join(" · ");
     readout.hidden = false;
-    readout.style.left =
-      clamp(point.x + 16, 8, Math.max(8, w - readout.offsetWidth - 8)) + "px";
-    readout.style.top =
-      canvas.offsetTop +
-      (point.y > readout.offsetHeight + 25
-        ? point.y - readout.offsetHeight - 14
-        : point.y + 18) +
-      "px";
+    readoutW = readout.offsetWidth;
+    readoutH = readout.offsetHeight;
+    placeReadout(point, false);
     canvas.style.cursor = known && distance(cell, p) === 1 ? "pointer" : "grab";
   }
-  const pos = (e) => {
-    const r = canvas.getBoundingClientRect();
+  const syncRect = () => {
+    canvasRect = canvas.getBoundingClientRect();
+    canvasOffsetTop = canvas.offsetTop;
+    return canvasRect;
+  };
+  const pos = (e, fresh = false) => {
+    const r = fresh || !canvasRect ? syncRect() : canvasRect;
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const mapAt = (x, y) => ({
@@ -1090,6 +1162,7 @@ export function mountMap(canvas, g, events) {
   }
   function zoom(f, x = w / 2, y = h / 2) {
     readout.hidden = true;
+    readoutKey = "";
     over = null;
     detachCamera();
     const at = mapAt(x, y);
@@ -1212,6 +1285,7 @@ export function mountMap(canvas, g, events) {
     if (key || lastTerrain !== g.seen) outline = null;
     over = null;
     readout.hidden = true;
+    readoutKey = "";
     const reset = lastTerrain !== g.seen;
     if (reset) {
       known.fill(0);
@@ -1240,7 +1314,6 @@ export function mountMap(canvas, g, events) {
     if (!camera.z) camera.z = clamp(Math.min(w / 9.7, h / 7.6), 38, 104);
     const d = window.devicePixelRatio || 1;
     ctx.setTransform(d, 0, 0, d, 0, 0);
-    ctx.clearRect(0, 0, w, h);
     const z = camera.z,
       sx = (x) => w / 2 + (x - camera.x) * z,
       sy = (y) => h / 2 + (y - camera.y) * z;
@@ -1253,6 +1326,8 @@ export function mountMap(canvas, g, events) {
       ownPlane = inShadow === isShadow(p),
       step = travel.sample(p);
     const phase = step.phase ?? 1;
+    ctx.fillStyle = inShadow ? "#090412" : "#0c182b";
+    ctx.fillRect(0, 0, w, h);
     if (inShadow) {
       // Shadow World is a completely separate realm — seamless obsidian ground + Shadow props, no surface terrain.
       ctx.save();
@@ -1334,12 +1409,13 @@ export function mountMap(canvas, g, events) {
       const width = ctx.measureText(text).width + sz * 0.96;
       ctx.beginPath();
       ctx.roundRect(x - width / 2, y - sz * 0.76, width, sz * 1.52, sz);
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = "#060b16cc";
+      ctx.lineWidth = 3;
+      ctx.stroke();
       ctx.fillStyle = bg;
-      ctx.lineWidth = 1.2;
-      ctx.shadowColor = "#070d19aa";
-      ctx.shadowBlur = 5;
       ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = color;
       ctx.fillText(text, x, y + 0.5);
@@ -1595,17 +1671,18 @@ export function mountMap(canvas, g, events) {
             }
           }
           if (v > 0 && z > 23) {
-            ctx.save();
+            const cx = sx(x),
+              cy = sy(y) - z * 0.16,
+              maxW = z * 0.92;
             ctx.textAlign = "center";
-            ctx.shadowColor = "#090212";
-            ctx.shadowBlur = 4;
-            ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
             ctx.font =
               "600 " +
               factor * Math.min(18, Math.round(z * 0.32)) +
               'px "Source Sans 3", sans-serif';
-            ctx.fillText(v, sx(x), sy(y) - z * 0.16, z * 0.92);
-            ctx.restore();
+            ctx.fillStyle = "#090212";
+            ctx.fillText(v, cx, cy + 1, maxW);
+            ctx.fillStyle = inVis ? "#fff0ff" : "#caa6e0cc";
+            ctx.fillText(v, cx, cy, maxW);
           }
         }
       const consecrate = events.consecrateCells?.();
@@ -1615,8 +1692,6 @@ export function mountMap(canvas, g, events) {
         const pad = lw / 2;
         ctx.strokeStyle = "#f5c542";
         ctx.lineWidth = lw;
-        ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
-        ctx.shadowBlur = 4;
         for (const c of consecrate) {
           if (c.x < left || c.x > right || c.y < top || c.y > bottom) continue;
           ctx.strokeRect(
@@ -1629,6 +1704,15 @@ export function mountMap(canvas, g, events) {
         ctx.restore();
       }
     } else if (mode === "veil") {
+      const showNums = z > 23;
+      const useRound = z >= 34;
+      if (showNums) {
+        ctx.textAlign = "center";
+        ctx.font =
+          "600 " +
+          factor * Math.min(18, Math.round(z * 0.34)) +
+          'px "Source Sans 3", sans-serif';
+      }
       for (let y = top; y <= bottom; y++)
         for (let x = left; x <= right; x++) {
           const i = idx(x, y, g);
@@ -1642,27 +1726,34 @@ export function mountMap(canvas, g, events) {
             const rad = frac > 0.92 ? 0 : Math.min(box * 0.34, z * 0.24);
             const alpha = 0.42 + 0.46 * frac;
             ctx.fillStyle = "rgba(154, 48, 230, " + alpha.toFixed(2) + ")";
-            ctx.beginPath();
-            ctx.roundRect(sx(x) - box / 2, sy(y) - box / 2, box, box, rad);
-            ctx.fill();
-            if (frac > 0.72 && z >= 20) {
-              ctx.strokeStyle = "rgba(232, 168, 255, 0.55)";
-              ctx.lineWidth = Math.max(1, z * 0.03);
-              ctx.stroke();
+            const bx = sx(x) - box / 2,
+              by = sy(y) - box / 2;
+            if (useRound && rad >= 1.5) {
+              ctx.beginPath();
+              ctx.roundRect(bx, by, box, box, rad);
+              ctx.fill();
+              if (frac > 0.72) {
+                ctx.strokeStyle = "rgba(232, 168, 255, 0.55)";
+                ctx.lineWidth = Math.max(1, z * 0.03);
+                ctx.stroke();
+              }
+            } else {
+              ctx.fillRect(bx, by, box, box);
+              if (frac > 0.72 && z >= 20) {
+                ctx.strokeStyle = "rgba(232, 168, 255, 0.55)";
+                ctx.lineWidth = Math.max(1, z * 0.03);
+                ctx.strokeRect(bx, by, box, box);
+              }
             }
           }
-          if (z > 23) {
-            ctx.save();
-            ctx.textAlign = "center";
-            ctx.shadowColor = "#000";
-            ctx.shadowBlur = 4;
+          if (showNums) {
+            const cx = sx(x),
+              cy = sy(y) - z * 0.17,
+              maxW = z * 0.92;
+            ctx.fillStyle = "#080210";
+            ctx.fillText(v, cx, cy + 1, maxW);
             ctx.fillStyle = v > 0 ? "#fff3f9" : "#9b8aa8aa";
-            ctx.font =
-              "600 " +
-              (factor * Math.min(18, Math.round(z * 0.34))) +
-              'px "Source Sans 3", sans-serif';
-            ctx.fillText(v, sx(x), sy(y) - z * 0.17, z * 0.92);
-            ctx.restore();
+            ctx.fillText(v, cx, cy, maxW);
           }
         }
     }
@@ -1877,8 +1968,13 @@ export function mountMap(canvas, g, events) {
               : 11;
       ctx.save();
       if (souls) ctx.globalAlpha = 0.72;
-      ctx.shadowColor = v === p ? (souls ? "#8ef6ff" : "#ffefaa") : enemy ? "#ad2116" : isTear ? "#c85cff" : "#00102a";
-      ctx.shadowBlur = scale * 0.14;
+      ctx.drawImage(
+        getShadowDisc(),
+        x - scale * 0.58,
+        y + scale * 0.26 - scale * 0.26,
+        scale * 1.16,
+        scale * 0.52,
+      );
       ring(
         x,
         y + scale * 0.26,
@@ -2272,7 +2368,7 @@ export function mountMap(canvas, g, events) {
     scaleLabel();
   }
   function resize() {
-    const r = canvas.getBoundingClientRect();
+    const r = syncRect();
     const d = window.devicePixelRatio || 1;
     if (r.width === w && r.height === h && canvas.width === Math.round(w*d) && canvas.height === Math.round(h*d)) return;
     w = r.width;
@@ -2285,25 +2381,29 @@ export function mountMap(canvas, g, events) {
   }
   const on = (n, f, o = {}) =>
     canvas.addEventListener(n, f, { ...o, signal: ev.signal });
+  on("pointerenter", () => {
+    syncRect();
+  });
   on(
     "wheel",
     (e) => {
       e.preventDefault();
-      const q = pos(e);
+      const q = pos(e, true);
       zoom(Math.exp(-clamp(e.deltaY, -220, 220) * 0.0027), q.x, q.y);
     },
     { passive: false },
   );
   on("contextmenu", (e) => {
     e.preventDefault();
-    const q = pos(e),
+    const q = pos(e, true),
       c = cellAt(q.x, q.y);
     if (valid(c.x, c.y, g)) events.pick(c, true);
   });
   on("pointerdown", (e) => {
     if (e.button !== 0 && e.button !== 1) return;
-    const q = pos(e);
+    const q = pos(e, true);
     readout.hidden = true;
+    readoutKey = "";
     pointers.set(e.pointerId, q);
     canvas.setPointerCapture(e.pointerId);
     if (pointers.size === 1) {
@@ -2320,8 +2420,8 @@ export function mountMap(canvas, g, events) {
     const q = pos(e);
     if (!pointers.has(e.pointerId)) {
       if (e.pointerType === "touch") return;
-      describe(q);
       const cell = cellAt(q.x, q.y);
+      describe(q, cell);
       if (!over || distance(cell, over)) {
         over = cell;
         scheduleDraw();
@@ -2366,6 +2466,7 @@ export function mountMap(canvas, g, events) {
   on("pointercancel", (e) => up(e, true));
   on("pointerleave", () => {
     readout.hidden = true;
+    readoutKey = "";
     over = null;
     draw();
   });

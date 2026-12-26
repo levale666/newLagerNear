@@ -195,9 +195,12 @@
   }
 }
 @keyframes glint {
+  from {
+    opacity: 0.86;
+  }
   to {
-    transform: rotate(18deg);
-    filter: drop-shadow(0 0 8px #ffc778);
+    transform: rotate(18deg) scale(1.04);
+    opacity: 1;
   }
 }
 .game {
@@ -305,26 +308,19 @@ select {
 }
 .map-pane {
   isolation: isolate;
-  background: #111f33;
-}
-.map-pane:before {
-  content: "";
-  position: absolute;
-  inset: -6%;
-  z-index: -1;
-  background:
-    linear-gradient(#0c192a77, #12233dda),
-    url(assets/vigil.webp) left bottom/210% auto;
-  filter: blur(10px) saturate(0.8);
+  background: #0c182b;
 }
 .map-pane:after {
   box-shadow: inset 0 0 60px #070d1d85;
 }
 .map-readout {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 3;
   max-width: min(290px, 85%);
   pointer-events: none;
+  will-change: transform;
   font-size: calc(0.94rem * var(--type, 1));
   color: #fff0d2;
   border: 1px solid #b99b68;
@@ -336,11 +332,10 @@ select {
 .map-hud,
 .map-caption,
 .map-tools .icon-btn {
-  background: #0b1628e8;
+  background: #0b1628f2;
   color: #ffedce;
   border: 1px solid #d6b07273;
   box-shadow: 0 4px 12px #030e1b52;
-  backdrop-filter: blur(9px);
 }
 .map-hud {
   border-radius: 3px 18px 3px 18px;
@@ -1517,8 +1512,13 @@ select {
   }
 }
 @keyframes portal-breath {
+  from {
+    opacity: 0.84;
+    transform: scale(0.985);
+  }
   to {
-    filter: drop-shadow(0 0 17px #b57bfe) brightness(1.38);
+    opacity: 1;
+    transform: scale(1.03);
   }
 }
 .daybreak {

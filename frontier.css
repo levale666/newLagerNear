@@ -7011,3 +7011,57 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* v0.15ja: Smart Planner Tab 3 current formation reference card & position-swap arrows */
+.pl-move-pill {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 0.75em;
+  font-weight: 600;
+  background: #172e4a;
+  border: 1px solid #60a5fa66;
+  color: #bfdbfe;
+  white-space: nowrap;
+}
+.pl-move-pill.is-same {
+  background: #132539;
+  border-color: #3e5b7d;
+  color: #93aecb;
+}
+.pl-mini-slot.is-moved {
+  box-shadow: 0 0 0 1px #60a5fa88 inset;
+}
+.pl-move-arrow {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 0.72em;
+  font-weight: 700;
+  background: #153152;
+  border: 1px solid #60a5fa88;
+  color: #93c5fd;
+  line-height: 1.25;
+}
+.pl-current-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0a1626;
+  border: 1px dashed #47688d;
+  margin-top: 2px;
+}
+.pl-rank-badge.is-current {
+  background: #1c2f47;
+  border-color: #6b8db5;
+  color: #cfe0f5;
+}
+/* v0.15ja: CSS layout containment for map sidebar, tables & Forge */
+.map-side,
+.heroes-window,
+.k-table-wrap,
+.ig-grid {
+  contain: layout style;
+}
