@@ -1621,7 +1621,8 @@ export function kingdomsTurn(g, api) {
   const activeArmies = (g.armies || []).filter((a) => a.level > 0);
 
   // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
-  {
+  // Blocked during Age of Chaos (epoch === 3): humanity survives only in existing realms.
+  if (g.epoch !== 3) {
     const towns = allCities();
     const okOrigin = (pt) => {
       if (!valid(pt.x, pt.y, g)) return false;

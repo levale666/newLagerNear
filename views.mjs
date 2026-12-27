@@ -3386,8 +3386,8 @@ export function magicView(g, ui = {}) {
         title: t("Эпоха Хаоса", "Age of Chaos"),
         sub: t("Возвращение Пелены и обратный отсчёт", "Return of the Veil & countdown to ruin"),
         desc: t(
-          "Пелена вновь растёт, Разрывы открываются каждый день, а время мира пошло вспять к нулевому дню гибели. Лишь запечатав три волны порталов, можно спасти этот мир.",
-          "The Veil grows once more, Tears open daily, and world time runs backward toward collapse at day 0. Only sealing three portal waves can save this world.",
+          "Пелена вновь растёт, Разрывы открываются каждый день, новые королевства больше не возникают, а время мира пошло вспять к нулевому дню гибели. Лишь запечатав три волны порталов, можно спасти этот мир.",
+          "The Veil grows once more, Tears open daily, no new kingdoms emerge, and world time runs backward toward collapse at day 0. Only sealing three portal waves can save this world.",
         ),
         panel: (isCurrent) => {
           const pct = isCurrent ? Math.round((100 * portalClosed) / 6) : 100;
@@ -4100,10 +4100,15 @@ export function kingdomsView(g, ui) {
               "</td></tr>") +
           "</tbody></table></div>"
         : '<p class="counsel">' +
-          t(
-            "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
-            "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
-          ) +
+          (g.epoch === 3
+            ? t(
+                "В Эпоху Хаоса новые королевства не возникают. Последние державы человечества в этом мире пали.",
+                "In the Age of Chaos no new kingdoms emerge. The last human realms of this world have fallen.",
+              )
+            : t(
+                "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
+                "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
+              )) +
           "</p>";
 
   const isBlockade = rep >= 200;
@@ -4716,8 +4721,8 @@ export function guide(page = "basics") {
         "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
       ) +
       txt(
-        "Гегемон объявляет вечную войну. Если у него останется не больше одного города, начнётся Хаос. Во II и III эпохах Хаос может вызвать и призыв призраков на Алтаре. Дитя Пелены позволяет бесплатно уйти за Пелену из своего города.",
-        "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. A Child of the Veil grants free passage into the Shadow from your town.",
+        "Гегемон объявляет вечную войну. Если у него останется не больше одного города, начнётся Хаос. Во II и III эпохах Хаос может вызвать и призыв призраков на Алтаре. В Эпоху Хаоса новые свободные поселения и королевства больше не возникают — люди выживают лишь в уцелевших державах. Дитя Пелены позволяет бесплатно уйти за Пелену из своего города.",
+        "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. During the Age of Chaos no new free settlements or kingdoms emerge — humanity survives only in its remaining realms. A Child of the Veil grants free passage into the Shadow from your town.",
       ) +
       txt(
         "Закрытие Разрывов и спасение от Хаоса: если в Эпоху Хаоса начать битву с Пеленой (3 волны), все новые Разрывы получают таймер 1 000 ходов и остаются на карте даже после возвращения в Эпоху Королевств, а календарь продолжает идти вперёд с того дня, до которого успел откатиться. В любой эпохе стоящий на Разрыве на поверхности отряд со Священным оружием может «Разрушить разрыв» мгновенно (4 ч), а отряд с Дитя Пелены — «Закрыть портал» (4 ч), переведя его в 3-ходовое схлопывание.",
