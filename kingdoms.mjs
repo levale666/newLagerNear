@@ -1619,6 +1619,16 @@ export function kingdomsTurn(g, api) {
   );
   const activeSurfaceParties = surfaceParties.filter((q) => ablePartyIds.has(q.id));
   const activeArmies = (g.armies || []).filter((a) => a.level > 0);
+  const blockerCities = allCities().filter(
+    (c) => !(c.factionId > 0) && c.humans > 0 && (c.blockerLevel || 0) > 0,
+  );
+  const isBlockerZone = (pt) => {
+    for (let i = 0; i < blockerCities.length; i++) {
+      const bc = blockerCities[i];
+      if (distance(bc, pt) <= BORDER_RANGE + bc.blockerLevel) return true;
+    }
+    return false;
+  };
 
   // 2. Spawn 1 new Free Settlement on a free Plains tile with rich >= 8 (1.6-2.0), > 5 tiles from any city
   // Blocked during Age of Chaos (epoch === 3): humanity survives only in existing realms.
@@ -1633,6 +1643,7 @@ export function kingdomsTurn(g, api) {
       if (surfaceParties.some((q) => distance(q, pt) <= 3)) return false;
       if (surfaceMobs.some((e) => distance(e, pt) <= 3)) return false;
       if (activeArmies.some((a) => distance(a, pt) <= 3)) return false;
+      if (isBlockerZone(pt)) return false;
       return towns.every((c) => distance(c, pt) > 5);
     };
     let chosen = null;
@@ -1832,6 +1843,7 @@ export function kingdomsTurn(g, api) {
       if (s && s.type !== "tower" && s.type !== "ruins") return;
       if (partySet.has(ci) || mobSet.has(ci) || armySet.has(ci)) return;
       const pt = { x: nx, y: ny };
+      if (isBlockerZone(pt)) return;
       if ((fullSanctity || k.favor >= 100) && playerCities.some((pc) => distance(pc, pt) <= BORDER_RANGE))
         return;
       let minD = distances ? distances[ci] : Infinity;
@@ -2896,6 +2908,7 @@ export function kingdomsTurn(g, api) {
     const hit = Math.min(a.level, rawDef);
     targetCity.humans -= loss;
     a.level -= hit;
+    if (isPlayerCity && api.damageCityBlocker) api.damageCityBlocker(g, targetCity);
     if (!a.level && isPlayerCity) api.playerVictory(g, a);
     if (isPlayerCity && hit > 0) {
       for (const h of garrison(g, targetCity))

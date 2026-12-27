@@ -80,6 +80,7 @@ export {
   kingdomTitle,
   isAtWar,
   isHegemon,
+  BORDER_RANGE,
   unfinishedBattle,
   setWar,
   armyAt,
@@ -90,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16da";
+export const VERSION = "0.16ea";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1586,6 +1587,18 @@ const FAIL = {
   tearClosing: pair(
     "Разрыв уже закрывается (осталось не более 3 ходов).",
     "This Tear is already collapsing (3 turns or fewer remaining).",
+  ),
+  blockerEpoch: pair(
+    "Блокиратор доступен начиная с Эпохи Королевств (Эпохи II–IV).",
+    "The Blocker is available starting in the Age of Kingdoms (Ages II–IV).",
+  ),
+  blockerNetwork: pair(
+    "Город должен быть связан сетью дорог со всеми вашими поселениями на карте.",
+    "The settlement must be connected by the road network to all of your settlements on the map.",
+  ),
+  blockerBesieged: pair(
+    "Нельзя запустить Блокиратор, пока поселение находится под осадой.",
+    "Cannot start the Blocker while the settlement is under siege.",
   ),
   lastHero: pair(
     "Нельзя принести в жертву последнего героя экспедиции.",
@@ -4094,7 +4107,10 @@ export function toggleCityCapital(g, cityId) {
   if (!s) return refusal("city");
   if (s.hub) return refusal("incompatible");
   const next = !s.capital;
-  for (const c of cities(g)) c.capital = false;
+  for (const c of cities(g)) {
+    c.capital = false;
+    if (c.blockerActive) c.blockerActive = false;
+  }
   s.capital = next;
   const firstRedirect = next && !g.redirectTipSeen;
   if (firstRedirect) g.redirectTipSeen = true;
@@ -4114,6 +4130,7 @@ export function toggleCityHub(g, cityId) {
   const s = cities(g).find((c) => c.id === Number(cityId));
   if (!s) return refusal("city");
   if (s.capital) return refusal("incompatible");
+  if (s.blockerActive) s.blockerActive = false;
   s.hub = !s.hub;
   return done(
     g,
@@ -4145,6 +4162,99 @@ export function toggleCityMetropolis(g, cityId) {
       : "Capital status removed from " + s.name.en + ".",
     { kind: "build" },
   );
+}
+export function blockerNetworkState(g, city) {
+  const all = cities(g).filter((c) => c.humans > 0);
+  if (!city || !all.includes(city)) {
+    return { connected: false, reached: 0, total: all.length, missing: all };
+  }
+  if (all.length <= 1) {
+    return { connected: true, reached: all.length, total: all.length, missing: [] };
+  }
+  const visited = new Set([city.id]);
+  const queue = [city];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const nb of roadLinks(g, cur, all)) {
+      if (!visited.has(nb.id)) {
+        visited.add(nb.id);
+        queue.push(nb);
+      }
+    }
+  }
+  const missing = all.filter((c) => !visited.has(c.id));
+  return {
+    connected: missing.length === 0,
+    reached: visited.size,
+    total: all.length,
+    missing,
+  };
+}
+export function blockerState(g, city) {
+  const level = Math.max(0, city?.blockerLevel || 0);
+  const progress = Math.max(0, city?.blockerProgress || 0);
+  const need = level + 1;
+  const active = !!city?.blockerActive;
+  const radius = level > 0 ? BORDER_RANGE + level : 0;
+  const epochOk = (g?.epoch ?? 0) >= 1 || !!g?.finished;
+  const net = city ? blockerNetworkState(g, city) : { connected: false, reached: 0, total: 0, missing: [] };
+  const besieged = city ? isCityBesieged(g, city) : false;
+  return { level, progress, need, active, radius, epochOk, net, besieged };
+}
+export function toggleCityBlocker(g, cityId) {
+  if (!g || g.battle) return refusal("active");
+  if (!((g.epoch ?? 0) >= 1 || g.finished)) return refusal("blockerEpoch");
+  const s = cities(g).find((c) => c.id === Number(cityId) && c.humans > 0);
+  if (!s) return refusal("city");
+  if (s.blockerActive) {
+    s.blockerActive = false;
+    s.capital = false;
+    return done(
+      g,
+      "Строительство Блокиратора в «" + s.name.ru + "» поставлено на паузу.",
+      'Blocker construction in "' + s.name.en + '" paused.',
+      { kind: "build" },
+    );
+  }
+  if (isCityBesieged(g, s)) return refusal("blockerBesieged");
+  const net = blockerNetworkState(g, s);
+  if (!net.connected) return refusal("blockerNetwork");
+  for (const c of cities(g)) {
+    c.blockerActive = false;
+    c.capital = false;
+  }
+  s.hub = false;
+  s.capital = true;
+  s.blockerActive = true;
+  s.blockerLevel ??= 0;
+  s.blockerProgress ??= 0;
+  return done(
+    g,
+    "Блокиратор в «" + s.name.ru + "» запущен! Все ресурсы сети направляются сюда и сгорают в прогресс (+1 дн./ход).",
+    'Blocker started in "' + s.name.en + '"! All network supplies divert here and burn into progress (+1/day).',
+    { kind: "build" },
+  );
+}
+export function damageCityBlocker(g, city) {
+  if (!city || city.factionId > 0) return false;
+  const lv = city.blockerLevel || 0;
+  if (lv <= 0) return false;
+  city.blockerLevel = Math.max(0, lv - 1);
+  note(
+    g,
+    "Осада повредила Блокиратор в «" +
+      city.name.ru +
+      "»: уровень снижен до " +
+      city.blockerLevel +
+      (city.blockerLevel > 0 ? " (радиус " + (BORDER_RANGE + city.blockerLevel) + " кл.)." : "."),
+    'Siege damaged the Blocker in "' +
+      city.name.en +
+      '": level dropped to ' +
+      city.blockerLevel +
+      (city.blockerLevel > 0 ? " (radius " + (BORDER_RANGE + city.blockerLevel) + " tiles)." : "."),
+    "siege",
+  );
+  return true;
 }
 export function remoteRecruitCost(g, city) {
   const gold = Math.max(1, (g?.heroes?.length || 0)) * 1000;
@@ -5032,6 +5142,34 @@ function dawnCities(g, cityList, report, ctx) {
       ? ctx.playerCapital
       : null;
 
+  // Check active Blocker city (Epochs II-IV): must be connected to all living player towns and not besieged
+  const rawBlocker =
+    (g.epoch >= 1 || g.finished)
+      ? cityList.find((s) => !(s.factionId > 0) && s.humans > 0 && s.blockerActive) || null
+      : null;
+  let blockerRunning = null;
+  if (rawBlocker) {
+    if (activeCities.includes(rawBlocker)) {
+      const net = blockerNetworkState(g, rawBlocker);
+      if (!net.connected) {
+        rawBlocker.blockerActive = false;
+        rawBlocker.capital = false;
+        note(
+          g,
+          "Строительство Блокиратора в «" +
+            rawBlocker.name.ru +
+            "» поставлено на паузу: город не связан сетью дорог со всеми вашими поселениями.",
+          'Blocker construction in "' +
+            rawBlocker.name.en +
+            '" paused: the town is no longer linked by roads to all of your settlements.',
+          "build",
+        );
+      } else {
+        blockerRunning = rawBlocker;
+      }
+    }
+  }
+
   // Phase 1: Harvest
   const allCityTiles = new Set(cityList.filter((s) => s.humans > 0).map((s) => idx(s.x, s.y, g)));
   for (const s of activeCities) {
@@ -5074,7 +5212,7 @@ function dawnCities(g, cityList, report, ctx) {
   for (const s of activeCities) {
     const isPlayer = !(s.factionId > 0);
     const canUpgrade = isPlayer
-      ? !s.hub && (!ctx.playerCapital || s.capital)
+      ? !blockerRunning && !s.hub && (!ctx.playerCapital || s.capital)
       : true;
     if (!canUpgrade) continue;
     const routedOutRes = isPlayer && activeRouteTargets.has(s.id) ? s.route.resource : null;
@@ -5124,32 +5262,82 @@ function dawnCities(g, cityList, report, ctx) {
     }
   }
 
-  // Phase 3a: Custom resource routes for player cities
+  // Phase 3a: Custom resource routes for player cities (suspended while Blocker burns network supplies)
   const routedPairs = new Set();
-  for (const s of [...playerActive].sort((a, b) => a.id - b.id)) {
-    const targets = activeRouteTargets.get(s.id);
-    if (!targets?.length) continue;
-    const k = s.route.resource;
-    const raw = s.resourseCurrent[k] || 0;
-    const send = k === "food" && tile(g, s) === 0 ? Math.floor(raw * 0.75) : raw;
-    routedPairs.add(s.id + ":" + k);
-    for (const c of targets) routedPairs.add(c.id + ":" + k);
-    if (send <= 0) continue;
-    const base = Math.floor(send / targets.length);
-    const rem = send % targets.length;
-    recordSupply(g, s, k, -send, "route");
-    s.resourseCurrent[k] -= send;
-    for (let i = 0; i < targets.length; i++) {
-      const share = base + (i < rem ? 1 : 0);
-      if (share <= 0) continue;
-      recordSupply(g, targets[i], k, share, "route");
-      targets[i].resourseCurrent[k] += share;
+  if (!blockerRunning) {
+    for (const s of [...playerActive].sort((a, b) => a.id - b.id)) {
+      const targets = activeRouteTargets.get(s.id);
+      if (!targets?.length) continue;
+      const k = s.route.resource;
+      const raw = s.resourseCurrent[k] || 0;
+      const send = k === "food" && tile(g, s) === 0 ? Math.floor(raw * 0.75) : raw;
+      routedPairs.add(s.id + ":" + k);
+      for (const c of targets) routedPairs.add(c.id + ":" + k);
+      if (send <= 0) continue;
+      const base = Math.floor(send / targets.length);
+      const rem = send % targets.length;
+      recordSupply(g, s, k, -send, "route");
+      s.resourseCurrent[k] -= send;
+      for (let i = 0; i < targets.length; i++) {
+        const share = base + (i < rem ? 1 : 0);
+        if (share <= 0) continue;
+        recordSupply(g, targets[i], k, share, "route");
+        targets[i].resourseCurrent[k] += share;
+      }
     }
   }
 
   // Phase 3b: Logistics exchange (order-independent, excluding besieged towns & routed pairs)
   for (const [fid, pool] of activeByFaction.entries()) {
     const isPlayer = fid === 0;
+    if (isPlayer && blockerRunning) {
+      // Divert all resources from every connected player town into the Blocker and burn them
+      for (const c of pool) {
+        if (c === blockerRunning) continue;
+        for (const k of RES) {
+          const n = c.resourseCurrent[k] || 0;
+          if (n > 0) {
+            recordSupply(g, c, k, -n, "capital");
+            recordSupply(g, blockerRunning, k, n, "capital");
+            c.resourseCurrent[k] = 0;
+            blockerRunning.resourseCurrent[k] = (blockerRunning.resourseCurrent[k] || 0) + n;
+          }
+        }
+      }
+      for (const k of RES) {
+        const burned = blockerRunning.resourseCurrent[k] || 0;
+        if (burned > 0) {
+          recordSupply(g, blockerRunning, k, -burned, "upgrade");
+          blockerRunning.resourseCurrent[k] = 0;
+        }
+      }
+      blockerRunning.blockerProgress = (blockerRunning.blockerProgress || 0) + 1;
+      const need = (blockerRunning.blockerLevel || 0) + 1;
+      if (blockerRunning.blockerProgress >= need) {
+        blockerRunning.blockerLevel = (blockerRunning.blockerLevel || 0) + 1;
+        blockerRunning.blockerProgress = 0;
+        const rad = BORDER_RANGE + blockerRunning.blockerLevel;
+        note(
+          g,
+          "Блокиратор в «" +
+            blockerRunning.name.ru +
+            "» достиг ур. " +
+            blockerRunning.blockerLevel +
+            " (зона запрета стройки ИИ: " +
+            rad +
+            " кл.)!",
+          'Blocker in "' +
+            blockerRunning.name.en +
+            '" reached Lv. ' +
+            blockerRunning.blockerLevel +
+            " (AI no-build radius: " +
+            rad +
+            " tiles)!",
+          "build",
+        );
+      }
+      continue;
+    }
     if (isPlayer && ctx.playerCapital) {
       if (activeCapital) {
         const links = roadLinks(g, activeCapital, pool);
@@ -5568,6 +5756,7 @@ function siegeByMonster(g, e, siegeCity) {
   const hit = Math.min(e.level, effDef);
   siegeCity.humans -= loss;
   e.level -= hit;
+  if (isPlayerCity) damageCityBlocker(g, siegeCity);
   if (hit && def.length) {
     for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
   }
@@ -6112,6 +6301,7 @@ function endDay(g) {
       garrison,
       evacuateGovernors,
       postPrisonGuard,
+      damageCityBlocker,
     });
   }
   checkEpochTransitions(g);

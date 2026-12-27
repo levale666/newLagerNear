@@ -1977,10 +1977,11 @@ export function townView(g, ui) {
     cost = W.buildCost(g),
     rec = recruitmentCost(g.heroes, p.id),
     rawTab = ui.townTab,
+    hasEmpireTab = (g.epoch ?? 0) >= 1 || !!g.finished,
     tab =
       rawTab === "resources" && isLocal
         ? "resources"
-        : rawTab === "develop" || rawTab === "routes" || rawTab === "governors"
+        : rawTab === "develop" || rawTab === "routes" || rawTab === "governors" || (rawTab === "empire" && hasEmpireTab)
           ? rawTab
           : "manage";
   const routeBadge = s?.route?.targets?.length
@@ -1989,6 +1990,11 @@ export function townView(g, ui) {
   const govBadge = s
     ? " · " + W.governorsOf(s).length + "/" + W.governorSlots(s)
     : "";
+  const empBadge = s?.blockerActive
+    ? " · ▶" + (s.blockerLevel || 0)
+    : s?.blockerLevel > 0
+      ? " · " + s.blockerLevel
+      : "";
   return (
     '<main class="content-wrap town-window"><header class="town-head"><h2>' +
     esc(s ? W.siteName(s, lang) : t("Поселения", "Settlements")) +
@@ -2023,6 +2029,14 @@ export function townView(g, ui) {
       "star",
       tab === "governors" ? "primary" : "soft",
     ) +
+    (hasEmpireTab
+      ? btn(
+          "townTab:empire",
+          t("Империя", "Empire") + empBadge,
+          "flag",
+          tab === "empire" ? "primary" : "soft",
+        )
+      : "") +
     ib("nav:map", t("К карте", "Back to map"), "cross") +
     "</header>" +
     (tab === "resources"
@@ -2033,7 +2047,9 @@ export function townView(g, ui) {
           ? routesPanel(g, ui, s, list)
           : tab === "governors"
             ? governorsPanel(g, s)
-            : '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
+            : tab === "empire"
+              ? empirePanel(g, s, list)
+              : '<div class="two-cols"><section class="panel town-orders"><div class="section-title">' +
             icon("castle") +
             "<h2>" +
             t("На этой клетке", "At this location") +
@@ -2074,6 +2090,184 @@ export function townView(g, ui) {
                 "</p></div>") +
             "</section></div>") +
     "</main>"
+  );
+}
+
+function empirePanel(g, city, list) {
+  if (!city) {
+    return '<section class="panel"><p>' +
+      t("Сначала оснуйте поселение.", "Found a settlement first.") +
+      "</p></section>";
+  }
+  const select = list.length > 1
+    ? '<select aria-label="' + t("Поселение", "Settlement") + '" data-change="city">' +
+        options(
+          list.map((c) => [
+            c.id,
+            W.siteName(c, lang) +
+              (c.blockerActive
+                ? " · ▶ " + t("ур. ", "Lv. ") + (c.blockerLevel || 0)
+                : c.blockerLevel > 0
+                  ? " · " + t("Блокиратор ур. ", "Blocker Lv. ") + c.blockerLevel
+                  : ""),
+          ]),
+          city.id,
+        ) +
+      "</select>"
+    : "";
+  const bs = W.blockerState(g, city);
+  const pct = Math.min(100, Math.round((100 * bs.progress) / Math.max(1, bs.need)));
+  const otherActive = list.find((c) => c.id !== city.id && c.blockerActive);
+  const canStart = !g.battle && bs.epochOk && bs.net.connected && !bs.besieged;
+  const disabledReason = !bs.epochOk
+    ? t("Доступно в Эпохах II–IV.", "Available in Ages II–IV.")
+    : bs.besieged
+      ? t("Город под осадой.", "Town is under siege.")
+      : !bs.net.connected
+        ? t(
+            "Нужна единая сеть дорог со всеми поселениями (" + bs.net.reached + "/" + bs.net.total + ").",
+            "Requires a road network linking all settlements (" + bs.net.reached + "/" + bs.net.total + ").",
+          )
+        : "";
+  const missingNames = bs.net.missing
+    .slice(0, 4)
+    .map((c) => esc(W.siteName(c, lang)))
+    .join(", ");
+  const blockers = list.filter((c) => (c.blockerLevel || 0) > 0 || c.blockerActive);
+  const blockerListHtml = blockers.length
+    ? '<div class="ep-panel" style="margin-top:12px">' +
+      '<div class="ep-panel-head"><b>' +
+      t("Блокираторы вашей державы", "Your realm’s Blockers") +
+      "</b><span>" +
+      blockers.length +
+      "</span></div>" +
+      blockers
+        .map((c) => {
+          const lv = c.blockerLevel || 0;
+          const rad = lv > 0 ? W.BORDER_RANGE + lv : 0;
+          return (
+            '<div class="ep-kv"><span>' +
+            esc(W.siteName(c, lang)) +
+            (c.blockerActive ? " <b>(" + t("строится", "building") + ")</b>" : "") +
+            "</span><b>" +
+            t("ур. ", "Lv. ") +
+            lv +
+            (rad ? " · " + t("рад. ", "rad. ") + rad : "") +
+            "</b></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    : "";
+  return (
+    '<div class="two-cols"><section class="panel">' +
+    '<div class="section-title">' +
+    icon("flag") +
+    "<h2>" +
+    t("Империя · Блокиратор", "Empire · Blocker") +
+    "</h2></div>" +
+    select +
+    '<div class="ep-panel' + (bs.active ? " is-ok" : "") + '" style="margin-top:10px">' +
+    '<div class="ep-panel-head"><b>' +
+    esc(W.siteName(city, lang)) +
+    "</b><span>" +
+    (bs.active
+      ? t("Строится (+1/ход)", "Building (+1/day)")
+      : bs.level > 0
+        ? t("На паузе · активен", "Paused · active")
+        : t("Не построен", "Not built")) +
+    "</span></div>" +
+    '<div class="ep-kv"><span>' + t("Уровень Блокиратора", "Blocker level") + "</span><b>" + bs.level + "</b></div>" +
+    '<div class="ep-kv"><span>' + t("Зона запрета стройки ИИ", "AI no-build radius") + "</span><b>" +
+    (bs.radius ? bs.radius + " " + t("кл. (манхэттен)", "tiles (Manhattan)") : "—") +
+    "</b></div>" +
+    '<div class="ep-kv"><span>' + t("Прогресс до ур. " + (bs.level + 1), "Progress to Lv. " + (bs.level + 1)) + "</span><b>" +
+    bs.progress + " / " + bs.need + " " + t("дн.", "d") +
+    "</b></div>" +
+    '<div class="ep-bar"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="ep-kv" style="margin-top:6px"><span>' + t("Единая сеть дорог", "Unified road network") + "</span><b class=\"" +
+    (bs.net.connected ? "is-ok" : "") +
+    '">' +
+    (bs.net.connected
+      ? t("Да ✓ (", "Yes ✓ (") + bs.net.reached + "/" + bs.net.total + ")"
+      : t("Нет (", "No (") + bs.net.reached + "/" + bs.net.total + ")") +
+    "</b></div>" +
+    (!bs.net.connected && missingNames
+      ? '<small class="ep-note">' +
+        t("Вне сети: ", "Disconnected: ") +
+        missingNames +
+        (bs.net.missing.length > 4 ? "…" : "") +
+        "</small>"
+      : "") +
+    (otherActive && !bs.active
+      ? '<small class="ep-note">' +
+        t(
+          "Сейчас Блокиратор строится в «" + otherActive.name.ru + "» — запуск здесь поставит его на паузу.",
+          'A Blocker is currently building in "' + otherActive.name.en + '" — starting here will pause it.',
+        ) +
+        "</small>"
+      : "") +
+    "</div>" +
+    '<div style="margin-top:12px">' +
+    (() => {
+      const dis = bs.active ? !!g.battle : !canStart;
+      const title = bs.active
+        ? t("Поставить Блокиратор на паузу", "Pause Blocker")
+        : t("Запустить Блокиратор", "Start Blocker");
+      const desc = bs.active
+        ? t(
+            "Остановит сжигание ресурсов и вернёт обычное развитие сети; достигнутый уровень и прогресс сохранятся.",
+            "Stops burning supplies and resumes normal network upgrades; reached level and progress are preserved.",
+          )
+        : disabledReason ||
+          t(
+            "Перенаправит и сожжёт все ресурсы вашей сети ради +1 дня к Блокиратору. Автоулучшения всех городов остановятся.",
+            "Diverts and burns all supplies across your network for +1 Blocker day. All town auto-upgrades pause.",
+          );
+      const costLbl = bs.active ? t("пауза", "pause") : "+1 " + t("дн./ход", "d/turn");
+      return (
+        '<button type="button" class="action-card' +
+        (bs.active ? " priority" : "") +
+        (dis ? " unavailable" : "") +
+        '" data-act="cityBlocker:' +
+        city.id +
+        '"' +
+        (dis ? ' disabled aria-disabled="true"' : "") +
+        '><span class="action-ic">' +
+        icon("flag", 22) +
+        '</span><span class="action-name"><b>' +
+        esc(title) +
+        "</b><small>" +
+        esc(desc) +
+        '</small></span><span class="cost">' +
+        esc(costLbl) +
+        "</span></button>"
+      );
+    })() +
+    "</div></section>" +
+    '<section class="panel"><div class="section-title">' +
+    icon("shield") +
+    "<h2>" +
+    t("Правила Блокиратора", "Blocker rules") +
+    "</h2></div>" +
+    "<p>" +
+    t(
+      "Блокиратор 1+ уровня запрещает ИИ-королевствам основывать новые города и появляться Свободным поселениям в манхэттенском радиусе 5 + уровень.",
+      "A Lv. 1+ Blocker prevents AI kingdoms from founding new towns and blocks Free Settlements from spawning within Manhattan radius 5 + level.",
+    ) +
+    "</p><p>" +
+    t(
+      "Для роста на уровень N требуется N дней. Во время строительства город должен быть связан сетью дорог со всеми вашими городами, а все ресурсы сети сгорают без улучшений.",
+      "Reaching level N requires N days. While building, the town must be road-linked to every player town, and all network supplies burn without upgrading.",
+    ) +
+    "</p><p>" +
+    t(
+      "Любая осада этого города (даже слабым монстром или армией) снижает уровень Блокиратора на 1 (прогресс сохраняется). Уничтожение города снимает его эффект полностью.",
+      "Any siege on this town (even a weak monster or army) drops the Blocker by 1 level (progress is kept). Losing the town destroys its effect completely.",
+    ) +
+    "</p>" +
+    blockerListHtml +
+    "</section></div>"
   );
 }
 
@@ -4738,6 +4932,8 @@ export function guide(page = "basics") {
         "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.") +
     txt("Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, либо игрок владеет более 60% всех городов карты (от 10 городов), все остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля лидера не упадёт ниже 40%. Уничтожение любого королевства игроком или его призраками добавляет +10% мирового недоверия.",
         "Protectorates & Anti-Hegemony Coalition: when a realm below 1,500 population capitulates to multiple strong claimants, its towns are partitioned by nearest claimant town. Whenever an AI Empire (10,000+) exceeds 60% of all AI realm population, or the player controls over 60% of all map towns (minimum 10 towns), all other kingdoms (1,500+) cease fighting one another — even across touching borders — and form a united Coalition at war with that hegemon while still absorbing minor settlements (< 1,500). The Coalition holds until the target’s share drops below 40%. Destroying any kingdom (by player assault or player ghosts) adds +10% world distrust.") +
+    txt("Блокиратор (вкладка поселения «Империя», Эпохи II–IV): направляет все ресурсы единой сети дорог игрока в выбранный город и сжигает их без улучшений (+1 день к прогрессу за ход; для уровня N нужно N дней с обнулением при росте). Блокиратор ур. 1+ запрещает ИИ-королевствам строить новые города и появляться Свободным поселениям в манхэттенском радиусе 5 + уровень. Стройку можно ставить на паузу; любая осада города снижает уровень Блокиратора на 1 (прогресс сохраняется), а гибель города уничтожает его эффект.",
+        "Blocker (settlement «Empire» tab, Ages II–IV): diverts and burns all supplies of your unified road network in the chosen town without upgrades (+1 day/turn; reaching level N requires N days, resetting on level-up). A Lv. 1+ Blocker forbids both AI kingdom colony expansion and new Free Settlement spawns within Manhattan radius 5 + level. Construction can be paused; any siege on the town lowers its Blocker by 1 level (keeping progress), and losing the town removes its effect.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")

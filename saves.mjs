@@ -39,6 +39,9 @@ function packSite(s) {
   if (s.hub) o.hub = true;
   if (s.capital) o.capital = true;
   if (s.metropolis) o.metropolis = true;
+  if (s.blockerLevel) o.blockerLevel = s.blockerLevel;
+  if (s.blockerProgress) o.blockerProgress = s.blockerProgress;
+  if (s.blockerActive) o.blockerActive = true;
   if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
     o.route = { resource: s.route.resource, targets: [...s.route.targets] };
   }
@@ -71,6 +74,9 @@ function unpackSite(s) {
     capital: !!s.capital,
     metropolis: !!s.metropolis,
   };
+  if (s.blockerLevel) out.blockerLevel = s.blockerLevel;
+  if (s.blockerProgress) out.blockerProgress = s.blockerProgress;
+  if (s.blockerActive) out.blockerActive = true;
   if (s.route?.resource && Array.isArray(s.route.targets) && s.route.targets.length) {
     out.route = { resource: s.route.resource, targets: [...s.route.targets] };
   }
@@ -539,6 +545,9 @@ function validImport(g) {
         RES.some(k=>c.resourseNeed[k] <= 0)) return false;
     if (c.governors !== undefined && (!Array.isArray(c.governors) || !entities(c.governors) ||
         !c.governors.every(h => unit(h) && h.groupId === 0))) return false;
+    if (c.blockerLevel !== undefined && !number(c.blockerLevel, 10000)) return false;
+    if (c.blockerProgress !== undefined && !number(c.blockerProgress, 100000)) return false;
+    if (c.blockerActive !== undefined && typeof c.blockerActive !== "boolean") return false;
     c.policy = cityPolicy(c);
     if (c.capital) c.hub = false;
   }

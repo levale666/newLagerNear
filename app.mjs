@@ -2650,6 +2650,15 @@ function action(value) {
       }
       return;
     }
+    case "cityBlocker": {
+      const cid = Number(arg);
+      if (showResult(W.toggleCityBlocker(g, cid))) {
+        ui.cityId = cid;
+        persist();
+        render();
+      }
+      return;
+    }
     case "remoteRecruit": {
       const cid = Number(arg);
       const r = W.remoteRecruit(g, cid);
