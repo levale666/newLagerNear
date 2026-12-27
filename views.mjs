@@ -2362,34 +2362,77 @@ export function cityDetail(g, c) {
 }
 export function altarCost(g, cityId, amount) {
   const q = W.ghostQuote(g, cityId, amount);
-  const risk = (q.risk * 100).toLocaleString(lang, { maximumFractionDigits: 3 });
   const fmt = n => n.toLocaleString(lang);
-  return '<div class="altar-price"><span>' + t("Души", "Souls") + ' <b>−' + fmt(amount) +
-    '</b></span><span>' + t("Жители", "Residents") + ' <b>−' + fmt(amount) +
+  const risk = g.epoch === 1 || g.epoch === 2
+    ? '<span class="altar-risk">' + t("Риск Хаоса", "Chaos risk") + ' <b>' +
+      (q.risk * 100).toLocaleString(lang, { maximumFractionDigits: 3 }) + '%</b></span>'
+    : "";
+  const cost = Number.isSafeInteger(amount) && amount > 0 ? "−" + fmt(amount) : "—";
+  return '<div class="altar-price"><span>' + t("Души", "Souls") + ' <b>' + cost +
+    '</b></span><span>' + t("Жители", "Residents") + ' <b>' + cost +
     '</b></span><span>' + t("Недоверие", "Distrust") + ' <b>+' + q.rep +
-    '%</b></span><span>' + t("Риск Хаоса", "Chaos risk") + ' <b>' + risk + '%</b></span></div>' +
+    '%</b></span>' + risk + '</div>' +
     btn("summonGhosts", t("Призвать призраков", "Summon ghosts"), "skull", "primary full", q.ok ? "" : "disabled");
 }
 
+// Use the same terrain and development variants as the surface map.
+function altarTownIcon(g, city) {
+  const type = W.tile(g, city), stage = W.townStage(city);
+  if (W.metropolisRadius(city) > 0) return '<img class="altar-town-art" src="assets/capital-city.webp" alt="">';
+  const early = stage < 3;
+  const sheet = early ? Math.floor(type / 3) : stage === 4 ? 2 : stage === 3 ? 3 : 4;
+  const x = (early ? stage : type % 3) * 50;
+  const y = early ? (type % 3) * 50 : Math.floor(type / 3) * 100;
+  return '<span class="altar-town-art" aria-hidden="true" style="background-image:url(assets/towns-' +
+    sheet + '.webp);background-size:300% ' + (early ? 300 : 200) + '%;background-position:' + x + '% ' + y + '%"></span>';
+}
+
+function altarCity(g, ui, towns) {
+  const army = W.activeArmy(g);
+  const p = army ? W.armyParties(g, army)[0] : W.party(g);
+  const surface = (ui.peekPlane ?? p.plane) !== 1;
+  const at = pos => pos && towns.find(c => !W.distance(c, pos));
+  return towns.find(c => c.id === ui.altarCity) ||
+    (surface && at(ui.cell)) || (!W.isShadow(p) && at(p)) || null;
+}
+
 function altarView(g, ui) {
-  const towns = W.cities(g).sort((a,b) => b.humans - a.humans);
-  const city = towns.find(c => c.id === ui.altarCity) || towns[0];
-  const max = W.ghostQuote(g, city?.id, W.GHOST_MIN).max;
+  const towns = W.cities(g).sort((a,b) =>
+    (ui.altarAscending ? a.humans - b.humans : b.humans - a.humans) || a.id - b.id);
+  const city = altarCity(g, ui, towns);
+  const min = W.GHOST_MIN;
+  const max = W.ghostQuote(g, city?.id, min).max;
   const fmt = n => n.toLocaleString(lang);
-  const options = towns.map(c => '<option value="' + c.id + '"' + (c === city ? " selected" : "") +
-    '>' + esc(c.name[lang]) + ' · ' + c.x + ', ' + c.y + ' · ' + fmt(c.humans) + '</option>').join("");
-  return '<div class="altar-wrap"><section class="altar-panel"><div class="altar-art">' +
-    '<img src="assets/ghost-army.webp" alt=""></div><div class="altar-form"><div class="altar-head"><h3>' +
-    t("Армия призраков", "Ghost army") + '</h3>' + ib("guide:ghosts", t("Правила", "Rules"), "book") +
-    '</div>' + (city ? '<label>' + t("Поселение · жители", "Settlement · population") +
-    '<select data-change="altarCity">' + options + '</select></label><label>' +
-    t("Сила", "Strength") + ' · ' + t("мин. ", "min. ") + W.GHOST_MIN + ' · ' + t("доступно ", "available ") + fmt(max) +
-    '<input type="number" data-ghost-amount min="' + W.GHOST_MIN + '" max="' + max + '" value="' + W.GHOST_MIN + '"></label>' +
-    '<input type="range" aria-label="' + t("Сила", "Strength") + '" data-ghost-range min="' + W.GHOST_MIN +
-    '" max="' + Math.max(max,W.GHOST_MIN) + '" value="' + W.GHOST_MIN + '"' + (max <= W.GHOST_MIN ? " disabled" : "") +
-    '><div data-altar-cost>' + altarCost(g,city.id,W.GHOST_MIN) + '</div>' :
-    '<p>' + t("Для призыва нужно своё поселение.", "You need a settlement to summon ghosts.") + '</p>') +
-    '</div></section>' + (g.ghosts?.length ? '<h3>' + t("Призраки на карте", "Ghosts on the map") +
+  const amount = Math.min(max, Math.max(min, ui.altarAmount || min));
+  const cards = towns.map(c =>
+    '<button type="button" class="altar-town" data-act="altarTown:' + c.id + '" aria-pressed="' + (c === city) + '">' +
+    altarTownIcon(g, c) + '<span><b>' + esc(c.name[lang]) + '</b><small>' + icon("people", 14) +
+    fmt(c.humans) + '</small></span></button>').join("");
+  const title = city ? esc(city.name[lang]) : towns.length
+    ? t("Выберите поселение", "Choose a settlement") : t("Нет своих поселений", "No settlements of your own");
+  const controls = max < min
+    ? '<p class="altar-short">' + t("Для призыва нужно хотя бы 100 душ и 101 житель.", "You need at least 100 souls and 101 residents.") + '</p>'
+    : '<div class="altar-controls"><label for="ghost-amount">' + t("Сила армии", "Army strength") +
+      '</label><div class="altar-stepper">' + btn("altarStep:-100", "−100") +
+      '<input type="number" id="ghost-amount" data-ghost-amount step="100" min="' + min +
+      '" max="' + max + '" value="' + amount + '">' + btn("altarStep:100", "+100") +
+      btn("altarStep:max", t("Макс.", "Max")) + '</div>' +
+      '<input type="range" aria-label="' + t("Сила армии", "Army strength") +
+      '" data-ghost-range step="100" min="' + min + '" max="' + (Math.floor(max / 100) * 100) +
+      '" value="' + amount + '"' + (max < 200 ? " disabled" : "") + '>' +
+      '<div class="altar-bounds"><span>' + fmt(min) + '</span><span>' + t("Доступно ", "Available ") + fmt(max) +
+      '</span></div></div><div data-altar-cost>' + altarCost(g,city.id,amount) + '</div>';
+  return '<div class="altar-wrap"><section class="altar-panel">' +
+    '<img class="altar-art" src="assets/ghost-army.webp" alt="">' +
+    '<div class="altar-head"><div><div class="eyebrow">' + t("Армия призраков", "Ghost army") +
+    '</div><h3>' + title + (city ? '<small>' + icon("people",16) + fmt(city.humans) + '</small>' : "") +
+    '</h3></div>' + ib("guide:ghosts", t("Правила", "Rules"), "book") + '</div>' +
+    (city ? '<div class="altar-form" data-altar-city="' + city.id + '">' + controls + '</div>' : '') +
+    '</section>' + (towns.length ? '<div class="altar-list-head"><h3>' +
+    t("Поселения", "Settlements") + ' · ' + towns.length + '</h3>' +
+    btn("altarSort", t("Население", "Population") + (ui.altarAscending ? " ↑" : " ↓"), "", "soft tiny-btn") +
+    '</div><div class="altar-towns">' + cards + '</div>' : '') +
+    (g.ghosts?.length ? '<h3>' + t("Призраки на карте", "Ghosts on the map") +
     '</h3><div class="altar-roster">' + g.ghosts.map(u => btn("focusGhost:" + u.id,
       fmt(u.level) + ' · (' + u.x + ', ' + u.y + ')', "compass")).join("") + '</div>' : '') + '</div>';
 }
@@ -2415,20 +2458,29 @@ function ghostControls(g, sel, p, peeking) {
     '</section>';
 }
 
-export function ghostRules() {
-  return '<p>' + t(
-    "Выберите своё поселение. За единицу силы Алтарь заберёт одну душу и одного жителя. Минимум 100 силы. В городе должен остаться хотя бы один житель.",
-    "Choose one of your towns. Each point of strength costs one soul and one resident. Summon at least 100 strength and leave at least one resident."
-  ) + '</p><p>' + t(
-    "В конце дня призраки делают бесплатный шаг к ближайшему чужому городу или армии, даже если вы в мире. Они сражаются как монстры, игнорируют вас и других монстров. На одной клетке армии призраков объединяются.",
-    "Each day ends with a free step toward the nearest foreign town or army, even during peace. Ghosts fight like monsters, ignore you and other monsters, and merge with other ghosts on the same tile."
-  ) + '</p><p>' + t(
-    "Выберите призраков на карте или на Алтаре. Один раз в день стрелкой можно приказать им пройти ещё одну клетку или атаковать. Приказ сразу расходует столько душ, какова текущая сила армии.",
-    "Select ghosts on the map or at the Altar. Once per day, click an arrow to move one extra tile or attack. The order immediately costs one soul per point of current strength."
-  ) + '</p><p>' + t(
-    "Каждый призыв даёт +1% недоверия и ещё +1% за каждую начатую тысячу силы. Во II и III эпохах каждый призыв отдельно рискует вызвать Хаос. При силе 1 000 шанс равен 1%, при 100 000 и выше Хаос неизбежен.",
-    "Each summon adds 1% distrust plus 1% per started thousand strength. In ages II and III, each summon independently risks triggering Chaos. At 1,000 strength the chance is 1%. At 100,000 or more it is certain."
-  ) + '</p>';
+export function ghostRules(guide = false, showRisk = true) {
+  const items = [
+    t("100 душ + 100 жителей = 100 силы. Это минимум.", "100 souls + 100 residents = 100 strength. This is the minimum."),
+    t("В конце дня — шаг к ближайшей чужой армии или городу. Даже в мирное время.",
+      "At day’s end, ghosts advance on the nearest foreign army or town, even in peacetime."),
+    t("Призраки не трогают вас и монстров. Две армии призраков на одной клетке объединяются.",
+      "Ghosts ignore you and monsters. Ghost armies on the same tile merge."),
+    t("Выберите армию на карте. Стрелка даёт ещё один шаг или атаку раз в день.",
+      "Select an army on the map. Use an arrow for one extra step or attack per day."),
+    t("Приказ стоит столько душ, сколько силы у армии.",
+      "An order costs one soul per point of current strength."),
+  ];
+  if (showRisk) items.push(t("Во II и III эпохах призыв на 1 000 силы даёт 1% риска Хаоса.",
+    "In ages II and III, summoning 1,000 strength carries a 1% risk of Chaos."));
+  if (guide) items.push(
+    t("В городе остаётся хотя бы один житель. Призраки сражаются по правилам монстров.",
+      "At least one resident stays in town. Ghosts fight by monster rules."),
+    t("Недоверие растёт на 1% за призыв и ещё на 1% за каждую начатую тысячу силы.",
+      "Distrust rises by 1% per summon plus 1% per thousand strength, rounded up."),
+    t("Во II и III эпохах шанс рассчитывается отдельно для каждого призыва. При силе от 100 000 Хаос неизбежен.",
+      "In ages II and III, each summon rolls separately. At 100,000 strength or more, Chaos is certain.")
+  );
+  return '<ul class="ghost-rules">' + items.map(item => '<li>' + item + '</li>').join("") + '</ul>';
 }
 export function magicView(g, ui = {}) {
   const p = W.party(g),
@@ -4600,7 +4652,7 @@ export function guide(page = "basics") {
         "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
         "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
       );
-  if (page === "ghosts") body = ghostRules();
+  if (page === "ghosts") body = ghostRules(true);
   if (page === "capture")
     body =
       txt(

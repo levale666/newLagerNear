@@ -384,6 +384,10 @@ function navigation(view, top = true) {
     if (wasHeroes) syncHeroes();
     return;
   }
+  if (view === "magic" && ui.view !== "magic") {
+    ui.altarCity = ui.view === "town" ? ui.cityId : null;
+    ui.altarAmount = null;
+  }
   ui.view = view;
   if (view === "map" && g && !ui.cell) {
     ui.cell = { x: W.party(g).x, y: W.party(g).y };
@@ -481,6 +485,13 @@ function render() {
             }[ui.view] || mapView
           )(g, ui);
     screen.innerHTML = shell(g, ui, bodyHtml);
+    if (ui.view === "magic" && ui.veilTab === "altar") {
+      const list = screen.querySelector(".altar-towns");
+      const selected = list?.querySelector('[aria-pressed="true"]');
+      if (selected && selected.offsetTop + selected.offsetHeight > list.clientHeight) {
+        list.scrollTop = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+      }
+    }
     if (ui.view === "map") {
       setInspect(ui.cell);
       mountMap(document.querySelector("#world-map"), g, {
@@ -1917,7 +1928,7 @@ function drawDialog() {
     }
     case "ghostHelp":
       title = t("Алтарь и призраки", "Altar and ghosts");
-      body = ghostRules();
+      body = ghostRules(false, g.epoch === 1 || g.epoch === 2);
       break;
     case "epochEvent": {
       if (!ui.epochEvent) {
@@ -2244,6 +2255,15 @@ function autoMembers() {
     .slice(0, count)
     .map((h) => h.id);
 }
+function changeAltarStrength(step) {
+  const amount = screen.querySelector("[data-ghost-amount]");
+  if (!amount) return;
+  const limit = Number(amount.max);
+  const value = step === "max" ? limit : (amount.valueAsNumber || 0) + Number(step);
+  amount.value = Math.min(limit, Math.max(W.GHOST_MIN, value));
+  amount.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 function action(value) {
   const [key, arg, extra, extra2] = value.split(":");
   if (key === "exportSave" && g) {
@@ -2831,13 +2851,34 @@ function action(value) {
     case "newExpedition":
       modal("reset");
       return;
+    case "altarTown": {
+      const list = screen.querySelector(".altar-towns");
+      const top = list?.scrollTop || 0;
+      ui.altarCity = Number(arg);
+      render();
+      const next = screen.querySelector(".altar-towns");
+      if (next) {
+        next.scrollTop = top;
+        next.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    case "altarSort":
+      ui.altarAscending = !ui.altarAscending;
+      render();
+      screen.querySelector(".altar-towns").scrollTop = 0;
+      return;
+    case "altarStep":
+      changeAltarStrength(arg);
+      return;
     case "summonGhosts": {
-      const city = screen.querySelector('[data-change="altarCity"]');
+      const city = screen.querySelector("[data-altar-city]");
       const amount = screen.querySelector("[data-ghost-amount]");
       if (!city || !amount) return;
-      const r = W.summonGhosts(g, Number(city.value), amount.valueAsNumber);
+      const r = W.summonGhosts(g, Number(city.dataset.altarCity), amount.valueAsNumber);
       if (!showResult(r)) return;
-      ui.altarCity = Number(city.value);
+      ui.altarCity = Number(city.dataset.altarCity);
+      ui.altarAmount = null;
       render();
       if (r.epochEvent) {
         ui.epochEvent = r.epochEvent;
@@ -4084,6 +4125,11 @@ dialog.addEventListener("cancel", (e) => {
   close();
   scheduleCombat();
 });
+screen.addEventListener("wheel", e => {
+  if (e.ctrlKey || e.metaKey || !e.deltaY || !e.target.matches("[data-ghost-amount], [data-ghost-range]")) return;
+  e.preventDefault();
+  changeAltarStrength(e.deltaY < 0 ? 100 : -100);
+}, { passive: false });
 document.addEventListener("input", (e) => {
   const input = e.target;
   if (input.matches("[data-ghost-amount], [data-ghost-range]")) {
@@ -4091,8 +4137,9 @@ document.addEventListener("input", (e) => {
     const slider = screen.querySelector("[data-ghost-range]");
     if (input === slider) amount.value = slider.value;
     else slider.value = amount.value;
-    const cityId = Number(screen.querySelector('[data-change="altarCity"]').value);
-    screen.querySelector("[data-altar-cost]").innerHTML = altarCost(g, cityId, amount.valueAsNumber || 0);
+    const cityId = Number(amount.closest("[data-altar-city]").dataset.altarCity);
+    ui.altarAmount = amount.valueAsNumber || 0;
+    screen.querySelector("[data-altar-cost]").innerHTML = altarCost(g, cityId, ui.altarAmount);
     return;
   }
   if (input.hasAttribute("data-land-threshold")) {
@@ -4157,11 +4204,6 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const c = e.target,
     k = c.dataset.change;
-  if (k === "altarCity") {
-    ui.altarCity = Number(c.value);
-    render();
-    return;
-  }
   if (c.id === "save-file") {
     readFile(c.files[0]);
     c.value = "";

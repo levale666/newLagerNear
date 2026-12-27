@@ -7020,7 +7020,8 @@
   border-color: #73dec9;
   color: #baffef;
 }
-.altar-wrap { width: 100%; max-width: 880px; margin: 10px auto; }
+.veil-window:has(.altar-wrap) { width: min(1280px, 100%); }
+.altar-wrap { width: 100%; margin: 0 auto; }
 .altar-panel, .ghost-orders {
   display: grid;
   align-items: center;
@@ -7030,26 +7031,70 @@
   border: 1px solid #397471;
   border-radius: 12px;
 }
-.altar-panel { grid-template-columns: minmax(160px, 2fr) minmax(0, 3fr); }
-.altar-art img { width: 100%; filter: drop-shadow(0 6px 12px #53f1de30); }
-.altar-form, .altar-form label, [data-altar-cost] { display: grid; gap: 10px; min-width: 0; }
-.altar-form label { gap: 5px; font-size: .95em; color: #b3d8d6; }
-.altar-head, .altar-roster, .ghost-arrows { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.altar-head { justify-content: space-between; }
-.altar-head h3, .altar-wrap > h3 { color: #a3f3dd; margin: 12px 0; }
-.altar-form input, .altar-form select { width: 100%; min-width: 0; accent-color: #74e3bf; }
-.altar-form select, .altar-form input[type="number"] {
-  background: #0b1728;
-  color: #fff;
-  font: inherit;
-  border: 1px solid #496379;
-  border-radius: 6px;
-  padding: 9px;
+.altar-panel {
+  grid-template-columns: clamp(112px, 14vw, 184px) minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 12px;
+  padding: 16px 24px;
 }
-.altar-price { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px 14px; }
+.altar-panel:has(.altar-form) .altar-art { grid-row: span 2; }
+.altar-art { width: 100%; max-height: 175px; object-fit: contain; filter: drop-shadow(0 6px 12px #53f1de30); }
+.altar-head, .altar-list-head, .altar-roster, .ghost-arrows, .altar-head h3, .altar-bounds {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.altar-head, .altar-list-head, .altar-bounds { justify-content: space-between; }
+.altar-wrap h3 { color: #a3f3dd; margin: 14px 0; }
+.altar-head h3 { font-size: 1.65em; gap: 6px 18px; margin: 3px 0 0; overflow-wrap: anywhere; }
+.altar-head h3 small, .altar-town small {
+  display: inline-flex; gap: 6px; align-items: center; color: #ffe1a6;
+  font: 600 1rem/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.altar-form { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: center; }
+.altar-controls, [data-altar-cost] { display: grid; gap: 8px; min-width: 0; }
+.altar-controls label, .altar-bounds, .altar-short { color: #b9d8dc; }
+.altar-short { grid-column: 1 / -1; margin: 0; }
+.altar-bounds { font-size: .88em; }
+.altar-stepper { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; }
+.altar-stepper button { padding: 7px 12px; font-variant-numeric: tabular-nums; }
+.altar-controls input { width: 100%; min-width: 0; accent-color: #74e3bf; margin: 0; }
+.altar-controls input[type="number"] {
+  background: #0b1728; color: #fff; font: inherit; font-weight: 650; text-align: center;
+  border: 1px solid #496379; border-radius: 6px; padding: 7px 4px;
+}
+.altar-price { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
 .altar-price span { display: flex; justify-content: space-between; flex-wrap: wrap; color: #cddceb; }
 .altar-price b { color: #ffdaa0; overflow-wrap: anywhere; }
-.altar-price span:last-child b { color: #ff9dae; }
+.altar-price .altar-risk b { color: #ff9dae; }
+.altar-towns {
+  position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  max-height: clamp(240px, 41vh, 550px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 3px 6px 3px 3px;
+}
+.altar-town {
+  display: flex; gap: 10px; align-items: center; min-width: 0; padding: 8px;
+  color: #e0edf8; background: #101f34; border: 1px solid #344960; border-radius: 8px;
+  text-align: left; font: inherit; cursor: pointer;
+}
+.altar-town:hover { background: #1c354a; border-color: #81bfc1; }
+.altar-town[aria-pressed="true"] { background: #123c40; border-color: #74e3bf; box-shadow: inset 3px 0 #74e3bf; }
+.altar-town[aria-pressed="true"] b { color: #a3f3dd; }
+.altar-town-art { display: block; width: 54px; height: 54px; flex: none; background-repeat: no-repeat; object-fit: contain; }
+.altar-town b { display: block; line-height: 1.15; overflow-wrap: anywhere; }
+.altar-town small { margin-top: 5px; font-size: .88em; color: #f0d3a0; }
+.ghost-rules { margin: 0; padding-left: 1.35em; display: grid; gap: .7em; line-height: 1.4; }
+.ghost-rules li::marker { color: #74e3bf; }
+.ghost-rules li:first-child { font-weight: 700; color: #ffdaa0; }
+@media (max-width: 1050px) {
+  .altar-towns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .altar-panel { grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .altar-panel:has(.altar-form) .altar-art { grid-row: auto; }
+  .altar-form { grid-column: 1 / -1; gap: 16px; }
+  .altar-stepper button { padding: 7px 6px; }
+}
+@media (max-width: 820px) {
+  .altar-towns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .altar-form { grid-template-columns: minmax(0, 1fr); }
+}
 .ghost-orders { padding: 9px; grid-template-columns: 58px 1fr; gap: 6px; }
 .ghost-orders img { width: 58px; }
 .ghost-orders b { color: #a3f3dd; }
@@ -7062,7 +7107,15 @@
   .veil-tabs:has(.veil-tab-altar) .veil-tab { padding: 7px 3px; font-size: .88em; justify-content: center; }
   .veil-window-body:has(.altar-wrap) { padding: 8px; }
   .altar-wrap { margin: 0; }
-  .altar-panel { grid-template-columns: 1fr; gap: 0; padding: 12px; }
-  .altar-art img { display: block; width: 76px; margin: auto; }
-  .altar-price { grid-template-columns: 1fr; }
+  .altar-panel { grid-template-columns: 54px minmax(0, 1fr); padding: 10px; }
+  .altar-head { flex-wrap: nowrap; }
+  .altar-head h3 { font-size: 1.25em; }
+  .altar-head h3 small { font-size: .83rem; }
+  .altar-price { gap: 5px 12px; font-size: .88em; }
+  .altar-town { gap: 5px; padding: 6px; font-size: .88em; }
+  .altar-town-art { width: 36px; height: 36px; }
+  .altar-town small { font-size: .78rem; }
+  .altar-stepper { gap: 3px; }
+  .altar-stepper button { font-size: .85em; padding: 6px 4px; }
+  .altar-towns { gap: 5px; }
 }
