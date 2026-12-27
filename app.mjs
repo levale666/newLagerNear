@@ -435,9 +435,14 @@ function updateMap(key, resetHeroesScroll = false) {
   fragment.innerHTML = shell(g, ui, currentMap());
   const side = screen.querySelector(".map-side");
   const scroll = side.scrollTop;
-  side.replaceChildren(
-    ...fragment.content.querySelector(".map-side").childNodes,
-  );
+  const nextSide = fragment.content.querySelector(".map-side");
+  const keepCompanies = key === "ghostStep" || nextSide.querySelector(".ghost-orders");
+  const companyScroll = keepCompanies && side.querySelector("#company-choice")?.scrollTop;
+  side.replaceChildren(...nextSide.childNodes);
+  if (companyScroll) {
+    const companies = side.querySelector("#company-choice");
+    if (companies) companies.scrollTop = companyScroll;
+  }
   side.scrollTop = ["move", "build", "end"].includes(key) ? 0 : scroll;
   for (const selector of [".status-set", ".day-actions", ".map-hud", ".map-tools"]) {
     const cur = screen.querySelector(selector);
@@ -662,7 +667,6 @@ function pickCell(c, inspect) {
     ui.full = false;
     setCell(c);
     updateMap();
-    screen.querySelector(".map-side").scrollTop = 0;
     return;
   }
   if (!shadow && !g.seen[W.idx(c.x, c.y, g)]) {
@@ -2898,14 +2902,11 @@ function action(value) {
       navigation("map");
       return;
     }
-    case "walkGhostTile":
-      if (ui.cell && g.ghosts?.some(u => !W.distance(ui.cell,u))) walk(ui.cell);
-      return;
     case "ghostStep": {
       const r = W.stepGhost(g, Number(arg), Number(extra), Number(extra2));
       if (!showResult(r)) return;
-      setCell(r.unit, true);
-      updateMap("move");
+      setCell(r.unit);
+      updateMap("ghostStep");
       if (g.pendingEpochEvent) {
         ui.epochEvent = g.pendingEpochEvent;
         delete g.pendingEpochEvent;

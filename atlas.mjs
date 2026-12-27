@@ -1303,6 +1303,7 @@ export function mountMap(canvas, g, events) {
     if (
       reset ||
       (key === "move" && revealOverview(party(g))) ||
+      (key === "ghostStep" && revealOverview(selected)) ||
       (["build", "tower", "upgradeTower", "end"].includes(key) && revealOverview())
     ) {
       resetLand(!reset && !reduced.matches);
@@ -2036,12 +2037,12 @@ export function mountMap(canvas, g, events) {
       if (anchor)
         ring(x, y + scale * 0.26, scale * 0.54, "#ff7a59", "#ff4a2a28", 0.45);
       const bob =
-        enemy && pos.phase != null
+        (enemy || ghost) && pos.phase != null
           ? Math.abs(Math.sin(pos.phase * Math.PI * 2)) * 0.08
           : 0;
       const home = patrol && g.sites.find((s) => s.id === v.cityId);
       if (ghost && ghostImg?.naturalWidth) {
-        ctx.drawImage(ghostImg, x - scale * 0.56, y - scale * 0.72, scale * 1.12, scale * 1.12);
+        ctx.drawImage(ghostImg, x - scale * 0.56, y - scale * (0.72 + bob), scale * 1.12, scale * 1.12);
       } else if (
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
         !(v.type === "ruins" && drawRuins(ctx, v, x, y, scale)) &&

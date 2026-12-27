@@ -7095,11 +7095,11 @@
   .altar-towns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .altar-form { grid-template-columns: minmax(0, 1fr); }
 }
-.ghost-orders { padding: 9px; grid-template-columns: 58px 1fr; gap: 6px; }
-.ghost-orders img { width: 58px; }
+.ghost-orders { margin: 8px 0; padding: 9px; grid-template-columns: 48px minmax(0, 1fr); gap: 6px; }
+.ghost-orders img { width: 48px; }
 .ghost-orders b { color: #a3f3dd; }
 .ghost-orders small { display: block; }
-.ghost-arrows, .ghost-orders > button { grid-column: 1 / -1; }
+.ghost-arrows { grid-column: 1 / -1; }
 .ghost-arrows button { flex: 1; font-size: 18px; padding: 6px 2px; }
 @media (max-width: 700px) {
   .veil-window-head:has(.veil-tab-altar) { padding: 10px; gap: 8px; }

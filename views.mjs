@@ -1222,7 +1222,6 @@ export function mapView(g, ui, overlay = "", plan) {
     overlay +
     "</section>" +
     '<aside class="map-side">' +
-    (!shadow ? ghostControls(g, sel, p, peeking) : "") +
     '<section class="tile-card' +
     (shadow ? " shadow-tile" : "") +
     '">' +
@@ -1386,6 +1385,7 @@ export function mapView(g, ui, overlay = "", plan) {
           "soft full",
         ) + btn("border:all", t("Границы", "Borders"), "flagpost", "soft full", 'aria-pressed="' + !!ui.border + '"')
       : "") +
+    (!shadow ? ghostControls(g, sel) : "") +
     (!peeking && !local && W.distance(p, sel) === 1
       ? (() => {
           const selHc = !shadow ? W.hostileCityAt(g, sel) : null;
@@ -2437,7 +2437,7 @@ function altarView(g, ui) {
       fmt(u.level) + ' · (' + u.x + ', ' + u.y + ')', "compass")).join("") + '</div>' : '') + '</div>';
 }
 
-function ghostControls(g, sel, p, peeking) {
+function ghostControls(g, sel) {
   const unit = g.ghosts?.find(u => W.distance(u, sel) === 0);
   if (!unit) return "";
   const used = unit.lastOrderDay === W.worldDayTotal(g);
@@ -2454,7 +2454,6 @@ function ghostControls(g, sel, p, peeking) {
     (used ? t("Приказ отдан", "Order given") : t("Шаг · цена в душах ", "Extra step · souls ") +
       unit.level.toLocaleString(lang) + ' / ' + (g.souls || 0).toLocaleString(lang)) +
     '</small></div><div class="ghost-arrows">' + arrows + '</div>' +
-    (!peeking && W.distance(sel,p) === 1 ? btn("walkGhostTile", t("Шагнуть отрядом", "Move company here"), "flag", "soft full") : "") +
     '</section>';
 }
 

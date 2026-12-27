@@ -47,7 +47,7 @@ export function createTravel(g, camera, draw) {
     const sites = new Set(g.sites.map(key)),
       enemies = new Set([...g.enemies, ...(g.armies || [])].map(key));
     const poses = new Map();
-    for (const u of [...g.parties, ...g.enemies, ...(g.armies || [])])
+    for (const u of [...g.parties, ...g.enemies, ...(g.armies || []), ...(g.ghosts || [])])
       poses.set(u, pose(g, u, sites, enemies));
     return poses;
   }
