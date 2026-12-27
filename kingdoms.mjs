@@ -830,7 +830,7 @@ export function syncCityDefense(g, { dissolve = true, rollFn, nearPos = null } =
 
   // Invert threat scan: O((Mobs + Armies + Parties) * 5) instead of O(Cities * (Mobs + Armies + Parties))!
   const threatenedIds = new Set();
-  for (const e of g.enemies || []) {
+  for (const e of (g.enemies || []).concat(g.ghosts || [])) {
     if (e.plane || e.gone || !(e.level > 0)) continue;
     for (const [dx, dy] of D1) {
       const nx = e.x + dx, ny = e.y + dy;
@@ -1526,6 +1526,29 @@ function cityDistances(n, towns) {
   return d;
 }
 
+export function cleanupFallen(g, note) {
+  const aliveIds = new Set(
+    g.sites.filter(c => c.type === "city")
+      .filter((c) => (c.factionId || 0) > 0 && c.humans > 0)
+      .map((c) => c.factionId),
+  );
+  const fallen = g.kingdoms.filter((k) => !aliveIds.has(k.id));
+  if (!fallen.length) return;
+  for (const f of fallen) {
+    note(
+      g,
+      "Держава " + f.name.ru + " прекратила существование.",
+      "The realm of " + f.name.en + " has fallen.",
+      "siege",
+    );
+    g.armies = g.armies.filter((a) => a.factionId !== f.id);
+    for (const other of g.kingdoms) {
+      other.wars = (other.wars || []).filter((w) => w !== f.id);
+    }
+  }
+  g.kingdoms = g.kingdoms.filter((k) => aliveIds.has(k.id));
+}
+
 export function kingdomsTurn(g, api) {
   if (!g.finished && g.epoch !== 3) return;
   ensureKingdomState(g);
@@ -1550,29 +1573,6 @@ export function kingdomsTurn(g, api) {
   } = api;
 
   const allCities = () => g.sites.filter((s) => s.type === "city");
-
-  const cleanupFallen = () => {
-    const aliveIds = new Set(
-      allCities()
-        .filter((c) => (c.factionId || 0) > 0 && c.humans > 0)
-        .map((c) => c.factionId),
-    );
-    const fallen = g.kingdoms.filter((k) => !aliveIds.has(k.id));
-    if (!fallen.length) return;
-    for (const f of fallen) {
-      note(
-        g,
-        "Держава " + f.name.ru + " прекратила существование.",
-        "The realm of " + f.name.en + " has fallen.",
-        "siege",
-      );
-      g.armies = g.armies.filter((a) => a.factionId !== f.id);
-      for (const other of g.kingdoms) {
-        other.wars = (other.wars || []).filter((w) => w !== f.id);
-      }
-    }
-    g.kingdoms = g.kingdoms.filter((k) => aliveIds.has(k.id));
-  };
 
   // Helper: place an AI city on pos (destroying player watchtower or ruins if present!)
   const foundAICity = (pos, factionId) => {
@@ -1606,9 +1606,9 @@ export function kingdomsTurn(g, api) {
   };
 
   // 1. Remove kingdoms that lost their last city to monsters before this turn
-  cleanupFallen();
+  cleanupFallen(g, note);
 
-  const surfaceMobs = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
+  const surfaceMobs = g.enemies.concat(g.ghosts || []).filter((e) => !e.plane && !e.gone && e.level > 0);
   const surfaceParties = g.parties.filter((q) => !q.plane);
   const ablePartyIds = new Set(
     (g.heroes || [])
@@ -2388,12 +2388,12 @@ export function kingdomsTurn(g, api) {
       }
     }
   }
-  cleanupFallen();
+  cleanupFallen(g, note);
   expelHostileArmiesFromCities(g);
 
   // 5a. Last-stand defense armies (50% of threatened city + kingdom smiths)
   syncCityDefense(g, { dissolve: true, rollFn: roll });
-  const surfaceMonsters = g.enemies.filter((e) => !e.plane && !e.gone && e.level > 0);
+  const surfaceMonsters = g.enemies.concat(g.ghosts || []).filter((e) => !e.plane && !e.gone && e.level > 0);
 
   // 5b. Draft field armies (10% regional pop / 20 + smith bonus up to 2x) at nearest city to each threat
   const THREAT_RANGE = 15;
@@ -3057,7 +3057,7 @@ export function kingdomsTurn(g, api) {
         if (e.level <= 0) {
           if (a.level > 0) a.victories = (a.victories || 0) + 1;
           e.gone = true;
-          guardianFell(g, e);
+          if (!e.ghost) guardianFell(g, e);
         }
       }
     }
@@ -3114,8 +3114,9 @@ export function kingdomsTurn(g, api) {
     return false;
   });
   g.enemies = g.enemies.filter((e) => !e.gone && e.level > 0);
+  g.ghosts = (g.ghosts || []).filter(e => !e.gone && e.level > 0);
   if (g.militia) g.militia = g.militia.filter((m) => m.level > 0);
-  cleanupFallen();
+  cleanupFallen(g, note);
   // Immediately raise 50% defense for any city newly threatened at dist <= 1 after Phase 6 movement
   syncCityDefense(g, { dissolve: false, rollFn: roll });
 }

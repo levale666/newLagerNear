@@ -4042,23 +4042,6 @@
   font-size: 0.78em;
   color: #a6bbd3;
 }
-.dm-raise-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  background: #0a1220b8;
-  border: 1px solid #f43f5e33;
-}
-.dm-raise-row label {
-  font-size: 0.86em;
-  color: #e8d3e3;
-}
-.dm-raise-row input[type="range"] {
-  width: 100%;
-  accent-color: #e879f9;
-}
 .dm-presets {
   display: flex;
   gap: 5px;
@@ -4637,112 +4620,6 @@
 }
 .wg-row.is-destroyed { opacity:.62; background:#1d0d16aa; border-color:#88133766 }
 .wg-tag.destroyed { background:#4c0519; border-color:#e11d4888; color:#fda4af }
-
-/* Shadow Sidebar Restore Veil button */
-.restore-veil-card {
-  margin:8px 0; padding:8px 10px; border-radius:10px;
-  background:linear-gradient(135deg,#381037cc,#171026dd);
-  border:1px solid #d946ef66;
-}
-.restore-veil-card small { display:block; margin-top:5px; color:#e9c7f5; font-size:.8rem; text-align:center }
-
-/* Restore Veil Ritual Modal */
-#overlay[data-view="restoreVeil"] { width:min(940px,96vw); max-width:none; max-height:92dvh }
-.rv-modal { display:flex; flex-direction:column; gap:12px }
-.rv-banner {
-  position:relative; overflow:hidden; border-radius:11px; border:1px solid #d946ef66;
-  background-image:linear-gradient(90deg,#120a1ff0 0%,#1a0d2bd8 60%,#1a0d2b88 100%), var(--ep-art);
-  background-size:cover; background-position:center;
-}
-.rv-banner-body { padding:14px 16px }
-.rv-banner-body p { margin:0 0 10px; color:#eddcf7; font-size:.92rem }
-.rv-progress-row {
-  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-  font-size:.94rem; color:#ffe39e; margin-bottom:6px;
-}
-.rv-bar {
-  height:10px; border-radius:999px; background:#091322; border:1px solid #c084fc55; overflow:hidden;
-}
-.rv-bar i {
-  display:block; width:100%; height:100%; border-radius:999px;
-  transform-origin:left center; will-change:transform;
-  background:linear-gradient(90deg,#a855f7,#f43f5e,#fbbf24);
-}
-.rv-avail { color:#8fa8c5; font-size:.82rem; font-weight:400 }
-.rv-section {
-  background:#0a1628b8; border:1px solid #8eb1da33; border-radius:10px; padding:11px 14px;
-}
-.rv-sec-head {
-  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-  margin-bottom:8px;
-}
-.rv-sec-head h4 {
-  display:inline-flex; align-items:center; gap:7px; margin:0; color:#fff0d0; font-size:1rem;
-}
-.rv-quick { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
-.rv-souls-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
-.rv-souls-row input[type="range"] { flex:1; min-width:180px; accent-color:#c084fc }
-.rv-list { max-height:170px; overflow:auto; display:grid; gap:6px }
-.rv-list-tall { max-height:320px }
-#overlay[data-view="confirmRestoreVeil"] { width:min(620px, 94vw); max-width:none }
-.rv-confirm { display:flex; flex-direction:column; gap:14px }
-.rv-confirm-lead { margin:0; color:#f3dce8; font-size:1.04rem; line-height:1.52 }
-.rv-confirm-box {
-  padding:14px 16px; border-radius:11px; background:#151226; border:1px solid #d946ef66;
-  display:flex; flex-direction:column; gap:8px;
-}
-.rv-confirm-box h4 { margin:0 0 2px; color:#ffe6ad; font-size:1rem }
-.rv-confirm-row {
-  display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:1rem; color:#cddcef;
-}
-.rv-confirm-row b { margin-left:auto; color:#fff2d4 }
-.rv-confirm-row b.is-cost { color:#fca5a5 }
-.rv-confirm-row small { color:#96b0cc; font-size:.86rem }
-.rv-confirm-cities {
-  list-style:none; margin:4px 0 0; padding:8px 10px; border-radius:8px;
-  background:#0d1729; border:1px solid #8eb1da26;
-  max-height:180px; overflow:auto; display:flex; flex-direction:column; gap:5px;
-}
-.rv-confirm-cities li {
-  display:flex; justify-content:space-between; gap:10px; font-size:.9rem; color:#bfd3e8;
-}
-.rv-confirm-cities li b { color:#f0f6ff }
-.rv-confirm-cities li span { color:#fca5a5; white-space:nowrap }
-.rv-row {
-  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-  padding:6px 9px; border-radius:8px; background:#0e1e33; border:1px solid #8eb1da22;
-}
-.rv-row b { color:#f2f6ff; display:block; font-size:.92rem }
-.rv-row small { color:#9fb8d4; font-size:.8rem }
-.rv-step { display:flex; align-items:center; gap:4px }
-.rv-step b { min-width:38px; text-align:center; color:#94aecb }
-.rv-step b.on { color:#f0abfc }
-.rv-note { display:block; color:#b9cbe0; font-size:.82rem; margin-bottom:8px }
-.rv-empty { margin:4px 0; color:#8fa7c2; font-size:.88rem }
-.rv-filters { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:8px }
-.rv-filters .tiny-btn.on { background:#4b2b6b; border-color:#e879f9; color:#fff }
-.rv-sort-btn { margin-left:auto }
-.rv-hero-list {
-  display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:6px;
-  max-height:220px; overflow:auto; padding-right:2px;
-}
-.rv-hero {
-  display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px;
-  background:#0e1d31; border:1px solid #7fa4cc2e; color:#eaf1fb; text-align:left; cursor:pointer;
-}
-.rv-hero:hover:not(:disabled) { border-color:#c084fc }
-.rv-hero.is-picked { background:#3a144d; border-color:#f0abfc; color:#fff }
-.rv-hero.is-valuable { border-color:#f59e0b55 }
-.rv-hero:disabled { opacity:.42; cursor:not-allowed }
-.rv-hero .portrait { width:32px; height:32px; border-radius:50%; object-fit:cover; flex:none; border:1px solid #938362 }
-.rv-hero-name { min-width:0; flex:1 }
-.rv-hero-name b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.88rem }
-.rv-hero-name small { display:block; color:#a8c0da; font-size:.78rem }
-.rv-warn {
-  padding:1px 5px; border-radius:5px; font-size:.72rem; font-weight:700;
-  background:#5c2808; border:1px solid #f59e0b; color:#fde68a; white-space:nowrap;
-}
-.rv-pts { color:#9de7c1; font-size:.86rem; white-space:nowrap }
 
 /* Epoch Event Modal */
 #overlay[data-view="epochEvent"] { width:min(940px, 95vw); max-width:none }
@@ -6320,105 +6197,6 @@
   color: #e879f9;
 }
 
-/* Awaken the Veil Help Modal */
-#overlay[data-view="awakenVeilHelp"] {
-  width: min(820px, 95vw);
-  max-width: none;
-}
-.aw-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.aw-lead {
-  margin: 0;
-  color: #e2ecf8;
-  font-size: 1.08rem;
-  line-height: 1.54;
-}
-.aw-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.aw-steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 13px;
-  padding: 13px 15px;
-  border-radius: 11px;
-  background: #0e1d32;
-  border: 1px solid #2b476b;
-}
-.aw-num {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #6b21a8, #3b1360);
-  border: 1px solid #e879f999;
-  color: #fae8ff;
-  font: 700 0.96rem Georgia, "Times New Roman", serif;
-}
-.aw-steps b {
-  display: block;
-  color: #fff2d4;
-  font-size: 1.04rem;
-  margin-bottom: 3px;
-}
-.aw-steps small {
-  display: block;
-  color: #bfd3e8;
-  font-size: 0.95rem;
-  line-height: 1.48;
-}
-.aw-status {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.aw-stat {
-  padding: 11px 14px;
-  border-radius: 10px;
-  background: #14172b;
-  border: 1px solid #a855f755;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.aw-stat span {
-  color: #b7c8e0;
-  font-size: 0.88rem;
-}
-.aw-stat b {
-  color: #fff0c8;
-  font-size: 1.18rem;
-}
-.aw-stat b.is-ok {
-  color: #86efac;
-}
-.aw-note {
-  padding: 11px 15px;
-  border-radius: 10px;
-  background: #171229;
-  border: 1px solid #c084fc55;
-  color: #ead5f7;
-  font-size: 0.96rem;
-  line-height: 1.48;
-}
-.aw-note b {
-  color: #ffe29e;
-}
-@media (max-width: 720px) {
-  .aw-status {
-    grid-template-columns: 1fr;
-  }
-}
 @media (max-width: 900px) {
   .epochs-view .ep-track {
     flex-wrap: wrap;
@@ -7234,4 +7012,57 @@
 .k-table-wrap,
 .ig-grid {
   contain: layout style;
+}
+
+/* Altar and surface orders */
+.veil-tab.veil-tab-altar[aria-selected="true"] {
+  background: #13483f;
+  border-color: #73dec9;
+  color: #baffef;
+}
+.altar-wrap { width: 100%; max-width: 880px; margin: 10px auto; }
+.altar-panel, .ghost-orders {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  background: radial-gradient(ellipse at 16% 60%, #12474688, transparent 54%), #0c1d30;
+  border: 1px solid #397471;
+  border-radius: 12px;
+}
+.altar-panel { grid-template-columns: minmax(160px, 2fr) minmax(0, 3fr); }
+.altar-art img { width: 100%; filter: drop-shadow(0 6px 12px #53f1de30); }
+.altar-form, .altar-form label, [data-altar-cost] { display: grid; gap: 10px; min-width: 0; }
+.altar-form label { gap: 5px; font-size: .95em; color: #b3d8d6; }
+.altar-head, .altar-roster, .ghost-arrows { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.altar-head { justify-content: space-between; }
+.altar-head h3, .altar-wrap > h3 { color: #a3f3dd; margin: 12px 0; }
+.altar-form input, .altar-form select { width: 100%; min-width: 0; accent-color: #74e3bf; }
+.altar-form select, .altar-form input[type="number"] {
+  background: #0b1728;
+  color: #fff;
+  font: inherit;
+  border: 1px solid #496379;
+  border-radius: 6px;
+  padding: 9px;
+}
+.altar-price { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px 14px; }
+.altar-price span { display: flex; justify-content: space-between; flex-wrap: wrap; color: #cddceb; }
+.altar-price b { color: #ffdaa0; overflow-wrap: anywhere; }
+.altar-price span:last-child b { color: #ff9dae; }
+.ghost-orders { padding: 9px; grid-template-columns: 58px 1fr; gap: 6px; }
+.ghost-orders img { width: 58px; }
+.ghost-orders b { color: #a3f3dd; }
+.ghost-orders small { display: block; }
+.ghost-arrows, .ghost-orders > button { grid-column: 1 / -1; }
+.ghost-arrows button { flex: 1; font-size: 18px; padding: 6px 2px; }
+@media (max-width: 700px) {
+  .veil-window-head:has(.veil-tab-altar) { padding: 10px; gap: 8px; }
+  .veil-tabs:has(.veil-tab-altar) { width: 100%; display: grid; grid-template-columns: 1fr 1.35fr; gap: 5px; }
+  .veil-tabs:has(.veil-tab-altar) .veil-tab { padding: 7px 3px; font-size: .88em; justify-content: center; }
+  .veil-window-body:has(.altar-wrap) { padding: 8px; }
+  .altar-wrap { margin: 0; }
+  .altar-panel { grid-template-columns: 1fr; gap: 0; padding: 12px; }
+  .altar-art img { display: block; width: 76px; margin: auto; }
+  .altar-price { grid-template-columns: 1fr; }
 }

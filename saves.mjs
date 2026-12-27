@@ -350,6 +350,22 @@ export function writeLanguage(v) {
     localStorage.setItem(keys.lang, v);
   } catch {}
 }
+function validGhosts(world, size) {
+  if (world?.ghosts === undefined) return true;
+  const ids = new Set(), tiles = new Set();
+  return Array.isArray(world.ghosts) && world.ghosts.every(u => {
+    if (!u || u.ghost !== true || u.plane || u.gone ||
+        !Number.isSafeInteger(u.id) || u.id < 1 || u.id >= world.nextEnemy ||
+        !Number.isSafeInteger(u.level) || u.level < 1 ||
+        ![u.x, u.y].every(v => Number.isInteger(v) && v >= 1 && v <= size) ||
+        (u.lastOrderDay !== undefined && !Number.isSafeInteger(u.lastOrderDay))) return false;
+    const key = u.y * size + u.x;
+    if (ids.has(u.id) || tiles.has(key)) return false;
+    ids.add(u.id);
+    tiles.add(key);
+    return true;
+  });
+}
 export function validSave(g) {
   return (
     !!g &&
@@ -381,6 +397,8 @@ export function validSave(g) {
       (k) => Array.isArray(g[k]) && g[k].length === (g.size ?? SIZE) ** 2,
     ) &&
     ["sites", "enemies", "log"].every((k) => Array.isArray(g[k])) &&
+    validGhosts(g, g.size ?? SIZE) &&
+    (!Array.isArray(g.worldSnapshots) || g.worldSnapshots.every(s => validGhosts(s, s?.size ?? g.size ?? SIZE))) &&
     (!g.battle ||
       (Array.isArray(g.battle.units) && Array.isArray(g.battle.order)))
   );
@@ -406,6 +424,7 @@ export function decode(text, external = false) {
     ensureKingdomState(g);
     rebalanceKingdomColors(g);
     ensureDarkState(g);
+    g.ghosts ??= [];
     ensureEpochState(g);
     pruneArmies(g);
     revealHumanSeen(g);

@@ -54,6 +54,7 @@ import {
   flagSvg,
   defaultPoliticalCam,
   drawPoliticalMap,
+  cleanupFallen,
   kingdomsTurn,
 } from "./kingdoms.mjs";
 export {
@@ -89,7 +90,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.15jn";
+export const VERSION = "0.16";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -201,12 +202,6 @@ export const isWorldDestroyed = (g, index) =>
     g?.worlds?.[index]?.destroyed ||
     g?.worldSnapshots?.[index]?.destroyed
   );
-export const emptyVeilTiles = (g) => {
-  const arr = g?.veil || [];
-  let n = 0;
-  for (let i = 0; i < arr.length; i++) if ((arr[i] || 0) <= 0) n++;
-  return n;
-};
 export const activeTears = (g) =>
   (g?.sites || []).filter((s) => s.type === "tear");
 export const activeTear = (g) => activeTears(g)[0] || null;
@@ -635,6 +630,7 @@ export function visionSources(g, plane = 0) {
     }
     return out;
   }
+  for (const u of g.ghosts || []) out.push({ x: u.x, y: u.y, r: 1 });
   for (const p of g.parties) {
     if (!p.plane) {
       out.push({ x: p.x, y: p.y, r: vision });
@@ -1290,6 +1286,7 @@ export function newGame(
     sites: [],
     roads: [],
     enemies: [],
+    ghosts: [],
     heroes: [],
     portraitHistory: { 1: [], 2: [] },
     log: [],
@@ -1551,10 +1548,9 @@ const FAIL = {
     "Нет подходящей свободной клетки.",
     "No suitable free tile found.",
   ),
-  ritualShort: pair(
-    "Недостаточно жертв для восстановления мира Пелены.",
-    "Not enough offerings to restore the Veil world.",
-  ),
+  ghostCost: pair("Нужно от 100 душ и столько же жителей. Оставьте в городе хотя бы одного жителя.",
+    "Spend at least 100 souls and as many residents. Leave at least one resident in town."),
+  ghostOrder: pair("Нужна соседняя клетка и свободный приказ.", "Choose an adjacent tile with an unused order."),
   lastHero: pair(
     "Нельзя принести в жертву последнего героя экспедиции.",
     "Cannot sacrifice the last hero of the expedition.",
@@ -2973,6 +2969,7 @@ function snapshotCurrentWorld(g) {
     sites: structuredClone(g.sites),
     roads: [...(g.roads || [])],
     enemies: structuredClone(g.enemies),
+    ghosts: structuredClone(g.ghosts || []),
     militia: structuredClone(g.militia || []),
     nextSite: g.nextSite,
     nextEnemy: g.nextEnemy,
@@ -3018,6 +3015,7 @@ function restoreWorldSnapshot(g, snap) {
   g.sites = structuredClone(snap.sites || []);
   g.roads = [...(snap.roads || [])];
   g.enemies = structuredClone(snap.enemies || []);
+  g.ghosts = structuredClone(snap.ghosts || []);
   g.militia = structuredClone(snap.militia || []);
   g.nextSite = Math.max(g.nextSite, snap.nextSite || 1);
   g.nextEnemy = Math.max(g.nextEnemy, snap.nextEnemy || 1);
@@ -3279,6 +3277,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.sites = [];
   g.roads = [];
   g.enemies = [];
+  g.ghosts = [];
   g.closed = 0;
   g.stage = 0;
   g.finished = false;
@@ -4786,6 +4785,7 @@ function isCityBesieged(g, s, ctx = null) {
   if (ctx?.besiegedIds) return ctx.besiegedIds.has(s.id);
   const fid = s.factionId || 0;
   const mobs = ctx ? ctx.surfaceEnemies : g.enemies;
+  if (fid && g.ghosts?.some(e => distance(e, s) <= 1)) return true;
   for (const e of mobs) {
     if (!e.plane && Math.abs(e.x - s.x) + Math.abs(e.y - s.y) <= 1) return true;
   }
@@ -5206,6 +5206,7 @@ function recallMilitia(g) {
     if (!c) return false;
     const fid = c.factionId || 0;
     if (
+      (fid && g.ghosts?.some(e => distance(e, m) <= 1)) ||
       g.enemies.some(e => !e.plane && !e.hold && distance(e, m) <= 1) ||
       (g.armies || []).some(a => a.level > 0 && distance(a, m) <= 1 && isAtWar(g, a.factionId, fid))
     ) return true;
@@ -5222,16 +5223,17 @@ function intercept(g, e) {
   let fought = false;
   for (const m of g.militia) {
     if (!m.level || distance(m, e)) continue;
+    const c = allCities(g).find(s => s.id === m.cityId);
+    if (e.ghost && !(c?.factionId > 0)) continue;
     fought = true;
     const loss = Math.min(m.level, e.level);
     m.level -= loss;
     e.level -= loss;
-    const c = allCities(g).find(s => s.id === m.cityId);
     if (c && !(c.factionId > 0)) note(g, c.name.ru + " · Бой ополчения · Потери " + loss * 10 + " · Остаток силы врага " + e.level,
       c.name.en + " · Militia battle · Lost " + loss * 10 + " people · Enemy strength left " + e.level,"siege");
     if (!e.level) {
       e.gone = true;
-      guardianFell(g, e);
+      if (!e.ghost) guardianFell(g, e);
       break;
     }
   }
@@ -5271,20 +5273,20 @@ function musterMilitia(g) {
   };
   const D1 = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
   const D2 = [[2,0],[-2,0],[0,2],[0,-2],[1,1],[1,-1],[-1,1],[-1,-1]];
-  for (const e of g.enemies) {
+  for (const e of g.enemies.concat(g.ghosts || [])) {
     if (e.plane) continue;
     for (const [dx, dy] of D1) {
       const nx = e.x + dx, ny = e.y + dy;
       if (!valid(nx, ny, g)) continue;
       const c = cityByTile.get(idx(nx, ny, g));
-      if (c) besiegedIds.add(c.id);
+      if (c && (!e.ghost || c.factionId > 0)) besiegedIds.add(c.id);
     }
     if (!e.hold) {
       for (const [dx, dy] of D2) {
         const nx = e.x + dx, ny = e.y + dy;
         if (!valid(nx, ny, g)) continue;
         const c = cityByTile.get(idx(nx, ny, g));
-        if (c) addApproach(c.id, e);
+        if (c && (!e.ghost || c.factionId > 0)) addApproach(c.id, e);
       }
     }
   }
@@ -5366,6 +5368,81 @@ export function postPrisonGuard(g, enemy) {
   return mobile;
 }
 
+function clashArmy(g, e) {
+  if (e.gone || e.level <= 0 || e.plane === 1) return;
+  for (const a of g.armies || []) {
+    if (a.level <= 0 || a.x !== e.x || a.y !== e.y) continue;
+    const loss = Math.min(a.level, e.level);
+    a.level -= loss;
+    e.level -= loss;
+    if (a.level && !e.level) a.victories = (a.victories || 0) + 1;
+    if (e.level <= 0) {
+      e.gone = true;
+      if (!e.ghost) guardianFell(g, e);
+      break;
+    }
+  }
+}
+
+function siegeByMonster(g, e, siegeCity) {
+  const isPlayerCity = !(siegeCity.factionId > 0);
+  if (!isPlayerCity) {
+    const fk = kingdomById(g, siegeCity.factionId);
+    if (fk) fk.lastSiegeDay = g.day;
+  }
+  const def = isPlayerCity ? garrison(g, siegeCity) : [];
+  const rawDef = isPlayerCity
+    ? defence(g, siegeCity)
+    : siegeCity.resourseLevel.gems + cityGarrisonPower(g, siegeCity);
+  const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
+  const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
+  const loss = Math.min(rawLoss, siegeCity.humans);
+  const hit = Math.min(e.level, effDef);
+  siegeCity.humans -= loss;
+  e.level -= hit;
+  if (hit && def.length) {
+    for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
+  }
+  if (e.ghost) {
+    note(g, "Призраки атаковали " + siegeCity.name.ru + " · Потери жителей " + loss + " · Потери призраков " + hit,
+      "Ghosts attacked " + siegeCity.name.en + " · Residents lost " + loss + " · Ghosts lost " + hit, "siege");
+  }
+  if (isPlayerCity) {
+    note(
+      g,
+      siegeCity.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
+      siegeCity.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
+    );
+  }
+  if (e.level < 1) {
+    e.gone = true;
+    if (!e.ghost) guardianFell(g, e);
+  }
+  if (siegeCity.humans <= 0) {
+    const lostName = siegeCity.name;
+    const wasAnchor = g.crisis?.cityId === siegeCity.id;
+    if (isPlayerCity && governorsOf(siegeCity).length) {
+      const captorAlive = !e.gone && e.level > 0 && !e.boss;
+      if (captorAlive) {
+        e.x = siegeCity.x;
+        e.y = siegeCity.y;
+        e.hold = true;
+      }
+      evacuateGovernors(g, siegeCity, captorAlive);
+    }
+    g.sites = g.sites.filter((s) => s !== siegeCity);
+    if (!isPlayerCity) releaseCityDefense(g, siegeCity);
+    if (isPlayerCity || g.seen[idx(siegeCity.x, siegeCity.y, g)]) {
+      note(g, siegeCity.name.ru + " разрушено.", siegeCity.name.en + " was destroyed.", "siege");
+    }
+    if (wasAnchor) {
+      failCrisis(g, lostName);
+      return true;
+    }
+  }
+  return false;
+}
+
 function invaders(g) {
   // Eligible companies do not move during the invasion. Retain party order
   // for equal distances and keep city losses visible to subsequent enemies.
@@ -5382,21 +5459,6 @@ function invaders(g) {
       (a, b) => (!a || distance(e, b) < distance(e, a) ? b : a),
       null,
     );
-  const clashArmy = (e) => {
-    if (e.gone || e.level <= 0 || e.plane === 1) return;
-    for (const a of g.armies || []) {
-      if (a.level <= 0 || a.x !== e.x || a.y !== e.y) continue;
-      const loss = Math.min(a.level, e.level);
-      a.level -= loss;
-      e.level -= loss;
-      if (a.level && !e.level) a.victories = (a.victories || 0) + 1;
-      if (e.level <= 0) {
-        e.gone = true;
-        guardianFell(g, e);
-        break;
-      }
-    }
-  };
   for (const e of g.enemies) {
     if (e.plane === 1) {
       e.hold = false;
@@ -5420,7 +5482,7 @@ function invaders(g) {
       if (e.hold) continue;
     }
     if (intercept(g, e)) continue;
-    clashArmy(e);
+    clashArmy(g, e);
     if (e.gone) continue;
     const livingTowns = towns.filter((s) => s.humans > 0);
     let forcedCity = e.targetCityId
@@ -5466,7 +5528,7 @@ function invaders(g) {
           e.target = 1;
           delete e.huntPartyId;
         } else {
-          clashArmy(e);
+          clashArmy(g, e);
         }
       }
     }
@@ -5483,62 +5545,12 @@ function invaders(g) {
         continue;
       }
     }
-    const isPlayerCity = !(siegeCity.factionId > 0);
-    if (!isPlayerCity) {
-      const fk = kingdomById(g, siegeCity.factionId);
-      if (fk) fk.lastSiegeDay = g.day;
-    }
-    const def = isPlayerCity ? garrison(g, siegeCity) : [];
-    const rawDef = isPlayerCity
-      ? defence(g, siegeCity)
-      : siegeCity.resourseLevel.gems + cityGarrisonPower(g, siegeCity);
-    const effDef = e.boss ? Math.floor(rawDef / 2) : rawDef;
-    const rawLoss = Math.max(1, e.level) * (e.boss ? 2 : 1);
-    const loss = Math.min(rawLoss, siegeCity.humans);
-    const hit = Math.min(e.level, effDef);
-    siegeCity.humans -= loss;
-    e.level -= hit;
-    if (hit && def.length) {
-      for (const h of def) if (h.groupId === 1) gainExperience(h, hit, () => random(g));
-    }
-    if (isPlayerCity) {
-      note(
-        g,
-        siegeCity.name.ru + (e.boss ? " под натиском Стража! Потери жителей " : " под атакой. Потери жителей ") + loss + " · Урон врагу " + hit + ".",
-        siegeCity.name.en + (e.boss ? " is assaulted by the Guardian! Inhabitants lost " : " is under siege. Inhabitants lost ") + loss + " · Damage dealt " + hit + ".", "siege",
-      );
-    }
-    if (e.level < 1) {
-      e.gone = true;
-      guardianFell(g, e);
-    }
-    if (siegeCity.humans <= 0) {
-      const lostName = siegeCity.name;
-      const wasAnchor = g.crisis?.cityId === siegeCity.id;
-      if (isPlayerCity && governorsOf(siegeCity).length) {
-        const captorAlive = !e.gone && e.level > 0 && !e.boss;
-        if (captorAlive) {
-          e.x = siegeCity.x;
-          e.y = siegeCity.y;
-          e.hold = true;
-        }
-        evacuateGovernors(g, siegeCity, captorAlive);
-      }
-      g.sites = g.sites.filter((s) => s !== siegeCity);
-      if (!isPlayerCity) releaseCityDefense(g, siegeCity);
-      if (isPlayerCity || g.seen[idx(siegeCity.x, siegeCity.y, g)]) {
-        note(g, siegeCity.name.ru + " разрушено.", siegeCity.name.en + " was destroyed.", "siege");
-      }
-      if (wasAnchor) {
-        failCrisis(g, lostName);
-        break;
-      }
-    }
+    if (siegeByMonster(g, e, siegeCity)) break;
   }
   for (const e of g.enemies)
     if (!e.gone && !e.plane && (!e.hold || e.boss)) {
       intercept(g, e);
-      clashArmy(e);
+      clashArmy(g, e);
     }
   if (g.armies) g.armies = g.armies.filter((a) => a.level > 0);
   const groups = new Map();
@@ -5820,12 +5832,12 @@ function endDay(g) {
   for (const k of g.kingdoms || []) warMap.set(k.id, new Set(k.wars || []));
   const fastWar = (a, b) => a !== b && ((a > 0 && !!warMap.get(a)?.has(b)) || (b > 0 && !!warMap.get(b)?.has(a)));
   const D1 = [[0,0],[1,0],[-1,0],[0,1],[0,-1]];
-  for (const e of surfaceEnemies) {
+  for (const e of surfaceEnemies.concat(g.ghosts || [])) {
     for (const [dx, dy] of D1) {
       const nx = e.x + dx, ny = e.y + dy;
       if (!valid(nx, ny, g)) continue;
       const c = cityByTile.get(idx(nx, ny, g));
-      if (c) besiegedIds.add(c.id);
+      if (c && (!e.ghost || c.factionId > 0)) besiegedIds.add(c.id);
     }
   }
   for (const a of activeArmies) {
@@ -5862,6 +5874,7 @@ function endDay(g) {
   forgeMorning(g, report);
   recallMilitia(g);
   invaders(g);
+  ghostTurn(g);
   report.battles.push(...g.log.filter(e=>e.day===g.day && e.world===worldNumber(g) && e.kind==="siege"));
   musterMilitia(g);
   veilTurn(g);
@@ -6376,7 +6389,7 @@ export function resolveGroupBattleStep(g, battle, partyObj, enemy, result) {
     gb.remaining = Math.max(0, gb.remaining - battle.monsterLevel);
     if (gb.remaining <= 0) {
       const finalSouls = gb.wonSouls || 0;
-      if (finalSouls > 0) g.souls = (g.souls || 0) + finalSouls;
+      if (finalSouls > 0) { g.souls = (g.souls || 0) + finalSouls; g.altarUnlocked = true; }
       if (enemy) {
         result.bounty = playerVictory(g, enemy, gb.checkpointEnemy || battle.monsterLevel);
         if (enemy.factionId > 0) {
@@ -6492,7 +6505,6 @@ export const DARK_COSTS = Object.freeze({
   shadowPath: { essence: 5, rep: 1 },
   enterVeil: { essence: 10, rep: 2 },
   teleportCity: { essence: 15, rep: 2 },
-  raiseMonsters: { essencePer10: 1, humansPer1: 10, minStrength: 10, rep: 8 },
   cityWaygate: { essence: 40 },
   demonicForge: { essence: 30, humans: 200, rep: 5 },
   bribe: { gold: 1000, rep: -10 },
@@ -6510,6 +6522,7 @@ export function ensureDarkState(g) {
   if (!Number.isSafeInteger(g.souls) || g.souls < 0) g.souls = 0;
   if (!Number.isSafeInteger(g.reputation) || g.reputation > 200)
     g.reputation = 0;
+  g.altarUnlocked = !!(g.altarUnlocked || g.souls > 0);
   g.magicUnlocked = !!(g.magicUnlocked || g.darkEssence > 0 || g.souls > 0);
   g.pathChoiceSeen = !!g.pathChoiceSeen;
   g.magicHintShown = !!g.magicHintShown;
@@ -7062,97 +7075,105 @@ export function castTeleportCity(g, cityId) {
   );
 }
 
-export function castRaiseMonsters(g, rawStrength) {
-  const strength = Math.max(
-    DARK_COSTS.raiseMonsters.minStrength,
-    Math.trunc(Number(rawStrength) || 0),
-  );
-  const essenceCost = Math.max(
-    1,
-    Math.ceil(strength / 10) * DARK_COSTS.raiseMonsters.essencePer10,
-  );
-  const humansCost = strength * DARK_COSTS.raiseMonsters.humansPer1;
-  const { err, city } = cityMagicCheck(g, essenceCost);
-  if (err) return err;
-  if (city.humans < humansCost + 1) return refusal("people");
-  const kCities = allCities(g).filter((c) => c.factionId > 0 && c.humans > 0);
-  const nearestKingdom = kCities.reduce(
-    (best, c) => (!best || distance(city, c) < distance(city, best) ? c : best),
-    null,
-  );
-  const adj = STEPS.map(([dx, dy]) => ({ x: city.x + dx, y: city.y + dy })).filter(
-    (pt) =>
-      valid(pt.x, pt.y, g) &&
-      siteAt(g, pt)?.type !== "city" &&
-      !enemyAt(g, pt)?.boss &&
-      !g.parties.some((q) => !q.plane && distance(q, pt) === 0),
-  );
-  if (!adj.length) return refusal("noSpot");
-  if (nearestKingdom) {
-    adj.sort((a, b) => distance(a, nearestKingdom) - distance(b, nearestKingdom));
-  }
-  const spawnPos = adj[0];
-  city.humans -= humansCost;
-  g.darkEssence -= essenceCost;
-  adjustReputation(g, DARK_COSTS.raiseMonsters.rep);
-  const old = enemyAt(g, { ...spawnPos, plane: 0 });
-  if (old) {
-    old.level += strength;
-    old.preferKingdomCity = true;
-    old.targetCityId = nearestKingdom?.id ?? 0;
-    delete old.huntPartyId;
-    old.target = 1;
-    old.ai = roll(g, 1, 3);
-  } else {
-    g.enemies.push({
-      id: g.nextEnemy++,
-      x: spawnPos.x,
-      y: spawnPos.y,
-      level: strength,
-      ai: roll(g, 1, 3),
-      target: 1,
-      preferKingdomCity: true,
-      targetCityId: nearestKingdom?.id ?? 0,
-      blood: 0,
-      hold: false,
-    });
-  }
-  return done(
-    g,
-    "Из жителей " +
-      city.name.ru +
-      " (−" +
-      humansCost +
-      ") обращена стая монстров силы " +
-      strength +
-      " в (" +
-      spawnPos.x +
-      ", " +
-      spawnPos.y +
-      ")! Эссенция −" +
-      essenceCost +
-      ", недоверие +" +
-      DARK_COSTS.raiseMonsters.rep +
-      "%.",
-    "Converted " +
-      humansCost +
-      " residents of " +
-      city.name.en +
-      " into a monster pack of strength " +
-      strength +
-      " at (" +
-      spawnPos.x +
-      ", " +
-      spawnPos.y +
-      ")! Essence −" +
-      essenceCost +
-      ", distrust +" +
-      DARK_COSTS.raiseMonsters.rep +
-      "%.",
-    { kind: "veil", spawnPos },
-  );
+export const GHOST_MIN = 100;
+export function ghostQuote(g, cityId, level) {
+  const city = cities(g).find(c => c.id === cityId);
+  const max = Math.max(0, Math.min((city?.humans || 0) - 1, g.souls || 0));
+  const validLevel = Number.isSafeInteger(level) && level >= GHOST_MIN;
+  const risk = validLevel && (g.epoch === 1 || g.epoch === 2) ? Math.min(1, level / 100000) : 0;
+  return { city, max, risk, rep: validLevel ? 1 + Math.ceil(level / 1000) : 0,
+    ok: !!city && validLevel && level <= max && !unfinishedBattle(g) };
 }
 
+export function summonGhosts(g, cityId, level) {
+  if (unfinishedBattle(g)) return refusal("active");
+  const { city, risk, rep, ok } = ghostQuote(g, cityId, level);
+  if (!ok) return refusal(level > (g.souls || 0) ? "soulsLow" : "ghostCost");
+  g.altarUnlocked = true;
+  city.humans -= level;
+  g.souls -= level;
+  g.ghosts ??= [];
+  let unit = g.ghosts.find(u => !distance(u, city));
+  if (!unit) {
+    unit = { id: g.nextEnemy++, x: city.x, y: city.y, level: 0, ghost: true };
+    g.ghosts.push(unit);
+  }
+  unit.level += level;
+  adjustReputation(g, rep);
+  const result = done(g,
+    city.name.ru + " · Призваны призраки +" + level + " · Недоверие +" + rep + "%",
+    city.name.en + " · Ghosts summoned +" + level + " · Distrust +" + rep + "%",
+    { kind: "veil", unit });
+  if (risk && random(g) < risk) result.epochEvent = enterChaos(g, "ghosts");
+  return result;
+}
+
+function advanceGhost(g, unit, to) {
+  const city = siteAt(g, to);
+  if (city?.type === "city" && city.factionId > 0 && city.humans > 0) {
+    siegeByMonster(g, unit, city);
+    if (city.humans <= 0) {
+      g.militia = (g.militia || []).filter(m => m.cityId !== city.id);
+      cleanupFallen(g, note);
+    }
+  } else {
+    unit.x = to.x;
+    unit.y = to.y;
+    reveal(g, unit, 1);
+    const other = g.ghosts.find(u => u !== unit && !distance(u, unit));
+    if (other) {
+      unit.level += other.level;
+      if (other.lastOrderDay !== undefined) {
+        unit.lastOrderDay = Math.max(unit.lastOrderDay ?? 0, other.lastOrderDay);
+      }
+      other.gone = true;
+      g.ghosts = g.ghosts.filter(u => u !== other);
+    }
+    intercept(g, unit);
+    clashArmy(g, unit);
+    if (g.armies?.some(a => a.level <= 0)) g.armies = g.armies.filter(a => a.level > 0);
+  }
+  if (unit.gone) g.ghosts = g.ghosts.filter(u => u !== unit);
+}
+
+export function stepGhost(g, id, x, y) {
+  if (unfinishedBattle(g)) return refusal("active");
+  const unit = g.ghosts?.find(u => u.id === id);
+  if (!unit || !valid(x, y, g) || distance(unit, {x, y}) !== 1 ||
+      unit.lastOrderDay === worldDayTotal(g)) return refusal("ghostOrder");
+  const cost = unit.level;
+  if (!(g.souls >= cost)) return refusal("soulsLow");
+  g.souls -= cost;
+  unit.lastOrderDay = worldDayTotal(g);
+  advanceGhost(g, unit, {x, y});
+  if (g.epoch === 2) checkEpochTransitions(g);
+  return done(g, "Приказ призракам · Души −" + cost + " · Осталось силы " + unit.level,
+    "Ghost order · Souls −" + cost + " · Strength left " + unit.level, {kind: "veil", unit});
+}
+
+export function ghostTurn(g) {
+  if (!g.ghosts?.length) return;
+  const towns = allCities(g).filter(c => c.factionId > 0);
+  // Iterate the original roster. A unit absorbed before its turn loses its move.
+  for (const unit of g.ghosts) {
+    if (unit.gone) continue;
+    let target = null, best = Infinity;
+    for (const c of towns) {
+      if (c.humans <= 0) continue;
+      const d = distance(unit, c);
+      if (d < best) { target = c; best = d; }
+    }
+    for (const army of g.armies || []) {
+      if (army.level <= 0 || !(army.factionId > 0)) continue;
+      const d = distance(unit, army);
+      if (d < best) { target = army; best = d; }
+    }
+    if (!target) continue;
+    const to = { x: unit.x, y: unit.y, ai: 1 };
+    enemyStep(g, to, target);
+    advanceGhost(g, unit, to);
+  }
+}
 export function castCityWaygate(g, target = "auto") {
   const { err, city } = cityMagicCheck(g, DARK_COSTS.cityWaygate.essence);
   if (err) return err;
@@ -7269,7 +7290,7 @@ export function enterChaos(g, cause = "empire") {
   if (g.shadow) g.shadow.nextBossAt = 0;
   const heg = g.hegemonName ? { ...g.hegemonName } : null;
   g.pendingEpochEvent = {
-    type: cause === "empire" ? "chaosEmpire" : "chaosRitual",
+    type: cause === "empire" ? "chaosEmpire" : "chaosGhosts",
     hegemon: heg,
     day: g.day,
     totalDay,
@@ -7292,10 +7313,10 @@ export function enterChaos(g, cause = "empire") {
   } else {
     note(
       g,
-      "Вы восстановили мир Пелены из Изнанки! Наступила Эпоха Хаоса — Разрывы рвут небо каждый день, а время мира пошло вспять (" +
+      "Призыв призраков разорвал Пелену! Наступила Эпоха Хаоса — Разрывы рвут небо каждый день, а время мира пошло вспять (" +
         g.day +
         " дн. до гибели).",
-      "You restored the Veil world from the Shadow! The Age of Chaos begins — Tears open every day and world time runs backward (" +
+      "Summoning ghosts tore the Veil! The Age of Chaos begins — Tears open every day and world time runs backward (" +
         g.day +
         " days until collapse).",
       "veil",
@@ -7408,6 +7429,7 @@ function collapseCurrentWorld(g) {
     g.sites = [];
     g.roads = [];
     g.enemies = [];
+    g.ghosts = [];
     g.closed = 0;
     g.stage = 0;
     g.finished = false;
@@ -7500,74 +7522,6 @@ function collapseCurrentWorld(g) {
     "Мир #" + (curIdx + 1) + " пал последним — все 8 миров поглощены Хаосом!",
     "World #" + (curIdx + 1) + " was the last to fall — all 8 worlds have been consumed by Chaos!",
     { kind: "veil", collapsed: true, allDestroyed: true, epochEvent: g.pendingEpochEvent },
-  );
-}
-
-export function canRestoreVeil(g) {
-  ensureEpochState(g);
-  if (g.epoch !== 2) return false;
-  if (unfinishedBattle(g)) return false;
-  const p = party(g);
-  return !!(p && isShadow(p) && !isSouls(g, p));
-}
-
-export const RESTORE_SOULS_PER_PT = 3;
-export const RESTORE_POP_PTS_PER_K = 100; // 10 residents = 1 pt -> 1,000 residents = 100 pts
-
-export function restoreVeilQuote(g, offer = {}) {
-  const required = Math.max(1, emptyVeilTiles(g));
-  const ownCities = cities(g);
-  const cityPledges = {};
-  let popPts = 0;
-  let popHumans = 0;
-  for (const c of ownCities) {
-    const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
-    const reqK = Math.max(0, Math.min(maxK, Math.trunc(offer.cityPop?.[c.id] || 0)));
-    if (reqK > 0) {
-      cityPledges[c.id] = reqK;
-      popPts += reqK * RESTORE_POP_PTS_PER_K;
-      popHumans += reqK * 1000;
-    }
-  }
-  const soulsAvail = Math.max(0, Math.floor(g.souls || 0));
-  const soulsMaxPts = Math.min(required, Math.floor(soulsAvail / RESTORE_SOULS_PER_PT));
-  const soulPts = Math.max(
-    0,
-    Math.min(soulsMaxPts, Math.floor(Math.max(0, Math.trunc(offer.souls || 0)) / RESTORE_SOULS_PER_PT)),
-  );
-  const souls = soulPts * RESTORE_SOULS_PER_PT;
-  const total = soulPts + popPts;
-  return {
-    required,
-    souls,
-    soulPts,
-    popPts,
-    popHumans,
-    heroPts: 0,
-    total,
-    cityPledges,
-    heroIds: [],
-    ok: total >= required,
-  };
-}
-
-export function castRestoreVeil(g, offer = {}) {
-  ensureDarkState(g);
-  if (!canRestoreVeil(g)) return refusal("stage");
-  const q = restoreVeilQuote(g, offer);
-  if (!q.ok) return refusal("ritualShort");
-
-  if (q.souls > 0) g.souls = Math.max(0, (g.souls || 0) - q.souls);
-  for (const [cid, k] of Object.entries(q.cityPledges)) {
-    const c = cities(g).find((x) => x.id === Number(cid));
-    if (c) c.humans = Math.max(1, c.humans - k * 1000);
-  }
-  const ev = enterChaos(g, "ritual");
-  return done(
-    g,
-    "Мир Пелены восстановлен! Наступила Эпоха Хаоса.",
-    "The Veil world has been restored! The Age of Chaos begins.",
-    { kind: "veil", epochEvent: ev },
   );
 }
 

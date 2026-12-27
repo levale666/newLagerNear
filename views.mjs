@@ -632,24 +632,7 @@ function field(g, ui) {
           "</small>"
         : "") +
       "</div>";
-    const restoreVeilBtn = W.canRestoreVeil(g)
-      ? '<div class="restore-veil-card">' +
-        btn(
-          "openRestoreVeil",
-          t("Восстановить мир Пелены", "Restore the Veil World"),
-          "portal",
-          "danger full",
-        ) +
-        "<small>" +
-        t(
-          "Эпоха Империи · пустых клеток без Пелены: " +
-            W.emptyVeilTiles(g).toLocaleString(lang),
-          "Age of Empire · empty tiles without Veil: " +
-            W.emptyVeilTiles(g).toLocaleString(lang),
-        ) +
-        "</small></div>"
-      : "";
-    return banner + exitTearBtn + alert + consecrateBtn + restoreVeilBtn + essenceCard;
+    return banner + exitTearBtn + alert + consecrateBtn + essenceCard;
   }
   const magic =
     s?.type === "tear"
@@ -1239,6 +1222,7 @@ export function mapView(g, ui, overlay = "", plan) {
     overlay +
     "</section>" +
     '<aside class="map-side">' +
+    (!shadow ? ghostControls(g, sel, p, peeking) : "") +
     '<section class="tile-card' +
     (shadow ? " shadow-tile" : "") +
     '">' +
@@ -2376,6 +2360,76 @@ export function cityDetail(g, c) {
     )
   );
 }
+export function altarCost(g, cityId, amount) {
+  const q = W.ghostQuote(g, cityId, amount);
+  const risk = (q.risk * 100).toLocaleString(lang, { maximumFractionDigits: 3 });
+  const fmt = n => n.toLocaleString(lang);
+  return '<div class="altar-price"><span>' + t("Души", "Souls") + ' <b>−' + fmt(amount) +
+    '</b></span><span>' + t("Жители", "Residents") + ' <b>−' + fmt(amount) +
+    '</b></span><span>' + t("Недоверие", "Distrust") + ' <b>+' + q.rep +
+    '%</b></span><span>' + t("Риск Хаоса", "Chaos risk") + ' <b>' + risk + '%</b></span></div>' +
+    btn("summonGhosts", t("Призвать призраков", "Summon ghosts"), "skull", "primary full", q.ok ? "" : "disabled");
+}
+
+function altarView(g, ui) {
+  const towns = W.cities(g).sort((a,b) => b.humans - a.humans);
+  const city = towns.find(c => c.id === ui.altarCity) || towns[0];
+  const max = W.ghostQuote(g, city?.id, W.GHOST_MIN).max;
+  const fmt = n => n.toLocaleString(lang);
+  const options = towns.map(c => '<option value="' + c.id + '"' + (c === city ? " selected" : "") +
+    '>' + esc(c.name[lang]) + ' · ' + c.x + ', ' + c.y + ' · ' + fmt(c.humans) + '</option>').join("");
+  return '<div class="altar-wrap"><section class="altar-panel"><div class="altar-art">' +
+    '<img src="assets/ghost-army.webp" alt=""></div><div class="altar-form"><div class="altar-head"><h3>' +
+    t("Армия призраков", "Ghost army") + '</h3>' + ib("guide:ghosts", t("Правила", "Rules"), "book") +
+    '</div>' + (city ? '<label>' + t("Поселение · жители", "Settlement · population") +
+    '<select data-change="altarCity">' + options + '</select></label><label>' +
+    t("Сила", "Strength") + ' · ' + t("мин. ", "min. ") + W.GHOST_MIN + ' · ' + t("доступно ", "available ") + fmt(max) +
+    '<input type="number" data-ghost-amount min="' + W.GHOST_MIN + '" max="' + max + '" value="' + W.GHOST_MIN + '"></label>' +
+    '<input type="range" aria-label="' + t("Сила", "Strength") + '" data-ghost-range min="' + W.GHOST_MIN +
+    '" max="' + Math.max(max,W.GHOST_MIN) + '" value="' + W.GHOST_MIN + '"' + (max <= W.GHOST_MIN ? " disabled" : "") +
+    '><div data-altar-cost>' + altarCost(g,city.id,W.GHOST_MIN) + '</div>' :
+    '<p>' + t("Для призыва нужно своё поселение.", "You need a settlement to summon ghosts.") + '</p>') +
+    '</div></section>' + (g.ghosts?.length ? '<h3>' + t("Призраки на карте", "Ghosts on the map") +
+    '</h3><div class="altar-roster">' + g.ghosts.map(u => btn("focusGhost:" + u.id,
+      fmt(u.level) + ' · (' + u.x + ', ' + u.y + ')', "compass")).join("") + '</div>' : '') + '</div>';
+}
+
+function ghostControls(g, sel, p, peeking) {
+  const unit = g.ghosts?.find(u => W.distance(u, sel) === 0);
+  if (!unit) return "";
+  const used = unit.lastOrderDay === W.worldDayTotal(g);
+  const arrows = [[-1,0,"←"],[0,-1,"↑"],[0,1,"↓"],[1,0,"→"]].map(([dx,dy,arrow]) => {
+    const x = unit.x + dx, y = unit.y + dy;
+    const attack = W.siteAt(g,{x,y})?.factionId > 0 || W.armyAt(g,{x,y});
+    const title = (attack ? t("Атака", "Attack") : t("Шаг", "Step")) + " · " + x + ", " + y;
+    const disabled = used || g.souls < unit.level || !W.valid(x,y,g);
+    return btn("ghostStep:" + unit.id + ":" + x + ":" + y, arrow + (attack ? " ⚔" : ""), "", "soft",
+      (disabled ? "disabled " : "") + 'title="' + title + '" aria-label="' + title + '"');
+  }).join("");
+  return '<section class="ghost-orders"><img src="assets/ghost-army.webp" alt=""><div><b>' +
+    t("Призраки", "Ghosts") + ' · ' + unit.level.toLocaleString(lang) + '</b><small>' +
+    (used ? t("Приказ отдан", "Order given") : t("Шаг · цена в душах ", "Extra step · souls ") +
+      unit.level.toLocaleString(lang) + ' / ' + (g.souls || 0).toLocaleString(lang)) +
+    '</small></div><div class="ghost-arrows">' + arrows + '</div>' +
+    (!peeking && W.distance(sel,p) === 1 ? btn("walkGhostTile", t("Шагнуть отрядом", "Move company here"), "flag", "soft full") : "") +
+    '</section>';
+}
+
+export function ghostRules() {
+  return '<p>' + t(
+    "Выберите своё поселение. За единицу силы Алтарь заберёт одну душу и одного жителя. Минимум 100 силы. В городе должен остаться хотя бы один житель.",
+    "Choose one of your towns. Each point of strength costs one soul and one resident. Summon at least 100 strength and leave at least one resident."
+  ) + '</p><p>' + t(
+    "В конце дня призраки делают бесплатный шаг к ближайшему чужому городу или армии, даже если вы в мире. Они сражаются как монстры, игнорируют вас и других монстров. На одной клетке армии призраков объединяются.",
+    "Each day ends with a free step toward the nearest foreign town or army, even during peace. Ghosts fight like monsters, ignore you and other monsters, and merge with other ghosts on the same tile."
+  ) + '</p><p>' + t(
+    "Выберите призраков на карте или на Алтаре. Один раз в день стрелкой можно приказать им пройти ещё одну клетку или атаковать. Приказ сразу расходует столько душ, какова текущая сила армии.",
+    "Select ghosts on the map or at the Altar. Once per day, click an arrow to move one extra tile or attack. The order immediately costs one soul per point of current strength."
+  ) + '</p><p>' + t(
+    "Каждый призыв даёт +1% недоверия и ещё +1% за каждую начатую тысячу силы. Во II и III эпохах каждый призыв отдельно рискует вызвать Хаос. При силе 1 000 шанс равен 1%, при 100 000 и выше Хаос неизбежен.",
+    "Each summon adds 1% distrust plus 1% per started thousand strength. In ages II and III, each summon independently risks triggering Chaos. At 1,000 strength the chance is 1%. At 100,000 or more it is certain."
+  ) + '</p>';
+}
 export function magicView(g, ui = {}) {
   const p = W.party(g),
     phase = g.stage,
@@ -2691,7 +2745,9 @@ export function magicView(g, ui = {}) {
   }
 
   const magicUnlocked = !!(g.magicUnlocked || (g.darkEssence || 0) > 0 || (g.souls || 0) > 0);
+  const altarUnlocked = g.altarUnlocked || g.souls > 0;
   const vTab =
+    altarUnlocked && ui.veilTab === "altar" ? "altar" :
     ui.veilTab === "epochs"
       ? "epochs"
       : magicUnlocked && ui.veilTab === "magic"
@@ -2822,17 +2878,6 @@ export function magicView(g, ui = {}) {
       ? 'army "' + esc(W.armyName(activeA, "en", g)) + '" (' + activeList.length + " companies)"
       : 'company "' + esc(W.partyName(p, "en")) + '"';
     const otherCities = W.cities(g).filter((c) => !atCity || c.id !== atCity.id);
-    const maxRaise = inOwnCity ? Math.floor(Math.max(0, atCity.humans - 1) / 10) : 0;
-    const raiseVal = Math.max(
-      dc.raiseMonsters.minStrength,
-      Math.min(
-        Math.max(dc.raiseMonsters.minStrength, maxRaise),
-        Number(ui.raiseStrength) || dc.raiseMonsters.minStrength,
-      ),
-    );
-    const raiseEss = Math.max(1, Math.ceil(raiseVal / 10) * dc.raiseMonsters.essencePer10);
-    const raisePop = raiseVal * dc.raiseMonsters.humansPer1;
-    const canRaise = inOwnCity && maxRaise >= dc.raiseMonsters.minStrength && ess >= raiseEss;
     const allInCity =
       inOwnCity &&
       g.parties.every((q) => !q.plane && q.x === atCity.x && q.y === atCity.y && !W.blockingEnemy(g, q));
@@ -3001,76 +3046,10 @@ export function magicView(g, ui = {}) {
           t("Нет других ваших поселений для перемещения.", "No other settlements to teleport to.") +
           "</p>") +
       "</section>" +
-      // 4. Raise Monsters
-      '<section class="dm-card"><div class="dm-card-head"><h3>' +
-      icon("skull", 18) +
-      t("4. Обратить жителей в монстров", "4. Convert residents into monsters") +
-      '</h3><span class="dm-cost">' +
-      raiseEss +
-      " " +
-      t("Эсс.", "Ess.") +
-      " · +" +
-      dc.raiseMonsters.rep +
-      "%</span></div><p>" +
-      t(
-        "10 жителей = 1 сила монстров. Стая идёт к ближайшему чужому городу. Если цель исчезнет или чужих городов нет, стая выберет ближайший город, в том числе ваш.",
-        "10 residents = 1 monster strength. The pack marches on the nearest foreign town. If the target disappears or there are no foreign towns, it chooses the nearest town, even yours.",
-      ) +
-      '</p><div class="dm-raise-row">' +
-      '<label>' +
-      t("Сила стаи: ", "Pack strength: ") +
-      "<b>" +
-      raiseVal +
-      "</b> (" +
-      raisePop +
-      " " +
-      t("жит.", "pop") +
-      " · " +
-      raiseEss +
-      " " +
-      t("Эсс.", "Ess.") +
-      ')</label><input type="range" min="' +
-      dc.raiseMonsters.minStrength +
-      '" max="' +
-      Math.max(dc.raiseMonsters.minStrength, maxRaise) +
-      '" step="5" value="' +
-      raiseVal +
-      '" data-change="raiseStrength" ' +
-      (maxRaise < dc.raiseMonsters.minStrength ? "disabled" : "") +
-      ">" +
-      '<div class="dm-presets">' +
-      [10, 25, 50, 100]
-        .filter((v) => v <= maxRaise)
-        .map(
-          (v) =>
-            '<button type="button" class="tiny-btn" data-act="raisePreset:' +
-            v +
-            '">' +
-            v +
-            "</button>",
-        )
-        .join("") +
-      (maxRaise >= dc.raiseMonsters.minStrength
-        ? '<button type="button" class="tiny-btn" data-act="raisePreset:' +
-          maxRaise +
-          '">' +
-          t("Макс (", "Max (") +
-          maxRaise +
-          ")</button>"
-        : "") +
-      "</div></div>" +
-      btn(
-        "darkSpell:raiseMonsters",
-        t("Обратить жителей (сила ", "Convert residents (str ") + raiseVal + ")",
-        "skull",
-        "danger full",
-        !canRaise ? "disabled" : "",
-      ) +
-      "</section>" +
-      // 5. City Waygate
+      // 4. City Waygate
       '<section class="dm-card"><div class="dm-card-head"><h3>' +
       icon("portal", 18) +
-      t("5. Врата в другой мир", "5. City Waygate") +
+      t("4. Врата в другой мир", "4. City Waygate") +
       '</h3><span class="dm-cost">' +
       dc.cityWaygate.essence +
       " " +
@@ -3198,8 +3177,8 @@ export function magicView(g, ui = {}) {
         title: t("Эпоха Королевств", "Age of Kingdoms"),
         sub: t("Очистка мира, возвышение держав и противостояние", "Cleansing the land, rising realms & rivalry"),
         desc: t(
-          "Рост Пелены остановлен. На землях мира соперничают вольные королевства, а в редких Разрывах открыт путь в Изнанку.",
-          "Veil growth has ceased. Rival kingdoms compete across the land while occasional Tears open the path into the Shadow World.",
+          "Рост Пелены остановлен. На землях мира соперничают вольные королевства, а в редких Разрывах открыт путь в Изнанку. Призыв призраков может вызвать Хаос ещё до появления Гегемона.",
+          "Veil growth has ceased. Rival kingdoms compete across the land while occasional Tears open the path into the Shadow World. Summoning ghosts can trigger Chaos before a Hegemon rises.",
         ),
         panel: () => {
           const veilDone = veilRem === 0;
@@ -3289,13 +3268,11 @@ export function magicView(g, ui = {}) {
           '<div class="ep-path-card"><b>◈ ' + t("Уйти через Врата", "Cross the Waygate") + "</b><small>" +
           t("Покиньте этот мир и продолжите путь в новых землях.", "Leave this world behind and carry your expedition to new lands.") +
           "</small></div>" +
-          '<button type="button" class="ep-path-card is-veil is-clickable" data-act="awakenVeilHelp"><b>✦ ' +
-          t("Пробудить Пелену", "Awaken the Veil") +
-          "</b><small>" +
-          t("Обрушьте Пелену на мир через Изнанку и накопленные души, чтобы сломить Гегемона.", "Unleash the Veil back upon the world via the Shadow and harvested souls to topple the Hegemon.") +
-          '</small><span class="ep-path-cta">' +
-          t("Как провести обряд →", "How to perform the rite →") +
-          "</span></button>" +
+          '<button type="button" class="ep-path-card is-veil is-clickable" data-act="' +
+          (altarUnlocked ? 'veilTab:altar' : 'guide:ghosts') + '"><b>✦ ' +
+          t("Армии призраков", "Ghost armies") + "</b><small>" +
+          t("Каждый призыв на Алтаре может вызвать Хаос.", "Each summon at the Altar can trigger Chaos.") +
+          "</small></button>" +
           "</div></div>",
       },
       {
@@ -3329,7 +3306,7 @@ export function magicView(g, ui = {}) {
       },
     ];
 
-    const isUnlocked = (idx) => idx <= epochNow || eDays[idx] != null;
+    const isUnlocked = (idx) => idx === epochNow || eDays[idx] != null;
     const selectedIdx =
       Number.isInteger(ui?.epochViewIdx) &&
       ui.epochViewIdx >= 0 &&
@@ -3438,6 +3415,8 @@ export function magicView(g, ui = {}) {
         t("Колдовство Пелены", "Veil Sorcery") +
         "</button>"
       : "") +
+    (altarUnlocked ? '<button type="button" class="veil-tab veil-tab-altar" data-act="veilTab:altar" aria-selected="' +
+      (vTab === "altar") + '">' + icon("skull", 17) + t("Алтарь", "Altar") + "</button>" : "") +
     '<button type="button" class="veil-tab veil-tab-epochs" data-act="veilTab:epochs" aria-selected="' +
     (vTab === "epochs") +
     '">' +
@@ -3460,7 +3439,7 @@ export function magicView(g, ui = {}) {
       : "") +
     ib("nav:map", t("Закрыть", "Close"), "cross") +
     '</div></header><div class="veil-window-body">' +
-    (vTab === "magic"
+    (vTab === "altar" ? altarView(g, ui) : vTab === "magic"
       ? magicBody
       : vTab === "epochs"
         ? epochsBody
@@ -4457,6 +4436,7 @@ export function guide(page = "basics") {
     ["settle", t("Поселения", "Settlements")],
     ["realms", t("Королевства", "Kingdoms")],
     ["goal", t("Пелена и волны", "Veil & waves")],
+    ["ghosts", t("Алтарь и призраки", "Altar and ghosts")],
     ["capture", t("Плен", "Capture")],
   ];
   const txt = (a, b) => "<p>" + t(a, b) + "</p>";
@@ -4613,13 +4593,14 @@ export function guide(page = "basics") {
         "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
       ) +
       txt(
-        "Эпоха Империи и Дети Пелены: когда Пелена полностью очищена и одно королевство возвышается над остальными в 100 раз, оно становится Гегемоном и объявляет вам вечную войну. У вас три пути: победить Гегемона, уйти в другой мир через Врата или обрушить Пелену вновь, прыгнув в Изнанку с накопленными душами. Если в отряде или армии есть герой с демонической кровью (Дитя Пелены), заклинание «Уйти в Пелену» из города становится бесплатным (0 Эссенции и +0% недоверия).",
-        "Age of Empire & Children of the Veil: once the Veil is completely cleared and one kingdom towers 100× over all others, it becomes the Hegemon and declares eternal war on you. You have three paths: defeat the Hegemon, depart to another world via the Waygate, or unleash the Veil anew by entering the Shadow World with gathered souls. Whenever a company or army includes a hero with demon blood (Child of the Veil), the «Enter the Veil» city spell becomes free (0 Essence and +0% distrust).",
+        "Гегемон объявляет вечную войну. Если у него останется не больше одного города, начнётся Хаос. Во II и III эпохах Хаос может вызвать и призыв призраков на Алтаре. Дитя Пелены позволяет бесплатно уйти за Пелену из своего города.",
+        "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. A Child of the Veil grants free passage into the Shadow from your town.",
       ) +
       txt(
         "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
         "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
       );
+  if (page === "ghosts") body = ghostRules();
   if (page === "capture")
     body =
       txt(
@@ -4644,338 +4625,6 @@ export function guide(page = "basics") {
     '</div><div class="guide-body">' +
     body +
     "</div>"
-  );
-}
-
-export function restoreVeilDialog(g, ui) {
-  const rv = ui.restoreVeil || { souls: 0, cityPop: {} };
-  const S_PER_PT = W.RESTORE_SOULS_PER_PT;
-  const PTS_PER_K = W.RESTORE_POP_PTS_PER_K;
-  const quote = W.restoreVeilQuote(g, rv);
-  const pct = Math.max(0, Math.min(100, Math.round((quote.total / Math.max(1, quote.required)) * 100)));
-  const rem = Math.max(0, quote.required - quote.total);
-  const soulsAvail = Math.max(0, Math.floor(g.souls || 0));
-  const soulsCapPts = Math.min(
-    Math.floor(soulsAvail / S_PER_PT),
-    Math.max(0, quote.required - quote.popPts),
-  );
-  const soulsCap = soulsCapPts * S_PER_PT;
-  const curSoulPts = Math.min(quote.soulPts, soulsCapPts);
-  const curSouls = curSoulPts * S_PER_PT;
-  const ownCities = W.cities(g)
-    .filter((c) => Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000) > 0)
-    .sort((a, b) => b.humans - a.humans);
-
-  const soulsCard =
-    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
-    icon("skull", 16) +
-    t("Души (3 Души = 1 очко)", "Souls (3 Souls = 1 pt)") +
-    '</h4><span>' +
-    t("Вложено: ", "Pledged: ") +
-    '<b data-rv-souls-out>' +
-    curSouls.toLocaleString(lang) +
-    "</b> / " +
-    soulsCap.toLocaleString(lang) +
-    ' (<span data-rv-souls-pts>+' +
-    curSoulPts.toLocaleString(lang) +
-    "</span> " +
-    t("очк.", "pts") +
-    ")" +
-    (soulsAvail > soulsCap
-      ? ' <small class="rv-avail">(' +
-        t("всего ", "total ") +
-        soulsAvail.toLocaleString(lang) +
-        ")</small>"
-      : "") +
-    '</span></div><div class="rv-souls-row">' +
-    '<input type="range" min="0" max="' +
-    soulsCap +
-    '" step="' +
-    S_PER_PT +
-    '" value="' +
-    curSouls +
-    '" data-rv-souls="1" data-rv-req="' +
-    quote.required +
-    '" data-rv-other="' +
-    quote.popPts +
-    '"' +
-    (soulsCap <= 0 ? " disabled" : "") +
-    ">" +
-    '<div class="rv-quick">' +
-    btn("rvSouls:0", "0", "", "tiny-btn", curSouls <= 0 ? "disabled" : "") +
-    btn("rvSouls:need", t("Сколько нужно", "Fill need"), "", "tiny-btn", soulsCap <= 0 || curSouls >= soulsCap ? "disabled" : "") +
-    "</div></div></section>";
-
-  const cityRows = ownCities.length
-    ? ownCities
-        .map((c) => {
-          const maxK = Math.floor(Math.max(0, c.humans - 1) / 1000);
-          const curK = quote.cityPledges[c.id] || 0;
-          const needK = Math.ceil(rem / PTS_PER_K);
-          const capK = Math.min(maxK, curK + needK);
-          const canAdd = rem > 0 && curK < capK;
-          return (
-            '<div class="rv-row"><div><b>' +
-            esc(W.siteName(c, lang)) +
-            '</b><small>' +
-            t("Жителей: ", "Pop: ") +
-            c.humans.toLocaleString(lang) +
-            " · " +
-            t("до ", "up to ") +
-            (maxK * PTS_PER_K).toLocaleString(lang) +
-            t(" очк.", " pts") +
-            '</small></div><div class="rv-step">' +
-            btn("rvCity:" + c.id + ":0", "0", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":-10", "−10k", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":-1", "−1k", "", "tiny-btn", curK <= 0 ? "disabled" : "") +
-            '<b class="' + (curK > 0 ? "on" : "") + '">' + curK + "k</b>" +
-            btn("rvCity:" + c.id + ":1", "+1k", "", "tiny-btn", !canAdd ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":10", "+10k", "", "tiny-btn", !canAdd ? "disabled" : "") +
-            btn("rvCity:" + c.id + ":need", t("Добрать", "Fill"), "", "tiny-btn", !canAdd ? "disabled" : "") +
-            "</div></div>"
-          );
-        })
-        .join("")
-    : '<p class="rv-empty">' +
-      t("Нет городов с населением более 1 000 жителей.", "No towns with more than 1,000 residents.") +
-      "</p>";
-
-  const citiesCard =
-    '<section class="rv-section"><div class="rv-sec-head"><h4>' +
-    icon("castle", 16) +
-    t("Жители городов (10 жителей = 1 очко · 1k = 100 очк.)", "City residents (10 residents = 1 pt · 1k = 100 pts)") +
-    '</h4><div class="rv-quick">' +
-    "<span><b>+" + quote.popPts.toLocaleString(lang) + "</b> " + t("очк.", "pts") + "</span>" +
-    btn("rvCityAll:0", t("Сброс", "Clear"), "", "tiny-btn", quote.popPts <= 0 ? "disabled" : "") +
-    btn("rvCityAll:need", t("Добрать", "Fill need"), "", "tiny-btn", !ownCities.length || rem <= 0 ? "disabled" : "") +
-    '</div></div><div class="rv-list rv-list-tall">' +
-    cityRows +
-    "</div></section>";
-
-  return (
-    '<div class="rv-modal">' +
-    '<div class="rv-banner" style="--ep-art:url(\'assets/epoch-chaos.webp\')">' +
-    '<div class="rv-banner-body"><p>' +
-    t(
-      "Чтобы восстановить мир Пелены из Изнанки, заполните пустые клетки жертвенной силой. Души и жителей городов можно свободно комбинировать.",
-      "To restore the Veil world from the Shadow, fill the empty tiles with sacrificial power. Souls and city residents can be freely combined.",
-    ) +
-    '</p><div class="rv-progress-row"><b data-rv-total>' +
-    t("Набрано: ", "Gathered: ") +
-    quote.total.toLocaleString(lang) +
-    " / " +
-    quote.required.toLocaleString(lang) +
-    " " +
-    t("очк.", "pts") +
-    '</b><span data-rv-rem>' +
-    (quote.ok
-      ? t("Достаточно для обряда!", "Ready for the ritual!")
-      : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang)) +
-    '</span></div><div class="rv-bar"><i data-rv-bar style="transform:scaleX(' +
-    pct / 100 +
-    ')"></i></div></div></div>' +
-    soulsCard +
-    citiesCard +
-    '<div class="dialog-actions confirm-actions">' +
-    btn(
-      "askConfirmRestoreVeil",
-      t("Восстановить мир Пелены", "Restore the Veil World"),
-      "portal",
-      "danger",
-      quote.ok ? "" : "disabled",
-    ) +
-    btn("close", t("Отмена", "Cancel"), "", "soft") +
-    "</div></div>"
-  );
-}
-
-export function confirmRestoreVeilDialog(g, ui) {
-  const rv = ui?.restoreVeil || { souls: 0, cityPop: {} };
-  const quote = W.restoreVeilQuote(g, rv);
-  const soulsBefore = Math.max(0, Math.floor(g.souls || 0));
-  const soulsAfter = Math.max(0, soulsBefore - quote.souls);
-  const cityEntries = Object.entries(quote.cityPledges)
-    .map(([cid, k]) => {
-      const c = W.cities(g).find((x) => x.id === Number(cid));
-      return { name: c ? W.siteName(c, lang) : "#" + cid, k, left: c ? Math.max(1, c.humans - k * 1000) : 0 };
-    })
-    .sort((a, b) => b.k - a.k);
-
-  return (
-    '<div class="rv-confirm">' +
-    '<p class="rv-confirm-lead">' +
-    t(
-      "Вы уверены, что хотите восстановить мир Пелены? Пелена вновь накроет все земли, начнутся ежедневные Разрывы, а время мира пойдёт вспять. Это действие необратимо.",
-      "Are you sure you want to restore the Veil world? The Veil will cover all lands once more, Tears will open daily, and world time will run backward. This cannot be undone.",
-    ) +
-    "</p>" +
-    '<div class="rv-confirm-box"><h4>' +
-    t("Расход на обряд", "Ritual cost") +
-    "</h4>" +
-    '<div class="rv-confirm-row"><span>' +
-    t("Покрыто клеток", "Tiles covered") +
-    "</span><b>" +
-    quote.total.toLocaleString(lang) +
-    " / " +
-    quote.required.toLocaleString(lang) +
-    "</b></div>" +
-    (quote.souls > 0
-      ? '<div class="rv-confirm-row"><span>' +
-        t("Души", "Souls") +
-        '</span><b class="is-cost">−' +
-        quote.souls.toLocaleString(lang) +
-        '</b><small>(' +
-        t("останется ", "remaining ") +
-        soulsAfter.toLocaleString(lang) +
-        ")</small></div>"
-      : "") +
-    (quote.popHumans > 0
-      ? '<div class="rv-confirm-row"><span>' +
-        t("Жители городов", "City residents") +
-        '</span><b class="is-cost">−' +
-        quote.popHumans.toLocaleString(lang) +
-        "</b></div>" +
-        '<ul class="rv-confirm-cities">' +
-        cityEntries
-          .map(
-            (e) =>
-              "<li><b>" +
-              esc(e.name) +
-              "</b><span>−" +
-              (e.k * 1000).toLocaleString(lang) +
-              " (" +
-              t("останется ", "left ") +
-              e.left.toLocaleString(lang) +
-              ")</span></li>",
-          )
-          .join("") +
-        "</ul>"
-      : "") +
-    "</div>" +
-    '<div class="dialog-actions confirm-actions">' +
-    btn("confirmRestoreVeil", t("Да, восстановить Пелену", "Yes, restore the Veil"), "portal", "danger", quote.ok ? "" : "disabled") +
-    btn("backToRestoreVeil", t("Назад", "Back"), "", "soft") +
-    "</div></div>"
-  );
-}
-
-export function awakenVeilHelpDialog(g) {
-  const required = Math.max(1, W.emptyVeilTiles(g));
-  const soulsNeeded = required * W.RESTORE_SOULS_PER_PT;
-  const souls = Math.max(0, Math.floor(g.souls || 0));
-  const essence = Math.max(0, Math.floor(g.darkEssence || 0));
-  const soulsPtsAvail = Math.floor(souls / W.RESTORE_SOULS_PER_PT);
-  const soulsEnough = soulsPtsAvail >= required;
-  const freeSquads = (g.parties || [])
-    .filter((p) => !p.plane && W.enterVeilCost(g, p).free)
-    .map((p) => W.partyName(p, lang));
-  const inShadowReady = W.canRestoreVeil(g);
-  const goBtn = inShadowReady
-    ? btn("openRestoreVeil", t("Открыть ритуал", "Open the rite"), "portal", "danger")
-    : btn("awakenGoMagic", t("К Колдовству Пелены", "Open Veil Sorcery"), "spark", "primary");
-
-  return (
-    '<div class="aw-modal">' +
-    '<p class="aw-lead">' +
-    t(
-      "Чтобы обрушить Пелену на мир и сломить Гегемона, нужно перенести любой живой отряд в Изнанку и провести там обряд восстановления Пелены:",
-      "To unleash the Veil back upon the world and break the Hegemon, bring any living company into the Shadow and perform the restoration rite there:",
-    ) +
-    "</p>" +
-    '<ol class="aw-steps">' +
-    '<li><span class="aw-num">1</span><div><b>' +
-    t("Заведите любой живой отряд в свой город", "Bring any living company into one of your cities") +
-    "</b><small>" +
-    t(
-      "Отряд, в котором есть герой с Демонической кровью (Дитя Пелены), входит в Пелену бесплатно (0 Эссенции). Для обычных отрядов вход стоит 10 Тёмной Эссенции.",
-      "A company with any hero carrying Demon Blood (Child of the Veil) enters the Veil for free (0 Essence). Regular companies pay 10 Dark Essence.",
-    ) +
-    "</small></div></li>" +
-    '<li><span class="aw-num">2</span><div><b>' +
-    t("Шагните в мир Пелены (Изнанку)", "Step into the Veil world (the Shadow)") +
-    "</b><small>" +
-    t(
-      "Откройте вкладку «Пелена → Колдовство Пелены» и примените заклинание «Войти в Пелену» — выбранный отряд перенесётся на слой Изнанки.",
-      "Open “The Veil → Veil Sorcery” and cast “Enter the Veil” — the selected company will cross into the Shadow plane.",
-    ) +
-    "</small></div></li>" +
-    '<li><span class="aw-num">3</span><div><b>' +
-    t("Нажмите «Восстановить мир Пелены» на панели карты", "Press “Restore the Veil World” on the map sidebar") +
-    "</b><small>" +
-    t(
-      "Когда выбранный отряд окажется в Изнанке, на правой панели карты появится красная кнопка ритуала. Нужно покрыть все пустые клетки мира: 3 Души = 1 клетка или 10 жителей городов = 1 клетка (источники можно комбинировать).",
-      "Once your selected company is in the Shadow, a red ritual button appears on the right map panel. You must cover every empty tile in the world: 3 Souls = 1 tile or 10 city residents = 1 tile (both can be combined).",
-    ) +
-    "</small></div></li>" +
-    "</ol>" +
-    '<div class="aw-status">' +
-    '<div class="aw-stat"><span>' +
-    t("Пустых клеток (нужно Душ)", "Empty tiles (Souls needed)") +
-    "</span><b>" +
-    required.toLocaleString(lang) +
-    " (" +
-    soulsNeeded.toLocaleString(lang) +
-    ")</b></div>" +
-    '<div class="aw-stat"><span>' +
-    t("Ваши Души", "Your Souls") +
-    '</span><b class="' +
-    (soulsEnough ? "is-ok" : "") +
-    '">' +
-    souls.toLocaleString(lang) +
-    (soulsEnough ? " ✓" : "") +
-    "</b></div>" +
-    '<div class="aw-stat"><span>' +
-    t("Тёмная Эссенция", "Dark Essence") +
-    "</span><b>" +
-    essence.toLocaleString(lang) +
-    "</b></div>" +
-    "</div>" +
-    '<div class="aw-note">' +
-    (soulsEnough
-      ? t(
-          "Накопленных Душ уже достаточно (" +
-            soulsNeeded.toLocaleString(lang) +
-            " из " +
-            souls.toLocaleString(lang) +
-            "), чтобы провести обряд без жертвы жителей городов.",
-          "Your harvested Souls are already enough (" +
-            soulsNeeded.toLocaleString(lang) +
-            " of " +
-            souls.toLocaleString(lang) +
-            ") to complete the rite without sacrificing city residents.",
-        )
-      : t(
-          "Душами покрывается " +
-            soulsPtsAvail.toLocaleString(lang) +
-            " из " +
-            required.toLocaleString(lang) +
-            " клеток — остаток (" +
-            (required - soulsPtsAvail).toLocaleString(lang) +
-            " очк. ≈ " +
-            (Math.ceil((required - soulsPtsAvail) / W.RESTORE_POP_PTS_PER_K) * 1000).toLocaleString(lang) +
-            " жит.) можно добрать жителями городов в окне ритуала.",
-          "Souls cover " +
-            soulsPtsAvail.toLocaleString(lang) +
-            " of " +
-            required.toLocaleString(lang) +
-            " tiles — the remaining " +
-            (required - soulsPtsAvail).toLocaleString(lang) +
-            " pts (≈ " +
-            (Math.ceil((required - soulsPtsAvail) / W.RESTORE_POP_PTS_PER_K) * 1000).toLocaleString(lang) +
-            " residents) can be covered by city residents inside the ritual dialog.",
-        )) +
-    (freeSquads.length
-      ? "<br>" +
-        t("Бесплатный вход (Дети Пелены): ", "Free entry (Children of the Veil): ") +
-        "<b>" +
-        esc(freeSquads.join(", ")) +
-        "</b>."
-      : "") +
-    "</div>" +
-    '<div class="dialog-actions">' +
-    goBtn +
-    btn("close", t("Понятно", "Got it"), "check", "soft") +
-    "</div></div>"
   );
 }
 
@@ -5026,8 +4675,8 @@ export function epochEventDialog(g, ev) {
       t("Обрушить на мир Пелену", "Unleash the Veil") +
       "</b> — " +
       t(
-        "войти любым отрядом в Изнанку из своего города (Пелена → Колдовство Пелены → «Войти в Пелену») и нажать там на панели карты «Восстановить мир Пелены», покрыв пустые клетки душами.",
-        "step into the Shadow from any of your cities (The Veil → Veil Sorcery → “Enter the Veil”) and press “Restore the Veil World” on the map sidebar, covering empty tiles with gathered souls.",
+        "призвать призраков на Алтаре. Каждая тысяча силы даёт 1% риска вызвать Хаос.",
+        "summon ghosts at the Altar. Each thousand strength gives a 1% chance of triggering Chaos.",
       ) +
       "</li>" +
       "</ul>";
@@ -5055,10 +4704,10 @@ export function epochEventDialog(g, ev) {
       "У вас есть шанс остановить гибель мира: вновь начните битву с Пеленой и запечатайте 3 волны порталов (их сила зависит от общего числа дней мира).",
       "You still have a chance to save this world: begin the Veil battle anew and seal 3 waves of portals (their strength scales with total world days).",
     );
-  } else if (ev.type === "chaosRitual") {
+  } else if (ev.type === "chaosGhosts" || ev.type === "chaosRitual") {
     art = "assets/epoch-chaos.webp";
-    eyebrow = t("Эпоха IV · Обряд Изнанки", "Epoch IV · Rite of the Shadow");
-    heading = t("Мир Пелены восстановлен — Эпоха Хаоса!", "The Veil World restored — Age of Chaos!");
+    eyebrow = t("Эпоха IV · Алтарь", "Age IV · Altar");
+    heading = t("Пелена разорвана", "The Veil is torn");
     text = t(
       "Жертва принята: Пелена вновь накрыла земли и растёт с каждым рассветом. Разрывы открываются каждый ход, а время мира пошло вспять (" +
         ev.day +

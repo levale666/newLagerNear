@@ -89,7 +89,7 @@ const frames = [
     [830, 411, 424, 423],
   ],
 ];
-let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownSheets, kingdomArmiesImg, ruinsImg, capitalCityImg;
+let sheets, towerSheets, riftBossImg, riftSpawnerImg, shadowGroundImg, shadowPropsImg, veilTearImg, shadowMobsImg, shadowPattern, kingdomTownSheets, kingdomArmiesImg, ghostImg, ruinsImg, capitalCityImg;
 function drawTown(ctx, g, c, x, y, z, glint) {
   if (c.factionId > 0) {
     if (!kingdomTownSheets?.classic?.naturalWidth) return false;
@@ -601,6 +601,11 @@ function loadKingdomArt() {
       kingdomTownSheets[key] = img;
     }
   }
+  if (!ghostImg) {
+    ghostImg = new Image();
+    ghostImg.onload = repaint;
+    ghostImg.src = "assets/ghost-army.webp";
+  }
   if (!kingdomArmiesImg) {
     kingdomArmiesImg = new Image();
     kingdomArmiesImg.onload = repaint;
@@ -1019,6 +1024,8 @@ export function mountMap(canvas, g, events) {
         t("Столица · радиус сбора ", "Capital · harvest radius ") +
           metropolisRadius(spot),
       );
+    const ghosts = g.ghosts?.find(u => u.x === cell.x && u.y === cell.y);
+    if (ghosts) info.push(t("Призраки ", "Ghosts ") + ghosts.level);
     if (known && spot?.capital) info.push(t("Центр снабжения", "Supply focus"));
     if (known && spot?.type === "city" && spot.factionId > 0) {
       const fk = kingdomById(g, spot.factionId);
@@ -1835,7 +1842,7 @@ export function mountMap(canvas, g, events) {
       const pos = travel.sample(v),
         key = idx(v.x, v.y, g);
       if (inShadow) {
-        if (kind === "militia" || kind === "army") return;
+        if (kind === "ghost" || kind === "militia" || kind === "army") return;
         if (kind === "site" && v.type !== "tear") return;
         if (kind === "ally" && v.plane !== 1) return;
         if (kind === "enemy" && (v.plane !== 1 || !shadowVis[key])) return;
@@ -1876,11 +1883,13 @@ export function mountMap(canvas, g, events) {
     for (const v of g.armies || []) place(v, "army");
     for (const v of g.militia || []) place(v, "militia");
     for (const v of g.parties) place(v, "ally");
+    for (const v of g.ghosts || []) place(v, "ghost");
     let lit = false;
     for (const { v, pos, kind, cell, units } of objects) {
       const ally = kind === "ally",
         souls = ally && isSouls(g, v),
         enemy = kind === "enemy",
+        ghost = kind === "ghost",
         kArmy = kind === "army",
         kArmyHostile = kArmy && isAtWar(g, v.factionId, 0),
         kFaction = (kArmy || (kind === "site" && v.factionId > 0))
@@ -1891,7 +1900,7 @@ export function mountMap(canvas, g, events) {
         guardian = enemy && (boss || units.some((q) => q.blood === 1)),
         isTear = kind === "site" && v.type === "tear",
         anchor = v.type === "city" && g.crisis?.cityId === v.id;
-      const color = patrol
+      const color = ghost ? "#7bffe5" : patrol
         ? "#8affcc"
         : kArmy
           ? kArmyHostile
@@ -1930,14 +1939,18 @@ export function mountMap(canvas, g, events) {
                               : v.type === "rift" && !activeBoss(g)
                                 ? "#ff7b47"
                                 : "#eeb2ff";
-      const groups = ["enemy", "army", "ally", "militia"].filter((k) => cell[k]);
+      const groups = ["enemy", "army", "ally", "militia", "ghost"].filter((k) => cell[k]);
       const shared = groups.length > 1 && kind !== "site";
       const conflict = pos.offset ?? 0,
         cx = sx(pos.x),
         cy = sy(pos.y);
       let x = cx - conflict * z * 0.27,
         y = cy + conflict * z * 0.17;
-      if (shared) {
+      if (shared && cell.ghost) {
+        const i = groups.indexOf(kind);
+        x = cx + ((i % 2) - 0.5) * 0.5 * z;
+        y = cy + (groups.length > 2 ? Math.floor(i / 2) * 0.46 - 0.23 : 0) * z;
+      } else if (shared) {
         const top = groups.length === 3 && enemy;
         x = cx + (top ? 0 : (ally || (!cell.ally && enemy) ? -0.24 : 0.24) * z);
         y = cy + (top ? -0.21 : groups.length === 3 ? 0.14 : 0) * z;
@@ -2027,7 +2040,9 @@ export function mountMap(canvas, g, events) {
           ? Math.abs(Math.sin(pos.phase * Math.PI * 2)) * 0.08
           : 0;
       const home = patrol && g.sites.find((s) => s.id === v.cityId);
-      if (
+      if (ghost && ghostImg?.naturalWidth) {
+        ctx.drawImage(ghostImg, x - scale * 0.56, y - scale * 0.72, scale * 1.12, scale * 1.12);
+      } else if (
         !(v.type === "city" && drawTown(ctx, g, v, x, y, scale, glint())) &&
         !(v.type === "ruins" && drawRuins(ctx, v, x, y, scale)) &&
         !(v.type === "tower" && drawTower(ctx, g, v, x, y, scale, !!cell.enemy)) &&
@@ -2052,14 +2067,14 @@ export function mountMap(canvas, g, events) {
         ring(x, y, scale * 0.23, color, "#101c32");
       ctx.restore();
       if (!inShadow && events.rich?.()) continue;
-      if ((enemy || kArmy || ally || patrol) && z >= 32) {
+      if ((ghost || enemy || kArmy || ally || patrol) && z >= 32) {
         const cellArmy = ally
           ? units.map((q) => armyOf(g, q.id)).find(Boolean) || null
           : null;
         const levels = units
           .map((q) => (ally ? (isSouls(g, q) ? t("Души", "Souls") : lineLevel(g, q)) : q.level))
           .join("+");
-        const tag = boss
+        const tag = ghost ? "✧" : boss
           ? "☠"
           : enemy || kArmyHostile
             ? "⚔"
@@ -2172,7 +2187,7 @@ export function mountMap(canvas, g, events) {
         if (!g.seen[idx(c.x, c.y, g)]) continue;
         if (c.x < left || c.x > right || c.y < top || c.y > bottom) continue;
         const x = sx(c.x),
-          y = sy(c.y) - z * 0.28,
+          y = sy(c.y) - z * (cells.get(idx(c.x, c.y, g))?.ghost ? 0.48 : 0.28),
           size = clamp(z * 0.16, 11, 15);
         if (c.factionId > 0) {
           const fk = kingdomById(g, c.factionId);

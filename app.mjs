@@ -27,7 +27,7 @@ import {
   kingdomsView,
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
-  restoreVeilDialog, confirmRestoreVeilDialog, awakenVeilHelpDialog, epochEventDialog,
+  altarCost, ghostRules, epochEventDialog,
   guide,
   cityAt,
   cityDetail,
@@ -646,6 +646,14 @@ function pickCell(c, inspect) {
         ? ui.peekPlane === 1
         : actualShadow,
     peeking = shadow !== actualShadow;
+  if (!shadow && g.ghosts?.some(u => W.distance(u, c) === 0)) {
+    ui.pane = null;
+    ui.full = false;
+    setCell(c);
+    updateMap();
+    screen.querySelector(".map-side").scrollTop = 0;
+    return;
+  }
   if (!shadow && !g.seen[W.idx(c.x, c.y, g)]) {
     setCell(c);
     updateMap();
@@ -1017,7 +1025,7 @@ function finishBattle() {
     if (r.enemyRemaining === null) {
       r.bounty = W.playerVictory(g, e);
       if (b.enemyArmy) {
-        if (r.souls > 0) g.souls = (g.souls || 0) + r.souls;
+        if (r.souls > 0) { g.souls = (g.souls || 0) + r.souls; g.altarUnlocked = true; }
         W.seedVeilFromMonsterHuman(g, p.id, b.monsterLevel);
         g.armies = (g.armies || []).filter((q) => q !== e);
       }
@@ -1526,8 +1534,8 @@ function drawDialog() {
         t("Путь Колдовства Пелены", "Path of Veil Sorcery") +
         "</h3><p>" +
         t(
-          "Тёмная магия из городов (телепорты, уход в Изнанку, обращение жителей в монстров), Демоническая кузня Т6 с 9 уникальными свойствами, добыча Душ и выведение Монстро-людей. Повышает недоверие королевств.",
-          "Dark spells from cities (teleports, Veil entry, raising monsters), Demonic T6 Forge with 9 unique effects, Soul harvesting, and Monster-Humans. Raises kingdom distrust.",
+          "Тёмная магия из городов (телепорты, уход в Изнанку), Алтарь призраков, Демоническая кузня Т6 с 9 уникальными свойствами, добыча Душ и выведение Монстро-людей. Повышает недоверие королевств.",
+          "Dark spells from cities (teleports, Veil entry), the Ghost Altar, Demonic T6 Forge with 9 unique effects, Soul harvesting, and Monster-Humans. Raises kingdom distrust.",
         ) +
         "</p>" +
         btn("openDarkMagic", t("Открыть Колдовство Пелены", "Open Veil Sorcery"), "spark", "primary full") +
@@ -1907,31 +1915,10 @@ function drawDialog() {
       body = kingdomDossierDialog(g, k.id);
       break;
     }
-    case "restoreVeil": {
-      if (!W.canRestoreVeil(g)) {
-        close();
-        return;
-      }
-      wide = true;
-      title = t("Восстановить мир Пелены", "Restore the Veil World");
-      body = restoreVeilDialog(g, ui);
+    case "ghostHelp":
+      title = t("Алтарь и призраки", "Altar and ghosts");
+      body = ghostRules();
       break;
-    }
-    case "confirmRestoreVeil": {
-      if (!W.canRestoreVeil(g)) {
-        close();
-        return;
-      }
-      title = t("Подтверждение обряда", "Confirm the Ritual");
-      body = confirmRestoreVeilDialog(g, ui);
-      break;
-    }
-    case "awakenVeilHelp": {
-      wide = true;
-      title = t("Как пробудить Пелену", "How to Awaken the Veil");
-      body = awakenVeilHelpDialog(g);
-      break;
-    }
     case "epochEvent": {
       if (!ui.epochEvent) {
         close();
@@ -2812,11 +2799,16 @@ function action(value) {
     }
     case "veilTab":
       ui.veilTab =
-        arg === "epochs" || arg === "magic"
+        arg === "altar" || arg === "epochs" || arg === "magic"
           ? arg
           : "invasion";
       if (ui.veilTab === "epochs") ui.epochViewIdx = W.ensureEpochState(g);
       render();
+      if (arg === "altar" && !g.altarHintShown && (g.altarUnlocked || g.souls > 0)) {
+        g.altarHintShown = true;
+        persist();
+        modal("ghostHelp");
+      }
       return;
     case "epochSelect": {
       const idx = Number(arg);
@@ -2839,113 +2831,46 @@ function action(value) {
     case "newExpedition":
       modal("reset");
       return;
-    case "awakenVeilHelp": {
-      modal("awakenVeilHelp");
-      return;
-    }
-    case "awakenGoMagic": {
-      close();
-      ui.view = "magic";
-      ui.veilTab = "magic";
-      render();
-      return;
-    }
-    case "openRestoreVeil": {
-      if (!W.canRestoreVeil(g)) return;
-      ui.restoreVeil = { souls: 0, cityPop: {} };
-      modal("restoreVeil");
-      return;
-    }
-    case "backToRestoreVeil": {
-      if (!W.canRestoreVeil(g)) return;
-      ui.restoreVeil ??= { souls: 0, cityPop: {} };
-      modal("restoreVeil");
-      return;
-    }
-    case "askConfirmRestoreVeil": {
-      if (ui.modal !== "restoreVeil" || !W.canRestoreVeil(g)) return;
-      const q = W.restoreVeilQuote(g, ui.restoreVeil || {});
-      if (!q.ok) return;
-      modal("confirmRestoreVeil");
-      return;
-    }
-    case "rvSouls": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
-      const S = W.RESTORE_SOULS_PER_PT;
-      const availPts = Math.floor(Math.max(0, Math.floor(g.souls || 0)) / S);
-      const base = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-      const capPts = Math.min(availPts, Math.max(0, base.required - base.popPts));
-      const cap = capPts * S;
-      if (arg === "need" || arg === "max") rv.souls = cap;
-      else rv.souls = Math.floor(Math.max(0, Math.min(cap, Math.trunc(Number(arg) || 0))) / S) * S;
-      drawDialog();
-      return;
-    }
-    case "rvCity": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
-      rv.cityPop ??= {};
-      const cid = Number(arg);
-      const city = W.cities(g).find((c) => c.id === cid);
-      if (!city) return;
-      const maxK = Math.floor(Math.max(0, (city.humans || 0) - 1) / 1000);
-      const curK = rv.cityPop[cid] || 0;
-      const curQuote = W.restoreVeilQuote(g, rv);
-      const rem = Math.max(0, curQuote.required - curQuote.total);
-      const capK = Math.min(maxK, curK + Math.ceil(rem / W.RESTORE_POP_PTS_PER_K));
-      let nextK = curK;
-      if (extra === "need" || extra === "max") nextK = capK;
-      else if (extra === "0") nextK = 0;
-      else {
-        const delta = Number(extra) || 0;
-        nextK = delta > 0 ? Math.min(capK, curK + delta) : Math.max(0, curK + delta);
-      }
-      if (nextK > 0) rv.cityPop[cid] = nextK;
-      else delete rv.cityPop[cid];
-      const afterPop = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-      const maxSouls = Math.max(0, afterPop.required - afterPop.popPts) * W.RESTORE_SOULS_PER_PT;
-      if (rv.souls > maxSouls) rv.souls = maxSouls;
-      drawDialog();
-      return;
-    }
-    case "rvCityAll": {
-      if (ui.modal !== "restoreVeil") return;
-      const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
-      rv.cityPop = {};
-      if (arg === "need") {
-        const base = W.restoreVeilQuote(g, rv);
-        let needK = Math.ceil(Math.max(0, base.required - base.total) / W.RESTORE_POP_PTS_PER_K);
-        const own = W.cities(g).sort((a, b) => b.humans - a.humans);
-        for (const c of own) {
-          if (needK <= 0) break;
-          const maxK = Math.floor(Math.max(0, (c.humans || 0) - 1) / 1000);
-          const take = Math.min(maxK, needK);
-          if (take > 0) {
-            rv.cityPop[c.id] = take;
-            needK -= take;
-          }
-        }
-        const afterPop = W.restoreVeilQuote(g, { ...rv, souls: 0 });
-        const maxSouls = Math.max(0, afterPop.required - afterPop.popPts) * W.RESTORE_SOULS_PER_PT;
-        if (rv.souls > maxSouls) rv.souls = maxSouls;
-      }
-      drawDialog();
-      return;
-    }
-    case "confirmRestoreVeil": {
-      if (ui.modal !== "confirmRestoreVeil" && ui.modal !== "restoreVeil") return;
-      const r = W.castRestoreVeil(g, ui.restoreVeil || {});
+    case "summonGhosts": {
+      const city = screen.querySelector('[data-change="altarCity"]');
+      const amount = screen.querySelector("[data-ghost-amount]");
+      if (!city || !amount) return;
+      const r = W.summonGhosts(g, Number(city.value), amount.valueAsNumber);
       if (!showResult(r)) return;
-      close();
-      ui.restoreVeil = null;
-      persist();
+      ui.altarCity = Number(city.value);
       render();
+      if (r.epochEvent) {
+        ui.epochEvent = r.epochEvent;
+        delete g.pendingEpochEvent;
+        modal("epochEvent");
+      }
+      persist();
+      return;
+    }
+    case "focusGhost": {
+      const unit = g.ghosts?.find(u => u.id === Number(arg));
+      if (!unit) return;
+      ui.peekPlane = W.isShadow(W.party(g)) ? 0 : null;
+      ui.pane = null;
+      ui.full = false;
+      setCell(unit, true);
+      navigation("map");
+      return;
+    }
+    case "walkGhostTile":
+      if (ui.cell && g.ghosts?.some(u => !W.distance(ui.cell,u))) walk(ui.cell);
+      return;
+    case "ghostStep": {
+      const r = W.stepGhost(g, Number(arg), Number(extra), Number(extra2));
+      if (!showResult(r)) return;
+      setCell(r.unit, true);
+      updateMap("move");
       if (g.pendingEpochEvent) {
         ui.epochEvent = g.pendingEpochEvent;
         delete g.pendingEpochEvent;
         modal("epochEvent");
       }
+      persist();
       return;
     }
     case "openDarkMagic":
@@ -2980,10 +2905,6 @@ function action(value) {
       }
       return;
     }
-    case "raisePreset":
-      ui.raiseStrength = Number(arg) || W.DARK_COSTS.raiseMonsters.minStrength;
-      render();
-      return;
     case "darkSpell": {
       if (arg === "cityWaygate") {
         modal("cityWaygate");
@@ -2997,8 +2918,6 @@ function action(value) {
       let r = null;
       if (arg === "shadowPath") r = W.castShadowPath(g);
       else if (arg === "enterVeil") r = W.castEnterVeilCity(g);
-      else if (arg === "raiseMonsters")
-        r = W.castRaiseMonsters(g, ui.raiseStrength || W.DARK_COSTS.raiseMonsters.minStrength);
       if (showResult(r)) {
         if (arg === "enterVeil") ui.peekPlane = null;
         if (arg === "shadowPath" || arg === "enterVeil") {
@@ -4167,48 +4086,13 @@ dialog.addEventListener("cancel", (e) => {
 });
 document.addEventListener("input", (e) => {
   const input = e.target;
-  if (input.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
-    const rv = (ui.restoreVeil ??= { souls: 0, cityPop: {} });
-    const S = W.RESTORE_SOULS_PER_PT;
-    const req = Math.max(1, Number(input.dataset.rvReq) || 1);
-    const other = Math.max(0, Number(input.dataset.rvOther) || 0);
-    const capPts = Math.min(Math.floor(Math.max(0, Math.floor(g.souls || 0)) / S), Math.max(0, req - other));
-    const cap = capPts * S;
-    const soulPts = Math.max(0, Math.min(capPts, Math.floor(Math.max(0, Math.trunc(Number(input.value) || 0)) / S)));
-    const val = soulPts * S;
-    rv.souls = val;
-    const total = soulPts + other;
-    const rem = Math.max(0, req - total);
-    const ok = total >= req;
-    const pct = Math.min(100, Math.round((total / req) * 100));
-    const outEl = dialog.querySelector("[data-rv-souls-out]");
-    if (outEl) outEl.textContent = val.toLocaleString(lang);
-    const ptsEl = dialog.querySelector("[data-rv-souls-pts]");
-    if (ptsEl) ptsEl.textContent = "+" + soulPts.toLocaleString(lang);
-    const totEl = dialog.querySelector("[data-rv-total]");
-    if (totEl) {
-      totEl.textContent =
-        t("Набрано: ", "Gathered: ") +
-        total.toLocaleString(lang) +
-        " / " +
-        req.toLocaleString(lang) +
-        " " +
-        t("очк.", "pts");
-    }
-    const remEl = dialog.querySelector("[data-rv-rem]");
-    if (remEl) {
-      remEl.textContent = ok
-        ? t("Достаточно для обряда!", "Ready for the ritual!")
-        : t("Осталось: ", "Remaining: ") + rem.toLocaleString(lang);
-    }
-    const barEl = dialog.querySelector("[data-rv-bar]");
-    if (barEl) barEl.style.transform = "scaleX(" + pct / 100 + ")";
-    const btn0 = dialog.querySelector('[data-act="rvSouls:0"]');
-    if (btn0) btn0.disabled = val <= 0;
-    const btnNeed = dialog.querySelector('[data-act="rvSouls:need"]');
-    if (btnNeed) btnNeed.disabled = cap <= 0 || val >= cap;
-    const btnConfirm = dialog.querySelector('[data-act="askConfirmRestoreVeil"]');
-    if (btnConfirm) btnConfirm.disabled = !ok;
+  if (input.matches("[data-ghost-amount], [data-ghost-range]")) {
+    const amount = screen.querySelector("[data-ghost-amount]");
+    const slider = screen.querySelector("[data-ghost-range]");
+    if (input === slider) amount.value = slider.value;
+    else slider.value = amount.value;
+    const cityId = Number(screen.querySelector('[data-change="altarCity"]').value);
+    screen.querySelector("[data-altar-cost]").innerHTML = altarCost(g, cityId, amount.valueAsNumber || 0);
     return;
   }
   if (input.hasAttribute("data-land-threshold")) {
@@ -4273,8 +4157,9 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const c = e.target,
     k = c.dataset.change;
-  if (c.hasAttribute("data-rv-souls") && ui.modal === "restoreVeil" && g) {
-    drawDialog();
+  if (k === "altarCity") {
+    ui.altarCity = Number(c.value);
+    render();
     return;
   }
   if (c.id === "save-file") {
