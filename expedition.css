@@ -1352,19 +1352,23 @@ select {
   }
 }
 
-dialog.world-map-dialog {
-  width: min(1140px, 94vw);
-  max-height: 92vh;
+#overlay[data-view="worldMap"].wide {
+  width: min(calc(82vh + 382px), calc(100vw - 28px));
+  max-width: none;
+  max-height: 94vh;
 }
-dialog.world-map-dialog .dialog-body {
-  padding: 14px 16px;
+#overlay[data-view="worldMap"] .dialog-head {
+  padding: 10px 18px;
+}
+#overlay[data-view="worldMap"] .dialog-body {
+  padding: 12px 14px;
   overflow: auto;
 }
 .wm-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 316px;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 332px;
+  gap: 14px;
+  align-items: stretch;
 }
 .wm-stage {
   display: flex;
@@ -1374,8 +1378,7 @@ dialog.world-map-dialog .dialog-body {
 }
 .wm-canvas {
   display: block;
-  width: min(100%, 74vh);
-  max-width: 760px;
+  width: min(82vh, calc(100vw - 410px));
   aspect-ratio: 1;
   height: auto;
   border: 1px solid #d9b776;
@@ -1385,15 +1388,14 @@ dialog.world-map-dialog .dialog-body {
   background: #0c182b;
 }
 .wm-hover {
-  width: min(100%, 74vh);
-  max-width: 760px;
+  width: min(82vh, calc(100vw - 410px));
   padding: 6px 10px;
   border-radius: 6px;
   background: #0a1526;
   border: 1px solid #2b4163;
   color: #e6d5b2;
-  font-size: 0.84rem;
-  min-height: 30px;
+  font-size: 0.86rem;
+  min-height: 32px;
   text-align: center;
 }
 .wm-panel {
@@ -1404,6 +1406,7 @@ dialog.world-map-dialog .dialog-body {
   border-radius: 8px;
   background: #0b1628;
   border: 1px solid #283f62;
+  min-height: 0;
 }
 .wm-quick {
   display: grid;
@@ -1488,6 +1491,10 @@ dialog.world-map-dialog .dialog-body {
 @media (max-width: 820px) {
   .wm-layout {
     grid-template-columns: 1fr;
+  }
+  .wm-canvas,
+  .wm-hover {
+    width: min(100%, 72vh);
   }
 }
 @media (min-width: 701px) {

@@ -5073,7 +5073,7 @@ export function worldMapDialog(g) {
   return (
     '<div class="wm-layout">' +
     '<div class="wm-stage">' +
-    '<canvas id="world-map-big" class="wm-canvas" width="800" height="800" aria-label="' +
+    '<canvas id="world-map-big" class="wm-canvas" width="1200" height="1200" aria-label="' +
     esc(t("Тактическая карта мира. Нажмите, чтобы перейти.", "Tactical world map. Click to jump.")) +
     '"></canvas>' +
     '<div class="wm-hover">' +

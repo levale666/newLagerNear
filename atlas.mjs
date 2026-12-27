@@ -807,7 +807,7 @@ export function mountMap(canvas, g, events) {
     const mini = targetCanvas.getContext("2d");
     const dim = targetCanvas.width;
     const ratio = dim / SIZE;
-    const sc = isBig ? dim / 200 : 1;
+    const sc = isBig ? dim / 360 : 1;
     const L = getMapLayers();
     const inShadow = viewShadow();
     const selParty = party(g);
