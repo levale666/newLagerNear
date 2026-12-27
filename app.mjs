@@ -662,20 +662,14 @@ function pickCell(c, inspect) {
         ? ui.peekPlane === 1
         : actualShadow,
     peeking = shadow !== actualShadow;
-  if (!shadow && g.ghosts?.some(u => W.distance(u, c) === 0)) {
-    ui.pane = null;
-    ui.full = false;
-    setCell(c);
-    updateMap();
-    return;
-  }
+  const ghost = !shadow && g.ghosts?.find((u) => W.distance(u, c) === 0);
   if (!shadow && !g.seen[W.idx(c.x, c.y, g)]) {
     setCell(c);
     updateMap();
     return;
   }
   if (
-    W.enemyAt(g, { x: c.x, y: c.y, plane: shadow ? 1 : 0 }) &&
+    (ghost || W.enemyAt(g, { x: c.x, y: c.y, plane: shadow ? 1 : 0 })) &&
     (ui.pane || ui.full)
   ) {
     ui.pane = null;
@@ -689,15 +683,20 @@ function pickCell(c, inspect) {
         (q.plane ? 1 : 0) === (shadow ? 1 : 0) &&
         W.distance(q, c) === 0,
     );
-    if (other) {
+    if (other || ghost) {
       if (!peeking && W.distance(p, c) === 1) {
         ui.cross = { x: c.x, y: c.y };
         modal("cross");
         return;
       }
-      const otherArmy = W.armyOf(g, other.id);
-      if (otherArmy) selectArmy(otherArmy.id);
-      else selectParty(other.id);
+      if (other) {
+        const otherArmy = W.armyOf(g, other.id);
+        if (otherArmy) selectArmy(otherArmy.id);
+        else selectParty(other.id);
+        return;
+      }
+      setCell(c);
+      updateMap();
       return;
     }
     if (!peeking && W.distance(p, c) === 1) {
@@ -1672,6 +1671,20 @@ function drawDialog() {
             ),
           );
         }
+      }
+      const ghostOnTile = !p.plane
+        ? g.ghosts?.find((u) => !W.distance(u, c))
+        : null;
+      if (ghostOnTile) {
+        selectBtns.push(
+          btn(
+            "selectGhost",
+            t("Выбрать призраков · ", "Select ghosts · ") +
+              ghostOnTile.level.toLocaleString(lang),
+            "skull",
+            "soft",
+          ),
+        );
       }
       title =
         (s?.type === "city" ? esc(W.siteName(s, lang)) + " · " : "") +
@@ -3063,6 +3076,17 @@ function action(value) {
       close();
       selectArmy(arg);
       return;
+    case "selectGhost": {
+      const c = ui.cross;
+      close();
+      if (c) {
+        ui.pane = null;
+        ui.full = false;
+        setCell(c);
+        updateMap();
+      }
+      return;
+    }
     case "army":
       selectArmy(arg);
       return;
