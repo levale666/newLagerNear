@@ -1552,8 +1552,10 @@ export function cleanupFallen(g, note) {
 export function kingdomsTurn(g, api) {
   if (!g.finished && g.epoch !== 3) return;
   ensureKingdomState(g);
-  const curDay =
-    g.epoch === 3 && Number.isInteger(g.chaosTotalDay) ? g.chaosTotalDay : g.day;
+  const curDay = Math.max(
+    Number.isInteger(g.elapsedDays) ? g.elapsedDays : 0,
+    g.epoch === 3 && Number.isInteger(g.chaosTotalDay) ? g.chaosTotalDay : (g.day || 0),
+  );
   const {
     valid,
     idx,

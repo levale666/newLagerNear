@@ -90,13 +90,13 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16ba";
+export const VERSION = "0.16ca";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
 export const MAX_WORLDS = 8;
 export const SACRED_FORGE_COST = 10000;
-const sacredDayKey = (g) => worldNumber(g) * 1e7 + worldDayTotal(g);
+const sacredDayKey = (g) => worldNumber(g) * 1e7 + elapsedWorldDay(g);
 export const METROPOLIS_MIN_LEVEL = 200;
 export const METROPOLIS_MAX_RADIUS = 2;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -190,12 +190,17 @@ export function ensureEpochState(g) {
   if (g.epoch === 3 && !Number.isInteger(g.chaosTotalDay)) {
     g.chaosTotalDay = Math.max(1, g.day || 1);
   }
+  if (!Number.isInteger(g.elapsedDays)) {
+    g.elapsedDays = Math.max(g.chaosTotalDay || 0, g.day || 0);
+  }
   return g.epoch;
 }
 export const worldDayTotal = (g) =>
   g?.epoch === 3 && Number.isInteger(g.chaosTotalDay)
     ? g.chaosTotalDay
     : (g?.day ?? 0);
+export const elapsedWorldDay = (g) =>
+  Math.max(Number.isInteger(g?.elapsedDays) ? g.elapsedDays : 0, worldDayTotal(g));
 export const crisisDay = (g) =>
   Math.max(1, g?.epoch === 3 ? worldDayTotal(g) : (g?.day ?? 1));
 export const isWorldDestroyed = (g, index) =>
@@ -1251,6 +1256,7 @@ export function newGame(
     hegemonName: null,
     coalitionTargetId: null,
     chaosTotalDay: null,
+    elapsedDays: 0,
     allWorldsDestroyed: false,
     veilSealed: false,
     crisis: null,
@@ -1564,6 +1570,18 @@ const FAIL = {
   sacredToday: pair(
     "Святая кузня уже использовалась сегодня (лимит 1 предмет в день).",
     "The Holy Forge was already used today (limit 1 item per day).",
+  ),
+  noSacredWeapon: pair(
+    "Чтобы разрушить Разрыв сразу, в отряде нужен живой боец со Священным оружием.",
+    "Destroying a Tear instantly requires a living hero equipped with a Sacred weapon.",
+  ),
+  noDemonBlood: pair(
+    "Чтобы закрыть портал Разрыва, в отряде нужен живой герой с демонической кровью (Дитя Пелены).",
+    "Sealing a Tear requires a living hero with Demon Blood (Child of the Veil).",
+  ),
+  tearClosing: pair(
+    "Разрыв уже закрывается (осталось не более 3 ходов).",
+    "This Tear is already collapsing (3 turns or fewer remaining).",
   ),
   lastHero: pair(
     "Нельзя принести в жертву последнего героя экспедиции.",
@@ -1897,6 +1915,33 @@ export function can(g, action, target) {
       hours = 2;
       maxFatigue = 23;
       break;
+    case "destroyTear": {
+      if (shadow) return "shadow";
+      if (s?.type !== "tear") return "noTear";
+      const list = members || [p];
+      const bearers = list.filter((q) =>
+        crew(g, q.id).some((h) => heroAlive(h) && !!h.weapon?.sacred),
+      );
+      if (!bearers.length) return "noSacredWeapon";
+      if (members) return checkBuilderPool(bearers, 4, 23);
+      hours = 4;
+      maxFatigue = 23;
+      break;
+    }
+    case "closeTear": {
+      if (shadow) return "shadow";
+      if (s?.type !== "tear") return "noTear";
+      if ((s.ttl ?? 0) <= 3) return "tearClosing";
+      const list = members || [p];
+      const bearers = list.filter((q) =>
+        crew(g, q.id).some((h) => heroAlive(h) && (h.demonBlood || 0) > 0),
+      );
+      if (!bearers.length) return "noDemonBlood";
+      if (members) return checkBuilderPool(bearers, 4, 23);
+      hours = 4;
+      maxFatigue = 23;
+      break;
+    }
     case "consecrate":
       if (!shadow) return "stage";
       if (isSouls(g, p)) return "souls";
@@ -2648,7 +2693,7 @@ function spawnTear(g, chaosMode = false) {
         if (okTile({ x, y })) pos = { x, y };
   }
   if (!pos) return null;
-  const ttl = roll(g, 8, 12);
+  const ttl = chaosMode && (g.stage || 0) >= 1 ? 1000 : roll(g, 8, 12);
   const tear = {
     id: g.nextSite++,
     type: "tear",
@@ -2729,6 +2774,7 @@ function tearTurn(g) {
   if (!g.finished && !inChaos) return;
   reclaimShadowMonster(g);
   const currentTears = activeTears(g);
+  let remVeil = veilTotal(g);
   let collapsedCount = 0;
   for (const tear of currentTears) {
     tear.ttl = (tear.ttl ?? 1) - 1;
@@ -2737,6 +2783,7 @@ function tearTurn(g) {
       collapsedCount++;
       continue;
     }
+    if (remVeil <= 0) continue;
     let bestIdx = -1,
       bestVal = 0;
     if (inChaos) {
@@ -2788,6 +2835,7 @@ function tearTurn(g) {
       const power = Math.min(bestVal, crisisDay(g));
       if (power > 0) {
         g.veil[bestIdx] -= power;
+        remVeil -= power;
         const canSpawnAt = (q) =>
           valid(q.x, q.y, g) &&
           siteAt(g, q)?.type !== "city" &&
@@ -2959,6 +3007,7 @@ function snapshotCurrentWorld(g) {
     hegemonName: g.hegemonName ? { ...g.hegemonName } : null,
     coalitionTargetId: g.coalitionTargetId ?? null,
     chaosTotalDay: g.chaosTotalDay ?? null,
+    elapsedDays: elapsedWorldDay(g),
     destroyed: isWorldDestroyed(g, curIdx),
     size: g.size,
     biome: g.biome ?? null,
@@ -3003,6 +3052,9 @@ function restoreWorldSnapshot(g, snap) {
   g.hegemonName = snap.hegemonName ? { ...snap.hegemonName } : null;
   g.coalitionTargetId = snap.coalitionTargetId ?? null;
   g.chaosTotalDay = snap.chaosTotalDay ?? null;
+  g.elapsedDays = Number.isInteger(snap.elapsedDays)
+    ? snap.elapsedDays
+    : Math.max(snap.chaosTotalDay || 0, snap.day || 0);
   g.size = snap.size;
   g.biome = snap.biome ?? null;
   g.biomeRegion = snap.biomeRegion ?? null;
@@ -3167,19 +3219,28 @@ function magic(g, p, action) {
     if (wasChaos) {
       ensureKingdomState(g);
       const leftDays = g.day;
-      g.sites = g.sites.filter((o) => o.type !== "tear");
-      g.day = totalDay;
+      const openTears = activeTears(g).length;
       g.chaosTotalDay = null;
       g.epoch = 1;
-      g.epochDays[1] = totalDay;
+      g.epochDays[1] = leftDays;
       g.hegemonId = null;
       g.hegemonName = null;
-      g.victoryDay = totalDay;
-      g.pendingEpochEvent = { type: "chaosSaved", day: totalDay, leftDays };
+      g.victoryDay = leftDays;
+      g.pendingEpochEvent = { type: "chaosSaved", day: leftDays, leftDays, totalDay, openTears };
       return done(
         g,
-        "Все 3 волны Хаоса запечатаны! Разрывы закрылись, обратный отсчёт остановлен — мир вернулся в Эпоху Королевств.",
-        "All 3 Chaos waves sealed! The Tears closed and the countdown halted — the world returns to the Age of Kingdoms.",
+        "Все 3 волны Хаоса запечатаны! Обратный отсчёт остановлен — мир вернулся в Эпоху Королевств с дня " +
+          leftDays +
+          "." +
+          (openTears
+            ? " Осталось открытых Разрывов: " + openTears + " (их нужно закрыть вручную или дождаться схлопывания)."
+            : ""),
+        "All 3 Chaos waves sealed! The countdown halted — the world returns to the Age of Kingdoms from day " +
+          leftDays +
+          "." +
+          (openTears
+            ? " Open Tears remaining: " + openTears + " (close them manually or wait for them to expire)."
+            : ""),
         { kind: "veil", epochEvent: g.pendingEpochEvent },
       );
     }
@@ -3308,6 +3369,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.hegemonName = null;
   g.coalitionTargetId = null;
   g.chaosTotalDay = null;
+  g.elapsedDays = 0;
   g.allWorldsDestroyed = false;
   delete g.victoryDay;
   delete g.scry;
@@ -3748,6 +3810,34 @@ export function act(g, key) {
             : allCleared
               ? " All Veil in this world is cleared — no monster spawned."
               : ""),
+        { kind: "veil" },
+      );
+    }
+    case "destroyTear": {
+      const bearers = (members || [p]).filter((q) =>
+        crew(g, q.id).some((h) => heroAlive(h) && !!h.weapon?.sacred),
+      );
+      const worker = members ? pickBuilder(bearers, 4, 23) || bearers[0] || p : p;
+      spend(worker, 4);
+      g.sites = g.sites.filter((o) => o !== s);
+      return done(
+        g,
+        "Разрыв Пелены мгновенно разрушен святым оружием!",
+        "The Veil Tear was instantly destroyed by a Sacred weapon!",
+        { kind: "veil" },
+      );
+    }
+    case "closeTear": {
+      const bearers = (members || [p]).filter((q) =>
+        crew(g, q.id).some((h) => heroAlive(h) && (h.demonBlood || 0) > 0),
+      );
+      const worker = members ? pickBuilder(bearers, 4, 23) || bearers[0] || p : p;
+      spend(worker, 4);
+      s.ttl = 3;
+      return done(
+        g,
+        "Портал Разрыва запечатывается силой крови Пелены — он схлопнется через 3 хода.",
+        "The Tear is being sealed by Veil blood — it will collapse in 3 turns.",
         { kind: "veil" },
       );
     }
@@ -4558,8 +4648,8 @@ function grantGovernorsCityXp(g, c, newTownLv) {
   if (!govs.length) return;
   const xp = Math.floor(Math.max(0, newTownLv) / 10);
   if (xp <= 0) return;
-  // Automatic upgrades and gold purchases share one promotion per governor per world day.
-  const dayKey = worldNumber(g) + "/" + worldDayTotal(g);
+  // Automatic upgrades and gold purchases share one promotion per governor per elapsed world day.
+  const dayKey = worldNumber(g) + "/" + elapsedWorldDay(g);
   for (const h of govs) {
     if (h.governorLevelDay === dayKey) continue;
     const gained = gainExperience(h, Math.min(xp, xpForLevel(h) - h.currentExp), () => random(g));
@@ -4650,7 +4740,7 @@ export function assignGovernor(g, cityId, heroId) {
   h.groupId = 0;
   h.partyPosition = 0;
   h.governorCityId = c.id;
-  h.governorSince = worldDayTotal(g);
+  h.governorSince = elapsedWorldDay(g);
   const term = governorTermDays(h);
   h.governorUnlockDay = h.governorSince + term;
   govs.push(h);
@@ -4727,7 +4817,7 @@ export function recallGovernor(g, cityId, heroId) {
   const ix = govs.findIndex((x) => x.id === Number(heroId));
   if (ix < 0) return refusal("stage");
   const h = govs[ix];
-  if (worldDayTotal(g) < (h.governorUnlockDay || 0)) return refusal("governorLocked");
+  if (elapsedWorldDay(g) < (h.governorUnlockDay || 0)) return refusal("governorLocked");
   govs.splice(ix, 1);
   if (!govs.length) delete c.governors;
   delete h.governorCityId;
@@ -5428,7 +5518,7 @@ function siegeByMonster(g, e, siegeCity) {
   const isPlayerCity = !(siegeCity.factionId > 0);
   if (!isPlayerCity) {
     const fk = kingdomById(g, siegeCity.factionId);
-    if (fk) fk.lastSiegeDay = g.day;
+    if (fk) fk.lastSiegeDay = elapsedWorldDay(g);
   }
   const def = isPlayerCity ? garrison(g, siegeCity) : [];
   const rawDef = isPlayerCity
@@ -5864,6 +5954,7 @@ function endDay(g) {
     healed: [],
     recovery: [],
   };
+  g.elapsedDays = elapsedWorldDay(g) + 1;
   if (g.epoch === 3) {
     g.chaosTotalDay = (g.chaosTotalDay ?? g.day) + 1;
     g.day = Math.max(0, g.day - 1);
@@ -6716,6 +6807,32 @@ export function topPilgrimageCapitals(g) {
   return ranked.slice(0, 3);
 }
 
+export function tearActionState(g) {
+  const army = activeArmy(g);
+  const members = army ? armyParties(g, army) : [party(g)].filter(Boolean);
+  const p = members[0];
+  if (!p || isShadow(p)) {
+    return { tear: null, ttl: 0, hasSacred: false, hasDemon: false, canDestroy: false, canClose: false, alreadyClosing: false };
+  }
+  const s = siteAt(g, p);
+  if (s?.type !== "tear") {
+    return { tear: null, ttl: 0, hasSacred: false, hasDemon: false, canDestroy: false, canClose: false, alreadyClosing: false };
+  }
+  const heroes = members.flatMap((q) => crew(g, q.id)).filter(heroAlive);
+  const hasSacred = heroes.some((h) => !!h.weapon?.sacred);
+  const hasDemon = heroes.some((h) => (h.demonBlood || 0) > 0);
+  const ttl = s.ttl ?? 0;
+  return {
+    tear: s,
+    ttl,
+    hasSacred,
+    hasDemon,
+    canDestroy: hasSacred,
+    canClose: hasDemon && ttl > 3,
+    alreadyClosing: ttl <= 3,
+  };
+}
+
 export function pilgrimageCapitalAt(g, p = party(g)) {
   if (!p || isShadow(p)) return null;
   const s = siteAt(g, p);
@@ -6756,7 +6873,7 @@ export function bribeTerms(g, k, maxPop = null) {
       allowed: false,
     };
   }
-  const curDay = worldDayTotal(g);
+  const curDay = elapsedWorldDay(g);
   const giftedToday = k.lastGiftDay === curDay;
   const pop = factionPop(g, k.id);
   const topPop = maxPop != null ? maxPop : maxKingdomPop(g);
@@ -6881,7 +6998,7 @@ export function bribeReputation(g, id) {
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
   g.gold -= cost;
-  k.lastGiftDay = worldDayTotal(g);
+  k.lastGiftDay = elapsedWorldDay(g);
   changeFavor(k, gain);
   if (relief > 0) g.reputation = Math.max(0, (g.reputation || 0) - relief);
   if (alliedBonus > 0) k.alliedReliefUsed = true;
@@ -7245,11 +7362,11 @@ export function stepGhost(g, id, x, y) {
   if (unfinishedBattle(g)) return refusal("active");
   const unit = g.ghosts?.find(u => u.id === id);
   if (!unit || !valid(x, y, g) || distance(unit, {x, y}) !== 1 ||
-      unit.lastOrderDay === worldDayTotal(g)) return refusal("ghostOrder");
+      unit.lastOrderDay === elapsedWorldDay(g)) return refusal("ghostOrder");
   const cost = unit.level;
   if (!(g.souls >= cost)) return refusal("soulsLow");
   g.souls -= cost;
-  unit.lastOrderDay = worldDayTotal(g);
+  unit.lastOrderDay = elapsedWorldDay(g);
   advanceGhost(g, unit, {x, y});
   if (g.epoch === 2) checkEpochTransitions(g);
   return done(g, "Приказ призракам · Души −" + cost + " · Осталось силы " + unit.level,
@@ -7609,6 +7726,7 @@ function collapseCurrentWorld(g) {
     g.hegemonName = null;
     g.coalitionTargetId = null;
     g.chaosTotalDay = null;
+    g.elapsedDays = 0;
     g.allWorldsDestroyed = false;
     delete g.victoryDay;
     delete g.scry;

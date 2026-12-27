@@ -650,29 +650,67 @@ function field(g, ui) {
   }
   const magic =
     s?.type === "tear"
-      ? action(
-          g,
-          "enterVeil",
-          t("Войти в Пелену", "Enter Shadow World") +
-            (army ? " · ×" + armyCount : ""),
-          "portal",
-          W.tearUnstable(s)
-            ? t(
-                "⚠ Разрыв нестабилен и скоро закроется! Внутри Пелены нельзя лечиться.",
-                "⚠ Tear is unstable and closing soon! No HP healing inside.",
-              )
-            : army
+      ? (() => {
+          const ts = W.tearActionState(g);
+          const ttlNote = t(" · ост. " + (s.ttl ?? 0) + " дн.", " · " + (s.ttl ?? 0) + "d left");
+          const enterBtn = action(
+            g,
+            "enterVeil",
+            t("Войти в Пелену", "Enter Shadow World") +
+              (army ? " · ×" + armyCount : ""),
+            "portal",
+            (W.tearUnstable(s)
               ? t(
-                  "Шагнуть всей армией в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
-                  "Step into the Shadow World with the entire army. No healing inside; exit only through an open Tear.",
+                  "⚠ Разрыв нестабилен и скоро закроется! Внутри Пелены нельзя лечиться.",
+                  "⚠ Tear is unstable and closing soon! No HP healing inside.",
                 )
-              : t(
-                  "Шагнуть в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
-                  "Step inside the Veil to cleanse miasma. No healing inside; exit only through an open Tear.",
+              : army
+                ? t(
+                    "Шагнуть всей армией в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
+                    "Step into the Shadow World with the entire army. No healing inside; exit only through an open Tear.",
+                  )
+                : t(
+                    "Шагнуть в Изнанку для чистки миазмов. Внутри нельзя лечиться; выход только через открытый Разрыв.",
+                    "Step inside the Veil to cleanse miasma. No healing inside; exit only through an open Tear.",
+                  )) + ttlNote,
+            hr(2),
+            "priority",
+          );
+          const destroyBtn = ts.hasSacred
+            ? action(
+                g,
+                "destroyTear",
+                t("Разрушить разрыв", "Destroy Tear"),
+                "star",
+                t(
+                  "Священное оружие мгновенно уничтожает Разрыв без 3-ходового схлопывания.",
+                  "A Sacred weapon destroys the Tear instantly without the 3-turn collapse.",
                 ),
-          hr(2),
-          "priority",
-        )
+                hr(4),
+                "priority",
+              )
+            : "";
+          const closeBtn = ts.hasDemon
+            ? action(
+                g,
+                "closeTear",
+                t("Закрыть портал", "Seal Tear"),
+                "portal",
+                ts.alreadyClosing
+                  ? t(
+                      "Разрыв уже закрывается (осталось " + ts.ttl + " дн.).",
+                      "This Tear is already collapsing (" + ts.ttl + "d left).",
+                    )
+                  : t(
+                      "Кровь Пелены запускает схлопывание: Разрыв перейдёт на 3 хода и закроется.",
+                      "Veil blood triggers collapse: the Tear drops to 3 turns and seals.",
+                    ),
+                hr(4),
+                "priority",
+              )
+            : "";
+          return enterBtn + destroyBtn + closeBtn;
+        })()
       : g.stage === 1 && p.blood && c
       ? action(
           g,
@@ -2454,7 +2492,7 @@ function altarView(g, ui) {
 function ghostControls(g, sel) {
   const unit = g.ghosts?.find(u => W.distance(u, sel) === 0);
   if (!unit) return "";
-  const used = unit.lastOrderDay === W.worldDayTotal(g);
+  const used = unit.lastOrderDay === W.elapsedWorldDay(g);
   const arrows = [[-1,0,"←"],[0,-1,"↑"],[0,1,"↓"],[1,0,"→"]].map(([dx,dy,arrow]) => {
     const x = unit.x + dx, y = unit.y + dy;
     const attack = W.siteAt(g,{x,y})?.factionId > 0 || W.armyAt(g,{x,y});
@@ -4682,6 +4720,10 @@ export function guide(page = "basics") {
         "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. A Child of the Veil grants free passage into the Shadow from your town.",
       ) +
       txt(
+        "Закрытие Разрывов и спасение от Хаоса: если в Эпоху Хаоса начать битву с Пеленой (3 волны), все новые Разрывы получают таймер 1 000 ходов и остаются на карте даже после возвращения в Эпоху Королевств, а календарь продолжает идти вперёд с того дня, до которого успел откатиться. В любой эпохе стоящий на Разрыве на поверхности отряд со Священным оружием может «Разрушить разрыв» мгновенно (4 ч), а отряд с Дитя Пелены — «Закрыть портал» (4 ч), переведя его в 3-ходовое схлопывание.",
+        "Sealing Tears & halting Chaos: starting the 3-wave Veil battle during Chaos gives every new Tear a 1,000-turn timer; those Tears remain after returning to the Age of Kingdoms, and the calendar resumes forward from the reduced day reached during Chaos. In any age, a surface company or army standing on a Tear with a Sacred weapon can «Destroy Tear» instantly (4 h), while a Child of the Veil can «Seal Tear» (4 h) to start a 3-turn collapse.",
+      ) +
+      txt(
         "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
         "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
       );
@@ -4809,27 +4851,37 @@ export function epochEventDialog(g, ev) {
     art = "assets/epoch-kingdoms.webp";
     eyebrow = t("Спасение мира", "World saved");
     heading = t("Хаос остановлен — Эпоха Королевств!", "Chaos halted — Age of Kingdoms!");
+    const tearSuffixRu = ev.openTears
+      ? " Открытые Разрывы (" + ev.openTears + ") остались на карте — их нужно закрыть вручную или дождаться схлопывания."
+      : "";
+    const tearSuffixEn = ev.openTears
+      ? " Open Tears (" + ev.openTears + ") remain on the map until closed manually or expired."
+      : "";
     text =
       ev.leftDays != null
         ? t(
-            "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван за " +
+            "Все три волны Хаоса запечатаны! Рост Пелены остановлен, а обратный отсчёт прерван за " +
               ev.leftDays +
-              " дн. до гибели. Мир вновь возвращается в Эпоху Королевств (день " +
+              " дн. до гибели. Мир возвращается в Эпоху Королевств — время вновь идёт вперёд с дня " +
               ev.day +
-              ").",
-            "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped with " +
+              "." +
+              tearSuffixRu,
+            "All three Chaos waves are sealed! Veil growth halted and the countdown stopped with " +
               ev.leftDays +
-              " days left until collapse. The world returns to the Age of Kingdoms (day " +
+              " days left until collapse. The world returns to the Age of Kingdoms — time resumes forward from day " +
               ev.day +
-              ").",
+              "." +
+              tearSuffixEn,
           )
         : t(
-            "Все три волны Хаоса запечатаны! Множественные Разрывы схлопнулись, рост Пелены остановлен, а обратный отсчёт прерван на дне " +
+            "Все три волны Хаоса запечатаны! Рост Пелены остановлен, а обратный отсчёт прерван на дне " +
               ev.day +
-              ". Мир вновь возвращается в Эпоху Королевств.",
-            "All three Chaos waves are sealed! The Chaos Tears collapsed, Veil growth halted, and the countdown stopped on day " +
+              ". Мир возвращается в Эпоху Королевств." +
+              tearSuffixRu,
+            "All three Chaos waves are sealed! Veil growth halted and the countdown stopped on day " +
               ev.day +
-              ". The world returns to the Age of Kingdoms.",
+              ". The world returns to the Age of Kingdoms." +
+              tearSuffixEn,
           );
   } else if (ev.type === "worldCollapsed") {
     art = "assets/epoch-chaos.webp";
@@ -5179,7 +5231,7 @@ function governorsContent(g, c) {
       govs
         .map((h) => {
           const need = xpForLevel(h);
-          const leftDays = Math.max(0, (h.governorUnlockDay || 0) - W.worldDayTotal(g));
+          const leftDays = Math.max(0, (h.governorUnlockDay || 0) - W.elapsedWorldDay(g));
           const canRecall = local && leftDays === 0 && !g.battle;
           return (
             '<div class="gov-card is-assigned">' +
@@ -5353,7 +5405,7 @@ export function confirmAssignGovernorDialog(g, cityId, heroId) {
   const hasArmour = !!h.armour?.id;
   const lv = h.level || 0;
   const term = W.governorTermDays(h);
-  const unlockDay = W.worldDayTotal(g) + term;
+  const unlockDay = W.elapsedWorldDay(g) + term;
   const keyRes = W.RES[W.tile(g, c)];
   const fName = W.NAMES.facilities[W.RES.indexOf(keyRes)][lang === "ru" ? 0 : 1];
   const xpPerUp = Math.floor(W.townLevel(c) / 10);

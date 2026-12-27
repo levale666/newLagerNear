@@ -1026,6 +1026,13 @@ export function mountMap(canvas, g, events) {
       );
     const ghosts = g.ghosts?.find(u => u.x === cell.x && u.y === cell.y);
     if (ghosts) info.push(t("Призраки ", "Ghosts ") + ghosts.level);
+    if (spot?.type === "tear")
+      info.push(
+        (tearUnstable(spot) ? "⚠ " : "") +
+          t("Разрыв · ост. ", "Tear · ") +
+          (spot.ttl ?? 0) +
+          t(" дн.", "d left"),
+      );
     if (known && spot?.capital) info.push(t("Центр снабжения", "Supply focus"));
     if (known && spot?.type === "city" && spot.factionId > 0) {
       const fk = kingdomById(g, spot.factionId);

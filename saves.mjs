@@ -558,6 +558,7 @@ function validImport(g) {
   if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation < -1e6 || g.reputation > 1e9)) return false;
   if (g.epoch !== undefined && !number(g.epoch, 3)) return false;
   if (g.chaosTotalDay !== undefined && g.chaosTotalDay !== null && !number(g.chaosTotalDay)) return false;
+  if (g.elapsedDays !== undefined && !number(g.elapsedDays)) return false;
   if (g.hegemonId !== undefined && g.hegemonId !== null && !number(g.hegemonId)) return false;
   if (g.coalitionTargetId !== undefined && g.coalitionTargetId !== null && !number(g.coalitionTargetId)) return false;
   if (g.worldSeed !== undefined && !number(g.worldSeed)) return false;
