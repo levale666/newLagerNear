@@ -5792,6 +5792,23 @@
 .nav-item.forge-nav.is-full svg {
   color: #ff6b81;
 }
+.nav-item.forge-nav.is-full-both {
+  color: #ff99a8;
+  border: 3px double #ff4d6d;
+  outline: 1.5px solid #ef4444cc;
+  outline-offset: 2px;
+  background: linear-gradient(180deg, #621324e6, #3a0b16f0);
+  box-shadow: 0 0 16px #ef444488, inset 0 0 0 1px #ff9fb066;
+}
+.nav-item.forge-nav.is-full-both:hover {
+  color: #ffd0d8;
+  border-color: #ff758f;
+  outline-color: #f87171;
+  background: linear-gradient(180deg, #75182cf0, #490d1bf5);
+}
+.nav-item.forge-nav.is-full-both svg {
+  color: #ff758f;
+}
 
 .bulk-peace-btn {
   border-color: #5ea58588;

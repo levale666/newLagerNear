@@ -103,7 +103,7 @@ export const anchors = [
 const ATTACK_KEYS = ["", "MeleeAtack", "RangeAtack", "MagicAtack"];
 const ATTR_KEYS = ["", "str", "dex", "mag"];
 
-export const fresh = () => ({ pile: [], store: [], next: 1, work: 0, autoTier: 0, notifyTier: 3 });
+export const fresh = () => ({ pile: [], store: [], next: 1, work: 0, autoTier: 0, notifyTier: 3, autoSacred: false });
 export const type = i => i.equipmentClass + (i.slot === "armour" ? 3 : 0);
 export const order = (a, b) => b.tier - a.tier || type(a) - type(b) || b.id - a.id;
 export function compareStats(a, b) {
@@ -666,6 +666,8 @@ export function validInventory(g) {
     !Number.isFinite(f.work ?? 0) || (f.work ?? 0) < 0 || (f.work ?? 0) > 100 ||
     !alertTiers.includes(f.notifyTier ?? 3) ||
     !Number.isInteger(f.autoTier ?? 0) || (f.autoTier ?? 0) < 0 || (f.autoTier ?? 0) > 4 ||
+    (f.autoSacred !== undefined && typeof f.autoSacred !== "boolean") ||
+    (f.sacredDay !== undefined && f.sacredDay !== null && !Number.isSafeInteger(f.sacredDay)) ||
     g.sites.some(c => c.type === "city" && c.resourseLevel.ore > 100000)
   ) return false;
   const ids = new Set();

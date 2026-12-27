@@ -149,20 +149,34 @@ export function shell(g, ui, body) {
       )
       .join("") +
     (() => {
-      if (!I.maximum(g)) return "";
+      if (!I.maximum(g) && !(g.forge?.store?.length) && !((g.reputation || 0) < 0)) return "";
       const pileLen = g.forge?.pile?.length || 0;
-      const forgeFull = pileLen >= I.limit;
-      const tip = forgeFull
+      const storeLen = g.forge?.store?.length || 0;
+      const pileFull = pileLen >= I.limit;
+      const storeFull = storeLen >= I.storeLimit;
+      const bothFull = pileFull && storeFull;
+      const anyFull = pileFull || storeFull;
+      const tip = bothFull
         ? t(
-            "Кузня заполнена (" + pileLen + "/" + I.limit + ") — лишние предметы автоматически продаются за золото",
-            "Smithy full (" + pileLen + "/" + I.limit + ") — overflow items are auto-sold for gold",
+            "Переполнены и Кузня (" + pileLen + "/" + I.limit + "), и Хранилище (" + storeLen + "/" + I.storeLimit + ")!",
+            "Both Smithy (" + pileLen + "/" + I.limit + ") and Storage (" + storeLen + "/" + I.storeLimit + ") are full!",
           )
-        : "";
+        : pileFull
+          ? t(
+              "Кузня заполнена (" + pileLen + "/" + I.limit + ") — лишние предметы автоматически продаются за золото",
+              "Smithy full (" + pileLen + "/" + I.limit + ") — overflow items are auto-sold for gold",
+            )
+          : storeFull
+            ? t(
+                "Хранилище переполнено (" + storeLen + "/" + I.storeLimit + ") — освободите место во вкладке «Распродажа»",
+                "Storage full (" + storeLen + "/" + I.storeLimit + ") — free space in Mass Sell",
+              )
+            : "";
       return btn(
         "world:forge",
         t("Кузня", "Smithy"),
         "hammer",
-        "nav-item forge-nav" + (forgeFull ? " is-full" : ""),
+        "nav-item forge-nav" + (bothFull ? " is-full-both" : anyFull ? " is-full" : ""),
         tip ? 'title="' + esc(tip) + '"' : "",
       );
     })() +
@@ -3515,27 +3529,35 @@ function worldReputationBanner(g, compact = false) {
   const statusText =
     rep <= -100
       ? t(
-          "Полная Святость (" + -rep + "%) · королевства не строят в 5 кл.",
-          "Full Sanctity (" + -rep + "%) · kingdoms keep a 5-tile buffer",
+          "Полная Святость (" + -rep + "%) · Святая кузня открыта · королевства не строят в 5 кл.",
+          "Full Sanctity (" + -rep + "%) · Holy Forge unlocked · kingdoms keep a 5-tile buffer",
         )
       : rep < 0
         ? t(
-            "Святость (" + rep + "%) · путь паломничества (цель −100%)",
-            "Sanctity (" + rep + "%) · pilgrimage path (goal −100%)",
+            "Святость (" + -rep + "%) · Святая кузня открыта · цель паломничества 100%",
+            "Sanctity (" + -rep + "%) · Holy Forge unlocked · pilgrimage goal 100%",
           )
         : rep >= 200
           ? t(
-              "Стадия 2 · Крестовый поход (+200%): все королевства объединились против вас!",
-              "Stage 2 · Crusade (+200%): all kingdoms united against you!",
+              "Стадия 2 · Блокада (+" +
+                rep +
+                "%): дары заблокированы — убивайте монстров (−1% за 100 силы, до снятия блокады нужно " +
+                ((rep - 199) * 100).toLocaleString(lang) +
+                ")",
+              "Stage 2 · Blockade (+" +
+                rep +
+                "%): gifts blocked — slay monsters (−1% per 100 str, need " +
+                ((rep - 199) * 100).toLocaleString(lang) +
+                " to lift blockade)",
             )
           : rep >= 100
             ? t(
-                "Стадия 1 · Война всех (+" + rep + "%): Солидарность людей отключена · +200% крестовый поход",
-                "Stage 1 · Total war (+" + rep + "%): Human Solidarity off · +200% triggers Crusade",
+                "Стадия 1 · Война всех (+" + rep + "%): Солидарность отключена · дары и охота на монстров (−1%/100) · +200% блокада",
+                "Stage 1 · Total war (+" + rep + "%): Solidarity off · gifts & monster slaying (−1%/100) · +200% blockade",
               )
             : t(
-                "Недоверие королевств: +" + rep + "% (при +100% — война всех, при +200% — крестовый поход)",
-                "Kingdom distrust: +" + rep + "% (+100% war with all, +200% Crusade)",
+                "Недоверие королевств: +" + rep + "% (+100% война всех, +200% блокада даров · монстры −1% за 100 силы)",
+                "Kingdom distrust: +" + rep + "% (+100% war with all, +200% gift blockade · monsters −1% per 100 str)",
               );
   if (compact) {
     return (
@@ -3609,7 +3631,7 @@ function worldReputationBanner(g, compact = false) {
     "</span><span>0%</span><span>+100% " +
     t("Война", "War") +
     "</span><span>+200% " +
-    t("Поход", "Crusade") +
+    t("Блокада", "Blockade") +
     "</span></div></section>"
   );
 }
@@ -3940,24 +3962,29 @@ export function kingdomsView(g, ui) {
                       : "";
                   const giftTip = hegemon
                     ? t("Гегемон не принимает даров", "Hegemon refuses gifts")
-                    : terms.giftedToday
-                      ? t("Сегодня это королевство уже получило дар (лимит 1 в день)", "Already gifted today (limit 1 per day)")
-                      : terms.fundingOnly
-                        ? t("Помощь королевству: ", "Aid to kingdom: ") +
-                          (terms.armyBoost ? t("армия +", "army +") + terms.armyBoost + " (≤50% " + t("жит.", "pop") + ")" : "") +
-                          econPart
-                        : t("Дар королевству: ", "Gift to realm: ") +
-                          (terms.gain ? "+" + terms.gain + "% " + t("реп.", "standing") : "") +
-                          (terms.relief > 0 ? " · " + t("мир −", "world −") + terms.relief + "%" : "") +
-                          (terms.armyBoost ? " · " + t("армия +", "army +") + terms.armyBoost : "") +
-                          econPart;
+                    : terms.blockaded
+                      ? t("При недоверии от 200% дары заблокированы — снизьте недоверие, убивая монстров", "At 200%+ distrust gifts are blocked — slay monsters to lower distrust")
+                      : terms.giftedToday
+                        ? t("Сегодня это королевство уже получило дар (лимит 1 в день)", "Already gifted today (limit 1 per day)")
+                        : terms.fundingOnly
+                          ? t("Помощь королевству: ", "Aid to kingdom: ") +
+                            (terms.armyBoost ? t("армия +", "army +") + terms.armyBoost + " (≤50% " + t("жит.", "pop") + ")" : "") +
+                            econPart
+                          : t("Дар королевству: ", "Gift to realm: ") +
+                            (terms.gain ? "+" + terms.gain + "% " + t("реп.", "standing") : "") +
+                            (terms.relief > 0 ? " · " + t("мир −", "world −") + terms.relief + "%" : "") +
+                            (terms.alliedBonus > 0 ? " (" + t("вкл. разовый бонус за 100%: −", "incl. one-time 100% bonus: −") + terms.alliedBonus + "%)" : "") +
+                            (terms.armyBoost ? " · " + t("армия +", "army +") + terms.armyBoost : "") +
+                            econPart;
                   const actCell = hegemon
                     ? '<span class="k-hegemon-lock">👑 ' + t("Гегемон", "Hegemon") + "</span>"
-                    : terms.giftedToday
-                      ? '<span class="bribe-zero" title="' + esc(giftTip) + '">' + t("Сегодня ✓", "Today ✓") + "</span>"
-                      : !terms.allowed
-                        ? '<span class="bribe-zero">—</span>'
-                        : btn(
+                    : terms.blockaded
+                      ? '<span class="bribe-zero" title="' + esc(giftTip) + '">⛔ ' + t("Блокада", "Blocked") + "</span>"
+                      : terms.giftedToday
+                        ? '<span class="bribe-zero" title="' + esc(giftTip) + '">' + t("Сегодня ✓", "Today ✓") + "</span>"
+                        : !terms.allowed
+                          ? '<span class="bribe-zero">—</span>'
+                          : btn(
                             "bribeRep:" + k.id,
                             terms.fundingOnly
                               ? terms.armyBoost > 0
@@ -4041,18 +4068,18 @@ export function kingdomsView(g, ui) {
           ) +
           "</p>";
 
-  const isCrusade = rep >= 200;
+  const isBlockade = rep >= 200;
   return (
     '<main class="page kingdoms-page' +
     (tab === "map" ? " polmap-mode" : "") +
     '">' +
     '<div class="kingdoms-head' +
-    (isCrusade ? " is-crusade" : "") +
+    (isBlockade ? " is-crusade" : "") +
     '"><h2>' +
     t("Королевства мира #", "Kingdoms of World #") +
     W.worldNumber(g) +
-    (isCrusade
-      ? ' <span class="k-crusade-badge">' + t("⚔ Крестовый поход (+200%)", "⚔ Crusade (+200%)") + "</span>"
+    (isBlockade
+      ? ' <span class="k-crusade-badge">' + t("⛔ Блокада дипломатии (+" + rep + "%)", "⛔ Diplomatic blockade (+" + rep + "%)") + "</span>"
       : "") +
     '</h2><div class="kingdoms-summary">' +
     "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
@@ -4206,9 +4233,12 @@ export function warTable(g, owner = 0) {
 }
 
 export function bribeButton(g, k) {
-  const { cost, gain, voice, relief, armyBoost, econGold, giftedToday, fundingOnly, hegemon, allowed } = W.bribeTerms(g, k);
+  const { cost, gain, voice, relief, armyBoost, econGold, giftedToday, fundingOnly, hegemon, blockaded, allowed } = W.bribeTerms(g, k);
   if (hegemon) {
     return btn("bribeRep:" + k.id, t("Гегемон не принимает даров", "Hegemon refuses gifts"), "coins", "soft", "disabled");
+  }
+  if (blockaded) {
+    return btn("bribeRep:" + k.id, t("Блокада дипломатии (≥200%)", "Diplomatic blockade (≥200%)"), "coins", "soft", "disabled");
   }
   if (giftedToday) {
     return btn("bribeRep:" + k.id, t("Дар сегодня отправлен ✓", "Gifted today ✓"), "coins", "soft", "disabled");
@@ -4331,9 +4361,11 @@ export function bribeListDialog(g, ui) {
           const costTxt = terms.hegemon || !terms.cost ? "—" : terms.cost.toLocaleString(lang);
           const actCell = terms.hegemon
             ? '<span class="k-hegemon-lock">👑 ' + t("Гегемон", "Hegemon") + "</span>"
-            : !terms.allowed
-              ? '<span class="bribe-zero">—</span>'
-              : btn(
+            : terms.blockaded
+              ? '<span class="bribe-zero">⛔ ' + t("Блокада", "Blocked") + "</span>"
+              : !terms.allowed
+                ? '<span class="bribe-zero">—</span>'
+                : btn(
                   "bribeRep:" + k.id,
                   terms.fundingOnly ? t("Армии", "Fund") : t("Дар", "Gift"),
                   "coins",
@@ -4621,8 +4653,10 @@ export function guide(page = "basics") {
         "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
     txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
         "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга (в том числе при репутации ≥ +100%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток сверх этого лимита идёт в развитие столицы (уровни построек и ресурсы). Гегемон даров не принимает. Недоверие и Святость остаются в своём мире.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm), as long as the realm has no debt (including realms at +100% standing or above). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus beyond that cap invests into its capital’s economy (facility levels and supplies). A Hegemon refuses all gifts. Distrust and Sanctity stay in their own world.") +
+    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга. Вывод любого не-гегемонного королевства в +100% личной репутации одноразово даёт дополнительное снижение мирового недоверия (от 1% до 10% по весу голоса, минимум 1%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток идёт в развитие столицы. Гегемон даров не принимает.",
+        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm) when debt-free. Reaching +100% personal standing with any non-Hegemon realm also grants a one-time world distrust reduction (1%–10% by voice weight, minimum 1%). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus invests into its capital’s economy. A Hegemon refuses all gifts.") +
+    txt("Шкала недоверия и Святости: при недоверии от +100% все королевства находятся в войне с вами (даже при +100% личной репутации) и Солидарность людей отключена, но их обычные войны, Коалиция и защита от монстров продолжаются без изменений. Недоверие может расти выше +200%; начиная с +200% вводится блокада дипломатии — дары больше не принимаются. Победа отрядов игрока над монстрами (на поверхности и за Пеленой) снижает мировое недоверие на 1% за каждые полные 100 силы (но не ниже 0%). Любая положительная Святость (выше 0%, достигается через Паломничество) открывает в «Кузне» вкладку «Святая кузня» — 1 случайная Священная вещь Т6 в день за 10 000 золота с поддержкой автопокупки.",
+        "Distrust & Sanctity scale: at +100% distrust all realms remain at war with you (even at +100% personal standing) and Human Solidarity turns off, while their normal wars, Coalitions, and monster defense continue unchanged. Distrust can accumulate past +200%; at +200% or higher a diplomatic blockade disables all gifts. Player company victories over monsters (on the surface or in the Shadow) reduce world distrust by 1% per full 100 strength (never below 0%). Any positive Sanctity (above 0%, gained via Pilgrimage) unlocks the «Holy Forge» tab in the Smithy — 1 random Sacred T6 item per day for 10,000 gold with optional auto-buy.") +
     txt("Военная мобилизация и зонирование стройки: королевства с населением 1 500+ во время войны накапливают в резерве мобилизации ежедневный прирост всех своих городов и каждые 6–12 дней выпускают из столицы крупную ударную армию (с бонусом кузниц). Люди списываются с верхней трети городов по населению (остаток переходит на столицу, при этом в каждом городе всегда остаётся минимум 1 житель). Новые города нельзя строить в зоне боевых действий (в пределах 10 клеток от вражеских городов, армий и отрядов игрока), но спокойные тыловые регионы продолжают расширяться; монстры на строительство городов не влияют.",
         "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.") +
     txt("Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля Империи не упадёт ниже 40%.",

@@ -555,7 +555,7 @@ function validImport(g) {
   if (g.selectedArmy !== undefined && g.selectedArmy !== null && !number(g.selectedArmy)) return false;
   if (g.darkEssence !== undefined && !number(g.darkEssence, 1e9)) return false;
   if (g.souls !== undefined && !number(g.souls, 1e9)) return false;
-  if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation > 200)) return false;
+  if (g.reputation !== undefined && (!Number.isSafeInteger(g.reputation) || g.reputation < -1e6 || g.reputation > 1e9)) return false;
   if (g.epoch !== undefined && !number(g.epoch, 3)) return false;
   if (g.chaosTotalDay !== undefined && g.chaosTotalDay !== null && !number(g.chaosTotalDay)) return false;
   if (g.hegemonId !== undefined && g.hegemonId !== null && !number(g.hegemonId)) return false;

@@ -1693,7 +1693,6 @@ export function kingdomsTurn(g, api) {
   const rep = g.reputation || 0;
   const fullSanctity = rep <= -100;
   const allHostile = rep >= 100;
-  const crusade = rep >= 200;
   const playerCities = citiesByFac.get(0) || [];
   const tested = new Uint32Array(g.size * g.size);
   const combatBlocked = new Uint32Array(g.size * g.size);
@@ -1988,8 +1987,7 @@ export function kingdomsTurn(g, api) {
 
   const annexed = new Set();
   // Reputation overrides diplomacy thresholds:
-  // -100%: full peace with player; +100%: all kingdoms at war with player;
-  // +200%: kingdoms cease fighting each other and unite in a crusade against the player.
+  // -100%: full peace with player; +100%+: all kingdoms at war with player (normal AI-AI diplomacy & goals stay intact).
   if (fullSanctity) {
     for (const k of g.kingdoms) {
       if (k.wasHegemon) continue;
@@ -1998,7 +1996,6 @@ export function kingdomsTurn(g, api) {
   } else if (allHostile) {
     for (const k of g.kingdoms) {
       setWar(g, k.id, 0, true);
-      if (crusade) k.wars = (k.wars || []).filter((w) => w === 0);
     }
   } else {
     // Allied kingdoms (+100% standing) automatically end non-manual border wars (e.g. inherited via protectorate)
@@ -2189,7 +2186,7 @@ export function kingdomsTurn(g, api) {
   // 4a. Resolve all AI protectorates / partitions BEFORE border war checks
   // so every eligible claimant competes by nearest town (not by kingdom ID order)
   // and newly touching borders between winners trigger immediately on the same turn.
-  if (!crusade) {
+  {
     const aiIds = factionIds
       .filter((id) => id > 0 && (dipCities.get(id)?.length || 0) > 0)
       .sort((a, b) => dipPopOf(a) - dipPopOf(b) || a - b);
@@ -2223,7 +2220,7 @@ export function kingdomsTurn(g, api) {
   const COALITION_START_SHARE = 0.6;
   const COALITION_END_SHARE = 0.4;
   let coalTarget = null;
-  if (!crusade) {
+  {
     const aliveAi = factionIds.filter(
       (id) => id > 0 && !annexed.has(id) && (dipCities.get(id)?.length || 0) > 0,
     );
@@ -2316,7 +2313,6 @@ export function kingdomsTurn(g, api) {
         const fk = kingdomById(g, aId || bId);
         if (fk && (fk.favor || 0) >= 100) continue;
       }
-      if (crusade && aId > 0 && bId > 0) continue;
       const isCoalitionAllies =
         coalTarget != null &&
         aId > 0 &&
@@ -2847,7 +2843,7 @@ export function kingdomsTurn(g, api) {
     if (dx && (!dy || a.ai === 2 || (a.ai !== 3 && roll(g, 0, 1)))) a.x += dx;
     else if (dy) a.y += dy;
   };
-  const besiegeCity = (a, k, targetCity, isCrusade = false) => {
+  const besiegeCity = (a, k, targetCity) => {
     const isPlayerCity = (targetCity.factionId || 0) === 0;
     if (!isPlayerCity) {
       const targetK = kingdomById(g, targetCity.factionId);
@@ -2869,7 +2865,7 @@ export function kingdomsTurn(g, api) {
       note(
         g,
         targetCity.name.ru +
-          (isCrusade ? " штурмует крестовый поход " : " атакует армия ") +
+          " атакует армия " +
           k.name.ru +
           "! Потери жителей " +
           loss +
@@ -2879,7 +2875,7 @@ export function kingdomsTurn(g, api) {
         targetCity.name.en +
           " is besieged by " +
           k.name.en +
-          (isCrusade ? "'s crusade! Pop lost " : "'s army! Pop lost ") +
+          "'s army! Pop lost " +
           loss +
           " · Army dmg " +
           hit +
@@ -2917,15 +2913,15 @@ export function kingdomsTurn(g, api) {
       }
     }
   };
-  const advanceOrBesiege = (a, k, kind, target, isCrusade = false) => {
+  const advanceOrBesiege = (a, k, kind, target) => {
     if (kind === "city" && distance(a, target) <= 1) {
-      besiegeCity(a, k, target, isCrusade);
+      besiegeCity(a, k, target);
       return;
     }
     if (kind === "unit" && distance(a, target) <= 1) {
       const shelter = hostileCityAt(a.factionId, target);
       if (shelter) {
-        besiegeCity(a, k, shelter, isCrusade);
+        besiegeCity(a, k, shelter);
         return;
       }
     }
@@ -2936,7 +2932,7 @@ export function kingdomsTurn(g, api) {
       if (blocker) {
         a.x = old.x;
         a.y = old.y;
-        besiegeCity(a, k, blocker, isCrusade);
+        besiegeCity(a, k, blocker);
       }
     }
   };
@@ -2945,8 +2941,6 @@ export function kingdomsTurn(g, api) {
     p6AllCities.map((c) => [c.id, c.factionId || 0]),
   );
   const myPlayerTowns = new Set((p6CitiesByFac.get(0) || []).map(c => c.id));
-  const crusadePlayerCities = crusade ? (p6CitiesByFac.get(0) || []) : null;
-  const crusadeHostileUnits = crusade ? [...surfaceMonsters, ...activeSurfaceParties] : null;
   const guardTiles = new Set();
   for (const a of g.armies) {
     if (a.level <= 0 || a.defense) continue;
@@ -2993,29 +2987,10 @@ export function kingdomsTurn(g, api) {
       continue;
     }
     let moved = spawnedIds.has(a.id);
-    if (!moved && crusade) {
-      // Stage 2 Crusade (+200%): all human armies treat monsters & player companies as the same enemy type
-      // and follow one of 2 direct orders: (1) hunt nearest monster/player party, (2) march on nearest player city.
-      const orderCity = a.ai % 2 === 1;
-      const pCities = crusadePlayerCities.filter((c) => c.humans > 0);
-      const hostileUnits = crusadeHostileUnits.filter((u) => !u.gone && (u.level === undefined || u.level > 0));
-      const targetCity = nearestOf(a, pCities);
-      const targetUnit = nearestOf(a, hostileUnits);
-      const target = orderCity && targetCity ? targetCity : targetUnit || targetCity;
-      if (target) {
-        advanceOrBesiege(
-          a,
-          k,
-          target === targetCity ? "city" : "unit",
-          target,
-          true,
-        );
-        moved = true;
-      }
-    } else if (!moved) {
+    if (!moved) {
       const plan = armyTargets(k)(a);
       if (plan) {
-        advanceOrBesiege(a, k, plan.kind, plan.target, false);
+        advanceOrBesiege(a, k, plan.kind, plan.target);
         moved = true;
       }
     }

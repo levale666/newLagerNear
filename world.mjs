@@ -90,11 +90,13 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16ac";
+export const VERSION = "0.16ba";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
 export const MAX_WORLDS = 8;
+export const SACRED_FORGE_COST = 10000;
+const sacredDayKey = (g) => worldNumber(g) * 1e7 + worldDayTotal(g);
 export const METROPOLIS_MIN_LEVEL = 200;
 export const METROPOLIS_MAX_RADIUS = 2;
 export const RES = ["food", "stones", "wood", "herbs", "ore", "gems"];
@@ -1551,6 +1553,18 @@ const FAIL = {
   ghostCost: pair("Нужно от 100 душ и столько же жителей. Оставьте в городе хотя бы одного жителя.",
     "Spend at least 100 souls and as many residents. Leave at least one resident in town."),
   ghostOrder: pair("Нужна соседняя клетка и свободный приказ.", "Choose an adjacent tile with an unused order."),
+  blockade: pair(
+    "При недоверии от 200% королевства не принимают дары — снизьте недоверие, уничтожая монстров.",
+    "At 200%+ distrust kingdoms refuse all gifts — lower distrust by slaying monsters.",
+  ),
+  sacredOnly: pair(
+    "Святая кузня доступна только при Святой репутации (выше 0%).",
+    "The Holy Forge is only available with Sanctity standing (above 0%).",
+  ),
+  sacredToday: pair(
+    "Святая кузня уже использовалась сегодня (лимит 1 предмет в день).",
+    "The Holy Forge was already used today (limit 1 item per day).",
+  ),
   lastHero: pair(
     "Нельзя принести в жертву последнего героя экспедиции.",
     "Cannot sacrifice the last hero of the expedition.",
@@ -4199,6 +4213,31 @@ export function playerVictory(g, enemy, level = enemy.level) {
   const index = g.enemies.findIndex(e => e.id === enemy.id && !!e.plane === !!enemy.plane);
   if (index < 0) return 0;
   const [defeated] = g.enemies.splice(index, 1);
+  const monsterDrop =
+    (g.reputation || 0) > 0
+      ? Math.min(g.reputation, Math.floor(Math.max(0, level || 0) / 100))
+      : 0;
+  if (monsterDrop > 0) {
+    g.reputation -= monsterDrop;
+    note(
+      g,
+      "Победа над монстрами (" +
+        level +
+        ") снизила недоверие мира на " +
+        monsterDrop +
+        "% (теперь " +
+        (g.reputation > 0 ? "+" + g.reputation : g.reputation) +
+        "%).",
+      "Slaying monsters (" +
+        level +
+        ") reduced world distrust by " +
+        monsterDrop +
+        "% (now " +
+        (g.reputation > 0 ? "+" + g.reputation : g.reputation) +
+        "%).",
+      "build",
+    );
+  }
   const [order] = monsterOrders(g, [{ ...defeated, level }]);
   guardianFell(g, defeated);
   if (!order) return 0;
@@ -4226,6 +4265,7 @@ export function declareWarOn(g, kingdomId) {
     const prev = g.reputation;
     g.reputation = Math.min(0, prev + 50);
     sanctityLost = g.reputation - prev;
+    if (g.reputation >= 0 && g.forge?.autoSacred) g.forge.autoSacred = false;
   }
   // Push any surface company standing inside this kingdom's city outside the gates
   for (const q of g.parties) {
@@ -5752,6 +5792,44 @@ function forgeMorning(g, report) {
   );
   if (alert) report.rare.push(entry);
 }
+
+function holyForgeMorning(g, report) {
+  if (!g.forge?.autoSacred) return;
+  if ((g.reputation || 0) >= 0) {
+    g.forge.autoSacred = false;
+    return;
+  }
+  if (Gear.storeFull(g)) {
+    g.forge.autoSacred = false;
+    note(
+      g,
+      "Святая кузня · Автопокупка отключена: Хранилище переполнено (" +
+        g.forge.store.length +
+        "/" +
+        Gear.storeLimit +
+        ").",
+      "Holy Forge · Auto-buy turned off: Storage is full (" +
+        g.forge.store.length +
+        "/" +
+        Gear.storeLimit +
+        ").",
+      "build",
+    );
+    return;
+  }
+  if (g.forge.sacredDay === sacredDayKey(g) || (g.gold || 0) < SACRED_FORGE_COST) return;
+  const sr = forgeSacredGold(g);
+  if (sr.ok && sr.item) {
+    report.items.push({
+      id: sr.item.id,
+      slot: sr.item.slot,
+      equipmentClass: sr.item.equipmentClass,
+      tier: 6,
+      sacred: true,
+      gold: SACRED_FORGE_COST,
+    });
+  }
+}
 function visibleSurfaceEnemies(g) {
   if (!g.enemies.some(e => !e.plane)) return [];
   const vis = computeVisible(g, 0);
@@ -5872,6 +5950,7 @@ function endDay(g) {
   dawnCities(g, cityList, report, cityCtx);
   revealAll(g);
   forgeMorning(g, report);
+  holyForgeMorning(g, report);
   recallMilitia(g);
   invaders(g);
   ghostTurn(g);
@@ -6520,7 +6599,7 @@ export function ensureDarkState(g) {
   if (!g) return;
   if (!Number.isSafeInteger(g.darkEssence) || g.darkEssence < 0) g.darkEssence = 0;
   if (!Number.isSafeInteger(g.souls) || g.souls < 0) g.souls = 0;
-  if (!Number.isSafeInteger(g.reputation) || g.reputation > 200)
+  if (!Number.isSafeInteger(g.reputation))
     g.reputation = 0;
   g.altarUnlocked = !!(g.altarUnlocked || g.souls > 0);
   g.magicUnlocked = !!(g.magicUnlocked || g.darkEssence > 0 || g.souls > 0);
@@ -6540,7 +6619,7 @@ export function ensureDarkState(g) {
 export function adjustReputation(g, delta) {
   ensureDarkState(g);
   const prev = g.reputation || 0;
-  const next = Math.min(200, prev + Math.trunc(delta || 0));
+  const next = prev + Math.trunc(delta || 0);
   g.reputation = next;
   if (prev < 100 && next >= 100) {
     for (const k of g.kingdoms || []) setWar(g, k.id, 0, true);
@@ -6555,15 +6634,17 @@ export function adjustReputation(g, delta) {
   if (prev < 200 && next >= 200) {
     for (const k of g.kingdoms || []) {
       setWar(g, k.id, 0, true);
-      k.wars = (k.wars || []).filter((w) => w === 0);
     }
     syncCityDefense(g, { dissolve: false, rollFn: roll });
     note(
       g,
-      "Недоверие достигло 200%! Королевства прекратили междоусобицы и объединились в крестовый поход против вас!",
-      "World distrust reached 200%! Kingdoms ceased fighting each other and united in a crusade against you!",
+      "Недоверие достигло 200%! Королевства прекратили любые переговоры и больше не принимают дары — снизить недоверие можно только уничтожая монстров.",
+      "World distrust reached 200%! Kingdoms severed diplomacy and refuse all gifts — you can only lower distrust by slaying monsters.",
       "siege",
     );
+  }
+  if (next >= 0 && g.forge?.autoSacred) {
+    g.forge.autoSacred = false;
   }
   if (prev > -100 && next <= -100) {
     for (const k of g.kingdoms || []) {
@@ -6656,18 +6737,22 @@ export function maxKingdomPop(g) {
 export function bribeTerms(g, k, maxPop = null) {
   const rate = favorGoldPerPoint(g, k);
   const step = -DARK_COSTS.bribe.rep;
-  if (!k || isHegemon(g, k.id)) {
+  const rep = g.reputation || 0;
+  const blockaded = rep >= 200;
+  if (!k || isHegemon(g, k.id) || blockaded) {
     return {
       cost: 0,
       gain: 0,
       voice: 0,
       relief: 0,
+      alliedBonus: 0,
       rate,
       armyBoost: 0,
       econGold: 0,
       giftedToday: false,
       fundingOnly: false,
       hegemon: !!(k && isHegemon(g, k.id)),
+      blockaded: !!(k && !isHegemon(g, k.id) && blockaded),
       allowed: false,
     };
   }
@@ -6681,14 +6766,24 @@ export function bribeTerms(g, k, maxPop = null) {
   const points = debtPoints > 0 ? Math.min(debtPoints, step) : step;
   const cost = points * rate;
   const gain = (k.favor || 0) < 100 ? points : 0;
-  // During the crusade there are no neutral kingdoms to receive a donation.
-  const diplomatic = !isAtWar(g, 0, k.id) || g.reputation >= 100;
-  // World distrust drops by voice weight (1% starting at maxPop/100 via sqrt scale, up to 10% for top realm),
-  // whenever the realm has no debt (including realms already at 100%+ standing, gated by 1 gift/day).
-  const relief =
+  // At 100%..199% distrust all realms are at war with the player, yet still accept gifts.
+  const diplomatic = !isAtWar(g, 0, k.id) || rep >= 100;
+  // World distrust drops by voice weight (1%..10% via sqrt scale) when debt-free.
+  const baseRelief =
     diplomatic && !debt && voice > 0
-      ? Math.min(Math.max(0, g.reputation || 0), voice)
+      ? Math.min(Math.max(0, rep), voice)
       : 0;
+  // One-time milestone bonus on reaching 100%+ personal standing with any non-Hegemon realm: at least max(1, voice).
+  const reachesAllied = (k.favor || 0) + gain >= 100;
+  const oneTimeTarget =
+    diplomatic && !debt && !k.alliedReliefUsed && rep > 0 && reachesAllied
+      ? Math.max(1, voice)
+      : 0;
+  const alliedBonus =
+    oneTimeTarget > baseRelief
+      ? Math.min(Math.max(0, rep - baseRelief), oneTimeTarget - baseRelief)
+      : 0;
+  const relief = baseRelief + alliedBonus;
   const rawArmyBoost = Math.floor(cost / 10);
   const armyCap = Math.floor(pop * 0.5);
   const armyBoost = Math.min(rawArmyBoost, armyCap);
@@ -6700,12 +6795,14 @@ export function bribeTerms(g, k, maxPop = null) {
     gain,
     voice,
     relief,
+    alliedBonus,
     rate,
     armyBoost,
     econGold,
     giftedToday,
     fundingOnly,
     hegemon: false,
+    blockaded: false,
     allowed: !giftedToday && (!!debt || canFund || (diplomatic && (gain > 0 || relief > 0))),
   };
 }
@@ -6769,17 +6866,25 @@ function investKingdomEconomy(g, k, gold) {
 export function bribeReputation(g, id) {
   ensureDarkState(g);
   if (g.battle) return refusal("active");
-  const k = id == null ? g.kingdoms.find(q => !isHegemon(g, q.id) && !isAtWar(g, 0, q.id) && !(q.favor < 0) && q.lastGiftDay !== worldDayTotal(g)) : kingdomById(g, id);
+  if ((g.reputation || 0) >= 200) return refusal("blockade");
+  const k = id == null
+    ? g.kingdoms.find(q => {
+        const tm = bribeTerms(g, q);
+        return tm.allowed && tm.relief > 0;
+      })
+    : kingdomById(g, id);
   if (!k || (id == null && g.reputation <= 0)) return refusal("noDistrust");
   if (isHegemon(g, k.id)) return refusal("hegemon");
-  const { cost, gain, relief, armyBoost, econGold, giftedToday, fundingOnly, allowed } = bribeTerms(g, k);
+  const { cost, gain, relief, alliedBonus, armyBoost, econGold, giftedToday, fundingOnly, blockaded, allowed } = bribeTerms(g, k);
+  if (blockaded) return refusal("blockade");
   if (giftedToday) return refusal("giftedToday");
   if (!allowed) return refusal("stage");
   if (g.gold < cost) return refusal("gold");
   g.gold -= cost;
   k.lastGiftDay = worldDayTotal(g);
   changeFavor(k, gain);
-  g.reputation -= relief;
+  if (relief > 0) g.reputation = Math.max(0, (g.reputation || 0) - relief);
+  if (alliedBonus > 0) k.alliedReliefUsed = true;
   let armyRu = "", armyEn = "";
   if (armyBoost > 0) {
     ensureKingdomState(g);
@@ -7233,6 +7338,64 @@ export function forgeDemonicItem(g, cityId) {
       "%.",
     { kind: "veil", item: created },
   );
+}
+
+export function canHolyForge(g) {
+  const unlocked = (g?.reputation || 0) < 0;
+  const usedToday = g?.forge?.sacredDay === sacredDayKey(g);
+  const storeFull = Gear.storeFull(g);
+  const lowGold = (g?.gold || 0) < SACRED_FORGE_COST;
+  const inBattle = unfinishedBattle(g);
+  return {
+    unlocked,
+    usedToday,
+    storeFull,
+    lowGold,
+    inBattle,
+    cost: SACRED_FORGE_COST,
+    ok: unlocked && !usedToday && !storeFull && !lowGold && !inBattle,
+  };
+}
+
+export function forgeSacredGold(g) {
+  ensureDarkState(g);
+  if (unfinishedBattle(g)) return refusal("active");
+  if ((g.reputation || 0) >= 0) return refusal("sacredOnly");
+  const dayKey = sacredDayKey(g);
+  if (g.forge?.sacredDay === dayKey) return refusal("sacredToday");
+  if (Gear.storeFull(g)) return refusal("storeFull");
+  if ((g.gold || 0) < SACRED_FORGE_COST) return refusal("gold");
+  g.gold -= SACRED_FORGE_COST;
+  g.forge.sacredDay = dayKey;
+  const k = roll(g, 1, 6);
+  const created = Gear.forgeSacred(g, k, () => random(g));
+  const title = created.slot === "weapon" ? weaponName : armourName;
+  return done(
+    g,
+    "Святая кузня · Выкована Священная вещь Т6 — " +
+      title(created.equipmentClass, "ru") +
+      " (в Хранилище) · −" +
+      SACRED_FORGE_COST.toLocaleString("ru") +
+      " золота.",
+    "Holy Forge · Forged Sacred T6 " +
+      title(created.equipmentClass, "en") +
+      " (to Storage) · −" +
+      SACRED_FORGE_COST.toLocaleString("en") +
+      " gold.",
+    { kind: "build", item: created },
+  );
+}
+
+export function toggleAutoSacred(g) {
+  if (!g?.forge) return false;
+  if (g.forge.autoSacred) {
+    g.forge.autoSacred = false;
+    return true;
+  }
+  if ((g.reputation || 0) >= 0) return false;
+  if (Gear.storeFull(g)) return false;
+  g.forge.autoSacred = true;
+  return true;
 }
 
 export function pilgrimageConsecrate(g, kind = null) {

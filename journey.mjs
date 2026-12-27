@@ -1054,8 +1054,12 @@ export function report(g, full = false) {
         (batch.recycled?t(" · Утилизировано "," · Recycled ")+batch.recycled+t(" · Золото +"," · Gold +")+batch.gold:""));
     } else if (batch.slot) {
       const itemLabel = batch.slot === "weapon" ? H.weaponName(batch.equipmentClass, lang) : H.armourName(batch.equipmentClass, lang);
-      add("build", t("Кузницы королевства · ","Kingdom smithies · ") + itemLabel + " (T" + batch.tier + ")" +
-        (batch.recycled ? t(" · Утилизировано · Золото +"," · Recycled · Gold +") + batch.gold : ""));
+      if (batch.sacred) {
+        add("build", t("Святая кузня · ","Holy Forge · ") + itemLabel + " (T6) · " + t("−","−") + batch.gold.toLocaleString(lang) + t(" з."," g"));
+      } else {
+        add("build", t("Кузницы королевства · ","Kingdom smithies · ") + itemLabel + " (T" + batch.tier + ")" +
+          (batch.recycled ? t(" · Утилизировано · Золото +"," · Recycled · Gold +") + batch.gold : ""));
+      }
     }
   }
   for (const c of r.towns) {

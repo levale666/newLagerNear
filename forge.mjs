@@ -141,6 +141,7 @@ const tabNames = () => ({
   work: t("Мастерская", "Workshop"),
   sell: t("Распродажа", "Mass sell"),
   demon: t("Демоническая кузня", "Demonic Forge"),
+  sacred: t("Святая кузня", "Holy Forge"),
 });
 const selectedHero = (g, u) => I.inTown(g) && (W.crew(g).find(h => h.id === u.hero) || W.crew(g)[0]);
 function find(g, id) {
@@ -153,7 +154,7 @@ function find(g, id) {
 }
 
 function filtered(g, u, h) {
-  if ((u.tab === "work" && u.workMode === "reforge") || u.tab === "demon" || u.tab === "sell") return [];
+  if ((u.tab === "work" && u.workMode === "reforge") || u.tab === "demon" || u.tab === "sacred" || u.tab === "sell") return [];
   const wornIds = new Set(h ? I.slots.map(s => h[s]?.id).filter(Boolean) : []);
   const list = u.tab === "work"
     ? [...g.forge.pile, ...g.forge.store, ...(h ? I.slots.map(s => h[s]).filter(i => i.id) : [])]
@@ -556,6 +557,66 @@ function demonicForgePanel(g, u) {
     </div>`;
 }
 
+function holyForgePanel(g, u) {
+  const st = W.canHolyForge(g);
+  const sanctity = Math.max(0, -(g.reputation || 0));
+  const autoOn = !!g.forge?.autoSacred;
+  const created = u.sacredForged ? find(g, u.sacredForged) : null;
+  const resultBox = created
+    ? `<div class="ig-inspect ig-forged ig-sacred-result">
+        <div class="ig-forged-head"><b>${t("Выковано в Святой кузне · добавлено в Хранилище", "Forged in the Holy Forge · added to Storage")}</b>
+          <div class="ig-line">${lock(created)}${button("openStore:" + created.id, t("Открыть в Хранилище", "Open in Storage"), "bag")}</div></div>
+        ${card(created, null, created.slot, true)}</div>`
+    : "";
+  const why = st.inBattle
+    ? t("Завершите текущий бой перед ковкой.", "Finish the active battle before forging.")
+    : !st.unlocked
+      ? t("Святая кузня доступна только при Святой репутации (выше 0%).", "The Holy Forge is only available with Sanctity standing (above 0%).")
+      : st.usedToday
+        ? t("Сегодня Священный предмет уже выкован — следующий будет доступен завтра.", "A Sacred item was already forged today — available again tomorrow.")
+        : st.storeFull
+          ? t("Хранилище переполнено (" + g.forge.store.length + "/" + I.storeLimit + ") — освободите место во вкладке «Распродажа».", "Storage is full (" + g.forge.store.length + "/" + I.storeLimit + ") — free space in Mass Sell.")
+          : st.lowGold
+            ? t("Недостаточно золота (" + (g.gold || 0).toLocaleString(lang) + " / " + st.cost.toLocaleString(lang) + ").", "Not enough gold (" + (g.gold || 0).toLocaleString(lang) + " / " + st.cost.toLocaleString(lang) + ").")
+            : "";
+  return `${resultBox}
+    <div class="ig-sacred-panel">
+      <div class="ig-sacred-banner" role="img" aria-label="${esc(t("Святая кузня", "Holy Forge"))}">
+        <h3>${t("Святая кузня · Тир 6", "Holy Forge · Tier 6")}</h3>
+        <div class="ig-sacred-stats">
+          <span><small>${t("Святость", "Sanctity")}</small><b>${sanctity}%</b></span>
+          <span><small>${t("Хранилище", "Storage")}</small><b>${g.forge.store.length}/${I.storeLimit}</b></span>
+          <span><small>${t("Лимит дня", "Daily limit")}</small><b>${st.usedToday ? t("Выковано ✓", "Forged ✓") : t("Доступно", "Ready")}</b></span>
+        </div>
+      </div>
+      <div class="ig-sacred-head">
+        <div>
+          <small>${t(
+            "Доступна при любой положительной Святости (выше 0%). Раз в день вы можете выковать за 10 000 золота полностью случайный Священный предмет 6-го тира со всеми 5 свойствами — он сразу поступает в Хранилище.",
+            "Available at any positive Sanctity (above 0%). Once per day you may forge a completely random Sacred Tier 6 item with all 5 stats for 10,000 gold — sent straight to Storage.",
+          )}</small>
+        </div>
+      </div>
+      <div class="ig-sacred-auto">
+        <button type="button" class="ig-chip ig-sacred-check" data-act="ig:toggleAutoSacred" aria-pressed="${autoOn}" ${!autoOn && (st.storeFull || !st.unlocked) ? "disabled" : ""}>
+          <span class="ig-check-box" aria-hidden="true">${autoOn ? "✓" : ""}</span>
+          <span>${t("Автопокупка (1 предмет каждое утро)", "Auto-buy (1 item every dawn)")}</span>
+        </button>
+        <small>${t(
+          "Каждое утро списывает 10 000 золота и кладёт случайную Священную вещь Т6 в Хранилище. При переполнении Хранилища или потере Святости галочка снимается автоматически.",
+          "Spends 10,000 gold each dawn to send a random Sacred T6 item to Storage. Automatically unchecks if Storage fills up or Sanctity is lost.",
+        )}</small>
+      </div>
+      <div class="ig-sacred-footer">
+        <div class="ig-sacred-cost">
+          <span>${t("Цена: ", "Cost: ")}<b>${st.cost.toLocaleString(lang)} ${t("золота", "gold")}</b> · <b>${t("1 предмет в день", "1 item / day")}</b></span>
+          ${why ? `<small class="ig-sacred-why">${why}</small>` : ""}
+        </div>
+        ${button("forgeSacred", t("Случайная Священная вещь T6", "Random Sacred T6 item"), "star", st.ok, "primary ig-sacred-btn")}
+      </div>
+    </div>`;
+}
+
 function itemButton(g, i, on, source, action = "item", isBest = false) {
   const isWorn = source && !g.forge.store.includes(i) && !g.forge.pile.includes(i);
   const origin = source ? (g.forge.store.includes(i) ? t("Хранилище", "Storage") : g.forge.pile.includes(i) ? t("Кузня", "Smithy") : t("Надето", "Equipped")) : "";
@@ -840,7 +901,7 @@ function massSellPanel(g, u) {
 // A selection never changes the order, contents or filters of a normal grid.
 // Keep the cards and company list mounted, including keyboard focus.
 export function updateForgeSelection(dialog, g, u, cmd) {
-  if (u.tab === "work" || u.tab === "sell" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
+  if (u.tab === "work" || u.tab === "sell" || u.tab === "demon" || u.tab === "sacred" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
   if (u.confirm === "bulk" || dialog.querySelector('[data-act="ig:bulk"]')) return false;
   const grid = dialog.querySelector(".ig-grid");
   const filters = dialog.querySelector(".ig-filters");
@@ -868,11 +929,13 @@ export function forgeDialog(g, ui) {
   const batch = u.tab === "store" && u.recycle;
   const list = filtered(g, u, h);
   const hasDemonTab = !!(max && (g.magicUnlocked || (g.darkEssence || 0) > 0));
-  const visibleTabs = max
-    ? hasDemonTab
-      ? ["pile", "store", "work", "sell", "demon"]
-      : ["pile", "store", "work", "sell"]
-    : ["store", "sell"];
+  const hasSacredTab = (g.reputation || 0) < 0;
+  if (u.tab === "sacred" && !hasSacredTab) u.tab = max ? "pile" : "store";
+  const visibleTabs = [
+    ...(max ? ["pile", "store", "work", "sell"] : ["store", "sell"]),
+    ...(hasDemonTab ? ["demon"] : []),
+    ...(hasSacredTab ? ["sacred"] : []),
+  ];
   const tabLabel = k =>
     tabs[k] +
     (k === "pile"
@@ -883,9 +946,12 @@ export function forgeDialog(g, ui) {
           ? " · " + reforgeCount
           : k === "demon"
             ? " · " + (g.darkEssence || 0)
-            : "");
+            : k === "sacred" && g.forge?.autoSacred
+              ? " · " + t("Авто", "Auto")
+              : "");
   const tabClass = k => {
     if (k === "demon") return "ig-tab-demon";
+    if (k === "sacred") return "ig-tab-sacred";
     if (k === "pile" && f.pile.length >= I.limit) return "ig-tab-full";
     if (k === "store" && I.storeFull(g)) return "ig-tab-full";
     return "";
@@ -927,6 +993,7 @@ export function forgeDialog(g, ui) {
 
   if (u.tab === "sell") return `<div class="ig">${toolbar}${massSellPanel(g, u)}</div>`;
   if (u.tab === "demon") return `<div class="ig">${toolbar}${demonicForgePanel(g, u)}</div>`;
+  if (u.tab === "sacred") return `<div class="ig">${toolbar}${holyForgePanel(g, u)}</div>`;
   if (batch) return `<div class="ig">${toolbar}${storeBar}${filters}${storagePanel(u, list)}</div>`;
   if (work && workMode === "reforge") return `<div class="ig">${toolbar}${workBar}${filters}${reforgePanel(g, u)}</div>`;
   return `<div class="ig">
@@ -969,8 +1036,9 @@ export function handleForge(g, ui, cmd, arg) {
   let changed = false;
   switch (cmd) {
     case "tab":
-      if (!["store", "sell"].includes(arg) && !I.maximum(g)) return;
-      u.tab = arg; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; u.demonForged = 0;
+      if (arg === "sacred" && !((g.reputation || 0) < 0)) return;
+      if (!["store", "sell", "sacred"].includes(arg) && !I.maximum(g)) return;
+      u.tab = arg; u.kind = ""; u.recycle = null; u.moveOpen = false; u.forged = 0; u.forgedBatch = null; u.demonForged = 0; u.sacredForged = 0;
       if (u.sell) u.sell.lastSold = null;
       reset(u); break;
     case "sellSource": {
@@ -1057,6 +1125,18 @@ export function handleForge(g, ui, cmd, arg) {
         u.demonForged = res.item.id;
         changed = true;
       }
+      break;
+    }
+    case "forgeSacred": {
+      const res = W.forgeSacredGold(g);
+      if (res.ok && res.item) {
+        u.sacredForged = res.item.id;
+        changed = true;
+      }
+      break;
+    }
+    case "toggleAutoSacred": {
+      if (W.toggleAutoSacred(g)) changed = true;
       break;
     }
     case "workMode":
