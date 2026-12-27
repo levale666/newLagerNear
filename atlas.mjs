@@ -45,6 +45,8 @@ import {
   hostileCityAt,
   ASSAULT_HOURS,
   NAMES,
+  BORDER_RANGE,
+  getMapLayers,
 } from "./world.mjs";
 import { renderLand, miniature, loadArt, groundReady, scenery, dice } from "./landscape.mjs";
 import { landJobs } from "./jobs.mjs";
@@ -487,6 +489,17 @@ let live = null,
   selected = null,
   mode = "land";
 const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
+export function redrawOverview() {
+  live?.drawOverview?.();
+}
+export function renderWorldOverview(targetCanvas) {
+  if (!targetCanvas || !live?.drawOverviewTo) return false;
+  live.drawOverviewTo(targetCanvas, true);
+  return true;
+}
+export function jumpCamera(x, y) {
+  live?.jumpTo?.(x, y);
+}
 export function setInspect(cell) {
   selected = cell;
 }
@@ -789,86 +802,264 @@ export function mountMap(canvas, g, events) {
       }
     }
   }
-  function overview() {
-    if (!inset.clientWidth) return;
-    const mini = inset.getContext("2d");
-    const ratio = 200 / SIZE;
+  function drawOverviewTo(targetCanvas, isBig = false) {
+    if (!targetCanvas || !targetCanvas.width) return;
+    const mini = targetCanvas.getContext("2d");
+    const dim = targetCanvas.width;
+    const ratio = dim / SIZE;
+    const sc = isBig ? dim / 200 : 1;
+    const L = getMapLayers();
     const inShadow = viewShadow();
     const selParty = party(g);
     if (inShadow) {
       if (shadowMiniDirty) rebuildShadowMini();
-      mini.drawImage(shadowMini, 0, 0);
-      for (const s of g.sites) {
-        if (s.type !== "tear") continue;
-        mini.fillStyle = tearUnstable(s) ? "#ff95d5" : "#5ef4ff";
-        mini.beginPath();
-        mini.arc((s.x - 0.5) * ratio, (s.y - 0.5) * ratio, 5, 0, Math.PI * 2);
-        mini.fill();
+      mini.imageSmoothingEnabled = false;
+      mini.drawImage(shadowMini, 0, 0, dim, dim);
+      if (L.monsters) {
+        for (const e of g.enemies || []) {
+          if (e.plane !== 1 || !(e.level > 0)) continue;
+          mini.fillStyle = "#ff2e55";
+          mini.strokeStyle = "#ffffff";
+          mini.lineWidth = Math.max(1, 0.9 * sc);
+          mini.beginPath();
+          mini.arc((e.x - 0.5) * ratio, (e.y - 0.5) * ratio, (e.shadowBoss ? 5.2 : 3.2) * sc, 0, Math.PI * 2);
+          mini.fill();
+          mini.stroke();
+        }
       }
-      for (const v of g.parties) {
-        if (v.plane !== 1) continue;
-        mini.fillStyle = isSouls(g, v) ? "#8ef6ff" : "#ffce64";
-        mini.beginPath();
-        const marker = travel.sample(v);
-        mini.arc((marker.x - 0.5) * ratio, (marker.y - 0.5) * ratio, v === selParty ? 5 : 3.2, 0, Math.PI * 2);
-        mini.fill();
+      if (L.portals) {
+        for (const s of g.sites) {
+          if (s.type !== "tear") continue;
+          mini.fillStyle = tearUnstable(s) ? "#ff95d5" : "#5ef4ff";
+          mini.strokeStyle = "#081222";
+          mini.lineWidth = Math.max(1, 1.1 * sc);
+          mini.beginPath();
+          mini.arc((s.x - 0.5) * ratio, (s.y - 0.5) * ratio, 4.8 * sc, 0, Math.PI * 2);
+          mini.fill();
+          mini.stroke();
+        }
+      }
+      if (L.myRealm) {
+        for (const v of g.parties) {
+          if (v.plane !== 1) continue;
+          mini.fillStyle = isSouls(g, v) ? "#8ef6ff" : "#ffce64";
+          mini.beginPath();
+          const marker = travel.sample(v);
+          mini.arc((marker.x - 0.5) * ratio, (marker.y - 0.5) * ratio, (v === selParty ? 4.8 : 3.2) * sc, 0, Math.PI * 2);
+          mini.fill();
+        }
       }
     } else {
       mini.fillStyle = "#0c182b";
-      mini.fillRect(0, 0, 200, 200);
+      mini.fillRect(0, 0, dim, dim);
       mini.imageSmoothingEnabled = false;
-      mini.drawImage(base, 0, 0, 200, 200);
-      mini.drawImage(fogCanvas, 0, 0, 200, 200);
+      mini.drawImage(base, 0, 0, dim, dim);
+      // 1. Vision / lit zones layer
+      if (L.vision) {
+        mini.drawImage(fogCanvas, 0, 0, dim, dim);
+      }
+      // 2. Kingdom borders layer (territory fill + crisp outline)
+      if (L.borders) {
+        const owner = new Int32Array(SIZE * SIZE);
+        const ownerDist = new Uint8Array(SIZE * SIZE);
+        ownerDist.fill(255);
+        const cityList = allCities(g);
+        for (const c of cityList) {
+          if (!(c.humans > 0)) continue;
+          const fid = c.factionId || 0;
+          if (fid === 0 && !L.myRealm) continue;
+          const r = BORDER_RANGE;
+          const x0 = Math.max(1, c.x - r), x1 = Math.min(SIZE, c.x + r);
+          const y0 = Math.max(1, c.y - r), y1 = Math.min(SIZE, c.y + r);
+          for (let cy = y0; cy <= y1; cy++) {
+            const dy = Math.abs(cy - c.y);
+            const row = (cy - 1) * SIZE;
+            for (let cx = x0; cx <= x1; cx++) {
+              const d = dy + Math.abs(cx - c.x);
+              if (d > r) continue;
+              const ci = row + (cx - 1);
+              if (!g.seen[ci]) continue;
+              if (d < ownerDist[ci]) {
+                ownerDist[ci] = d;
+                owner[ci] = fid === 0 ? -1 : fid;
+              }
+            }
+          }
+        }
+        const colCache = new Map();
+        colCache.set(-1, "#70e8ff");
+        for (const k of g.kingdoms || []) colCache.set(k.id, k.color || "#9cb4cf");
+        const cellW = Math.max(1, ratio);
+        for (let cy = 0; cy < SIZE; cy++) {
+          const row = cy * SIZE;
+          for (let cx = 0; cx < SIZE; cx++) {
+            const ci = row + cx;
+            const o = owner[ci];
+            if (!o) continue;
+            const isEdge =
+              cx === 0 || cx === SIZE - 1 || cy === 0 || cy === SIZE - 1 ||
+              owner[ci - 1] !== o || owner[ci + 1] !== o ||
+              owner[ci - SIZE] !== o || owner[ci + SIZE] !== o;
+            mini.fillStyle = colCache.get(o) || "#9cb4cf";
+            mini.globalAlpha = isEdge ? 0.85 : 0.24;
+            mini.fillRect(cx * ratio, cy * ratio, cellW, cellW);
+          }
+        }
+        mini.globalAlpha = 1;
+      }
+      // 3. Blocker zones layer (5 + blockerLevel Manhattan diamonds)
+      if (L.blockers) {
+        const bTowns = cities(g).filter((c) => c.humans > 0 && (c.blockerLevel || 0) > 0);
+        if (bTowns.length) {
+          const blocked = new Uint8Array(SIZE * SIZE);
+          for (const bc of bTowns) {
+            const r = BORDER_RANGE + bc.blockerLevel;
+            const x0 = Math.max(1, bc.x - r), x1 = Math.min(SIZE, bc.x + r);
+            const y0 = Math.max(1, bc.y - r), y1 = Math.min(SIZE, bc.y + r);
+            for (let cy = y0; cy <= y1; cy++) {
+              const dy = Math.abs(cy - bc.y);
+              const row = (cy - 1) * SIZE;
+              for (let cx = x0; cx <= x1; cx++) {
+                if (dy + Math.abs(cx - bc.x) <= r) blocked[row + (cx - 1)] = 1;
+              }
+            }
+          }
+          const cellW = Math.max(1, ratio);
+          for (let cy = 0; cy < SIZE; cy++) {
+            const row = cy * SIZE;
+            for (let cx = 0; cx < SIZE; cx++) {
+              const ci = row + cx;
+              if (!blocked[ci]) continue;
+              const isEdge =
+                cx === 0 || cx === SIZE - 1 || cy === 0 || cy === SIZE - 1 ||
+                !blocked[ci - 1] || !blocked[ci + 1] ||
+                !blocked[ci - SIZE] || !blocked[ci + SIZE];
+              mini.fillStyle = isEdge ? "#6ef7ff" : "#38d9f5";
+              mini.globalAlpha = isEdge ? 0.92 : 0.22;
+              mini.fillRect(cx * ratio, cy * ratio, cellW, cellW);
+            }
+          }
+          mini.globalAlpha = 1;
+        }
+      }
+      // 4. Sites: AI cities (hostile/neutral) and player structures (myRealm)
       for (const v of g.sites) {
         const mk = idx(v.x, v.y, g);
         if (!g.seen[mk]) continue;
-        if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk] && !humanVis[mk]) continue;
-        mini.fillStyle =
-          v.type === "city"
-            ? v.factionId > 0
-              ? kingdomById(g, v.factionId)?.color || "#9cb4cf"
-              : v.metropolis && metropolisRadius(v) > 0
-                ? "#ffe066"
-                : "#c9faff"
-            : v.type === "ruins"
-              ? v.kind === 5
-                ? "#ffd978"
-                : "#cde0b8"
-              : v.type === "tower"
-                ? "#8df2b8"
-                : v.type === "tear"
-                  ? tearUnstable(v)
-                    ? "#ff95d5"
-                    : "#5ef4ff"
-                  : "#ff95ef";
+        if (v.type === "city") {
+          if (v.factionId > 0) {
+            const hostile = isAtWar(g, 0, v.factionId);
+            if (hostile ? !L.hostile : !L.neutral) continue;
+            mini.fillStyle = kingdomById(g, v.factionId)?.color || "#9cb4cf";
+            mini.beginPath();
+            mini.arc((v.x - 0.5) * ratio, (v.y - 0.5) * ratio, (isBig ? 2.8 : 2.6) * sc, 0, Math.PI * 2);
+            mini.fill();
+            if (hostile) {
+              mini.strokeStyle = "#ff4757";
+              mini.lineWidth = Math.max(1, 0.8 * sc);
+              mini.stroke();
+            }
+          } else {
+            if (!L.myRealm) continue;
+            const isCap = !!(v.metropolis && metropolisRadius(v) > 0);
+            mini.fillStyle = isCap ? "#ffe066" : "#c9faff";
+            mini.beginPath();
+            mini.arc((v.x - 0.5) * ratio, (v.y - 0.5) * ratio, (isCap ? 4.4 : 3) * sc, 0, Math.PI * 2);
+            mini.fill();
+            if (v.blockerLevel > 0) {
+              mini.strokeStyle = "#5ef4ff";
+              mini.lineWidth = Math.max(1, 1.1 * sc);
+              mini.stroke();
+            }
+          }
+        } else if (v.type === "tower" || v.type === "ruins") {
+          if (!L.myRealm) continue;
+          mini.fillStyle = v.type === "tower" ? "#8df2b8" : v.kind === 5 ? "#ffd978" : "#cde0b8";
+          mini.beginPath();
+          mini.arc((v.x - 0.5) * ratio, (v.y - 0.5) * ratio, 2.5 * sc, 0, Math.PI * 2);
+          mini.fill();
+        }
+      }
+      // 5. AI armies (hostile / neutral)
+      for (const a of g.armies || []) {
+        if (!(a.level > 0)) continue;
+        const mk = idx(a.x, a.y, g);
+        if (!g.seen[mk] || (!vis[mk] && !humanVis[mk])) continue;
+        const hostile = isAtWar(g, 0, a.factionId);
+        if (hostile ? !L.hostile : !L.neutral) continue;
+        const px = (a.x - 0.5) * ratio, py = (a.y - 0.5) * ratio, sz = 2.6 * sc;
+        mini.fillStyle = hostile ? "#ff6b6b" : kingdomById(g, a.factionId)?.color || "#a5d8ff";
         mini.beginPath();
-        mini.arc(
-          (v.x - 0.5) * ratio,
-          (v.y - 0.5) * ratio,
-          v.type === "tear" || v.metropolis ? 4.5 : 3,
-          0,
-          Math.PI * 2,
-        );
+        mini.moveTo(px, py - sz);
+        mini.lineTo(px + sz, py + sz);
+        mini.lineTo(px - sz, py + sz);
+        mini.closePath();
         mini.fill();
       }
-      for (const v of g.parties) {
-        if (v.plane === 1) continue;
-        const mk = idx(v.x, v.y, g);
-        if (!g.seen[mk]) continue;
-        mini.fillStyle = "#ffce64";
-        mini.beginPath();
-        const marker = travel.sample(v);
-        mini.arc(
-          (marker.x - 0.5) * ratio,
-          (marker.y - 0.5) * ratio,
-          v === selParty ? 5 : 3,
-          0,
-          Math.PI * 2,
-        );
-        mini.fill();
+      // 6. Player companies & ghosts (myRealm)
+      if (L.myRealm) {
+        for (const gh of g.ghosts || []) {
+          if (!(gh.level > 0)) continue;
+          mini.fillStyle = "#d8b4fe";
+          mini.beginPath();
+          mini.arc((gh.x - 0.5) * ratio, (gh.y - 0.5) * ratio, 3.2 * sc, 0, Math.PI * 2);
+          mini.fill();
+        }
+        for (const v of g.parties) {
+          if (v.plane === 1) continue;
+          const mk = idx(v.x, v.y, g);
+          if (!g.seen[mk]) continue;
+          mini.fillStyle = "#ffce64";
+          mini.beginPath();
+          const marker = travel.sample(v);
+          mini.arc(
+            (marker.x - 0.5) * ratio,
+            (marker.y - 0.5) * ratio,
+            (v === selParty ? 4.8 : 3) * sc,
+            0,
+            Math.PI * 2,
+          );
+          mini.fill();
+        }
+      }
+      // 7. Monsters layer (drawn on top with high contrast so lone monsters are unmistakable)
+      if (L.monsters) {
+        for (const e of g.enemies || []) {
+          if (e.plane || !(e.level > 0)) continue;
+          const mk = idx(e.x, e.y, g);
+          if (!g.seen[mk] || (!vis[mk] && !humanVis[mk] && !e.boss)) continue;
+          mini.fillStyle = e.boss ? "#ff006e" : "#ff2e55";
+          mini.strokeStyle = "#ffffff";
+          mini.lineWidth = Math.max(1, 0.9 * sc);
+          mini.beginPath();
+          mini.arc((e.x - 0.5) * ratio, (e.y - 0.5) * ratio, (e.boss ? 5.2 : isBig ? 3.5 : 3) * sc, 0, Math.PI * 2);
+          mini.fill();
+          mini.stroke();
+        }
+      }
+      // 8. Portals & Tears layer (drawn on the very top)
+      if (L.portals) {
+        for (const v of g.sites) {
+          if (v.type !== "tear" && v.type !== "rift" && v.type !== "exit") continue;
+          const mk = idx(v.x, v.y, g);
+          if (!g.seen[mk] && v.type !== "tear") continue;
+          if ((v.type === "rift" || v.type === "tear") && !v.discovered && !vis[mk] && !humanVis[mk]) continue;
+          const px = (v.x - 0.5) * ratio, py = (v.y - 0.5) * ratio;
+          const rad = (v.type === "tear" ? 4.8 : 4.2) * sc;
+          mini.fillStyle =
+            v.type === "tear"
+              ? tearUnstable(v) ? "#ff6ec7" : "#38f8ff"
+              : v.type === "exit" ? "#ffe680" : "#ff5ef7";
+          mini.strokeStyle = "#081222";
+          mini.lineWidth = Math.max(1, 1.1 * sc);
+          mini.beginPath();
+          mini.arc(px, py, rad, 0, Math.PI * 2);
+          mini.fill();
+          mini.stroke();
+        }
       }
     }
-    mini.lineWidth = 2;
+    mini.lineWidth = Math.max(1.5, 1.6 * sc);
     mini.strokeStyle = inShadow ? "#d4a6ff" : "#ffefd0";
     mini.strokeRect(
       (camera.x - 0.5 - w / 2 / camera.z) * ratio,
@@ -877,19 +1068,31 @@ export function mountMap(canvas, g, events) {
       (h * ratio) / camera.z,
     );
   }
-  inset.addEventListener(
-    "click",
-    (e) => {
-      detachCamera();
-      const r = inset.getBoundingClientRect();
-      camera.x = clamp(((e.clientX - r.left) / r.width) * SIZE + 0.5, 1, SIZE);
-      camera.y = clamp(((e.clientY - r.top) / r.height) * SIZE + 0.5, 1, SIZE);
-      if (camera.z < 20) camera.z = 0;
-      over = null;
-      draw();
-    },
-    { signal: ev.signal },
-  );
+  function overview() {
+    if (!inset || !inset.clientWidth) return;
+    drawOverviewTo(inset, false);
+  }
+  function jumpTo(tx, ty) {
+    detachCamera();
+    camera.x = clamp(tx, 1, SIZE);
+    camera.y = clamp(ty, 1, SIZE);
+    if (camera.z < 20) camera.z = 0;
+    over = null;
+    draw();
+  }
+  if (inset) {
+    inset.addEventListener(
+      "click",
+      (e) => {
+        const r = inset.getBoundingClientRect();
+        jumpTo(
+          ((e.clientX - r.left) / r.width) * SIZE + 0.5,
+          ((e.clientY - r.top) / r.height) * SIZE + 0.5,
+        );
+      },
+      { signal: ev.signal },
+    );
+  }
   const readout = canvas.parentElement.querySelector(".map-readout");
   sheets ??= [0, 1, 2, 3, 4].map((n) => {
     const im = new Image();
@@ -2530,6 +2733,9 @@ export function mountMap(canvas, g, events) {
     zoom,
     fit,
     refresh,
+    drawOverview: overview,
+    drawOverviewTo,
+    jumpTo,
     settle: travel.finish,
     invalidate: () => {
       if (!threaded || !landJobs.available) resetLand();

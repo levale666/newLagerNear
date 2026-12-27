@@ -27,7 +27,7 @@ import {
   kingdomsView,
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
-  altarCost, ghostRules, epochEventDialog,
+  altarCost, ghostRules, epochEventDialog, worldMapDialog,
   guide,
   cityAt,
   cityDetail,
@@ -62,6 +62,9 @@ import {
   setInspect,
   centerOn,
   atlasAction,
+  redrawOverview,
+  renderWorldOverview,
+  jumpCamera,
 } from "./atlas.mjs";
 import * as S from "./saves.mjs";
 import {
@@ -2146,6 +2149,11 @@ function drawDialog() {
       title = t("Королевский турнир", "Royal Tournament");
       body = tournamentDialog(g, ui);
       break;
+    case "worldMap":
+      wide = true;
+      title = t("Карта мира", "World map");
+      body = worldMapDialog(g);
+      break;
     case "result": {
       const r = ui.result;
       if (r?.tournament) {
@@ -2178,7 +2186,7 @@ function drawDialog() {
       ? dialog.querySelector(".ig-side-list")?.scrollTop || 0
       : 0;
   dialog.dataset.view = m;
-  dialog.className = wide ? "wide" : "";
+  dialog.className = m === "worldMap" ? "wide world-map-dialog" : wide ? "wide" : "";
   const headAndBody =
     '<div class="dialog-head"><h2 id="dialog-title">' +
     title +
@@ -2199,6 +2207,27 @@ function drawDialog() {
     for (const row of dialog.querySelectorAll('.parent-row[aria-pressed="true"]')) {
       const list = row.parentElement;
       list.scrollTop = row.getBoundingClientRect().top - list.getBoundingClientRect().top - 6;
+    }
+  }
+  if (m === "worldMap") {
+    const bigCanvas = dialog.querySelector("#world-map-big");
+    const tipEl = dialog.querySelector(".wm-hover");
+    if (bigCanvas) {
+      renderWorldOverview(bigCanvas);
+      bigCanvas.addEventListener("click", (ev) => {
+        const r = bigCanvas.getBoundingClientRect();
+        const tx = Math.max(1, Math.min(g.size, ((ev.clientX - r.left) / r.width) * g.size + 0.5));
+        const ty = Math.max(1, Math.min(g.size, ((ev.clientY - r.top) / r.height) * g.size + 0.5));
+        close();
+        jumpCamera(tx, ty);
+      });
+      bigCanvas.addEventListener("mousemove", (ev) => {
+        if (!tipEl) return;
+        const r = bigCanvas.getBoundingClientRect();
+        const tx = Math.max(1, Math.min(g.size, Math.floor(((ev.clientX - r.left) / r.width) * g.size) + 1));
+        const ty = Math.max(1, Math.min(g.size, Math.floor(((ev.clientY - r.top) / r.height) * g.size) + 1));
+        tipEl.textContent = W.describeOverviewTile(g, tx, ty, lang);
+      });
     }
   }
 }
@@ -3034,6 +3063,41 @@ function action(value) {
         persist();
         if (ui.view === "map" && screen.querySelector("#world-map")) updateMap();
         else render();
+      }
+      return;
+    }
+    case "openWorldMap":
+      if (g && ui.view === "map") modal("worldMap");
+      return;
+    case "mapLayer":
+    case "mapLayerOnly":
+    case "mapLayersAll":
+    case "mapLayersNone": {
+      const next =
+        key === "mapLayer"
+          ? W.setMapLayer(arg)
+          : key === "mapLayerOnly"
+            ? W.setOnlyMapLayer(arg)
+            : W.setAllMapLayers(key === "mapLayersAll");
+      redrawOverview();
+      const bar = document.querySelector(".mini-bar");
+      if (bar) {
+        const filt = W.hasCustomMapLayers();
+        bar.classList.toggle("is-filtered", filt);
+        const dot = bar.querySelector(".mini-filter-dot");
+        if (filt && !dot) {
+          bar.querySelector("span")?.insertAdjacentHTML("beforeend", ' <i class="mini-filter-dot" aria-hidden="true"></i>');
+        } else if (!filt && dot) {
+          dot.remove();
+        }
+      }
+      if (ui.modal === "worldMap") {
+        for (const cb of dialog.querySelectorAll('input[type="checkbox"][data-act^="mapLayer:"]')) {
+          const key = cb.dataset.act.split(":")[1];
+          cb.checked = !!next[key];
+        }
+        const bigCanvas = dialog.querySelector("#world-map-big");
+        if (bigCanvas) renderWorldOverview(bigCanvas);
       }
       return;
     }

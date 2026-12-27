@@ -1212,14 +1212,23 @@ export function mapView(g, ui, overlay = "", plan) {
     J.mission(g, ui, plan) +
     '<div class="map-compass"><span>N</span>' +
     compassRose() +
-    '</div><canvas class="mini-map" width="200" height="200" aria-label="' +
+    '</div><div class="mini-dock"><button type="button" class="mini-bar' +
+    (W.hasCustomMapLayers() ? " is-filtered" : "") +
+    '" data-act="openWorldMap" title="' +
+    esc(t("Открыть карту мира и фильтры слоёв", "Open full-screen world map & layer filters")) +
+    '"><span>' +
+    t("Карта мира", "World map") +
+    (W.hasCustomMapLayers() ? ' <i class="mini-filter-dot" aria-hidden="true"></i>' : "") +
+    "</span>" +
+    icon("fit", 14) +
+    '</button><canvas class="mini-map" width="200" height="200" aria-label="' +
     t(
       "Обзор мира. Нажмите, чтобы переместить обзор.",
       "World overview. Click to move the camera.",
     ) +
     '" title="' +
     t("Переместить обзор", "Move camera") +
-    '"></canvas><div class="map-tools">' +
+    '"></canvas></div><div class="map-tools">' +
     '<span class="grip" data-drag="pane" title="' +
     t("Переместить карту", "Move map window") +
     '">⠿</span>' +
@@ -1265,12 +1274,6 @@ export function mapView(g, ui, overlay = "", plan) {
           : t("Просмотр поверхности · вернуться в Изнанку", "Peeking surface · back to Shadow World")) +
         "</button>"
       : "") +
-    '<div class="map-caption"><span id="mapscale">100%</span><i></i>' +
-    t(
-      "Колесо — масштаб · Перетаскивание — обзор",
-      "Scroll to zoom · Drag to pan",
-    ) +
-    "</div>" +
     overlay +
     "</section>" +
     '<aside class="map-side">' +
@@ -4987,6 +4990,113 @@ export function guide(page = "basics") {
     '</div><div class="guide-body">' +
     body +
     "</div>"
+  );
+}
+
+export function worldMapDialog(g) {
+  const L = W.getMapLayers();
+  const c = W.overviewCounts(g);
+  const items = [
+    {
+      key: "myRealm",
+      swatch: "#ffe066",
+      label: t("Моё королевство и города", "My kingdom & towns"),
+      count: c.myRealm,
+    },
+    {
+      key: "monsters",
+      swatch: "#ff2e55",
+      label: t("Монстры", "Monsters"),
+      count: c.monsters,
+    },
+    {
+      key: "portals",
+      swatch: "#38f8ff",
+      label: t("Порталы и Разрывы", "Portals & Tears"),
+      count: c.portals,
+    },
+    {
+      key: "borders",
+      swatch: "#a78bfa",
+      label: t("Границы королевств", "Kingdom borders"),
+      count: null,
+    },
+    {
+      key: "hostile",
+      swatch: "#ff6b6b",
+      label: t("Враги (королевства)", "Hostile realms"),
+      count: c.hostile,
+    },
+    {
+      key: "neutral",
+      swatch: "#74c0fc",
+      label: t("Нейтралы (королевства)", "Neutral realms"),
+      count: c.neutral,
+    },
+    {
+      key: "vision",
+      swatch: "#94a3b8",
+      label: t("Зоны просвета (обзор)", "Vision & lit zones"),
+      count: null,
+    },
+    {
+      key: "blockers",
+      swatch: "#5ef4ff",
+      label: t("Зоны блокировки", "Blocker zones"),
+      count: c.blockers,
+    },
+  ];
+  const rows = items
+    .map(
+      (it) =>
+        '<div class="wm-layer-row">' +
+        '<label class="wm-check">' +
+        '<input type="checkbox" data-act="mapLayer:' +
+        it.key +
+        '"' +
+        (L[it.key] ? " checked" : "") +
+        '><i class="wm-swatch" style="background:' +
+        it.swatch +
+        '"></i><span class="wm-label">' +
+        esc(it.label) +
+        (it.count != null ? ' <small class="wm-cnt">(' + it.count + ")</small>" : "") +
+        "</span></label>" +
+        '<button type="button" class="wm-only" data-act="mapLayerOnly:' +
+        it.key +
+        '" title="' +
+        esc(t("Показать только этот слой", "Show only this layer")) +
+        '">' +
+        t("только", "only") +
+        "</button></div>",
+    )
+    .join("");
+  return (
+    '<div class="wm-layout">' +
+    '<div class="wm-stage">' +
+    '<canvas id="world-map-big" class="wm-canvas" width="800" height="800" aria-label="' +
+    esc(t("Тактическая карта мира. Нажмите, чтобы перейти.", "Tactical world map. Click to jump.")) +
+    '"></canvas>' +
+    '<div class="wm-hover">' +
+    t("Клик по карте переносит камеру в выбранную точку", "Click anywhere on the map to jump the camera there") +
+    "</div></div>" +
+    '<aside class="wm-panel">' +
+    '<div class="wm-quick">' +
+    '<button type="button" class="soft" data-act="mapLayersAll">' +
+    t("Показать всё", "Show all") +
+    "</button>" +
+    '<button type="button" class="soft" data-act="mapLayersNone">' +
+    t("Снять всё", "Clear all") +
+    "</button>" +
+    "</div>" +
+    '<div class="wm-layers">' +
+    rows +
+    "</div>" +
+    '<p class="wm-note">' +
+    t(
+      "Настройки слоёв общие для большой карты и мини-карты и сохраняются автоматически.",
+      "Layer filters apply to both the full-screen map and the minimap and are saved automatically.",
+    ) +
+    "</p></aside></div>"
   );
 }
 

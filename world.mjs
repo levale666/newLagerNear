@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16ea";
+export const VERSION = "0.16fa";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -8561,4 +8561,149 @@ export function runTournamentFastMatch(g, matchId) {
   const settled = settleTournamentBattle(g, b);
   if (!settled.ok) return settled;
   return { ok: true, settled: true, visual: false, report: settled.report };
+}
+
+const MAP_LAYERS_KEY = "wayfarers.minimap.layers.v1";
+export const MAP_LAYER_KEYS = Object.freeze([
+  "myRealm",
+  "monsters",
+  "portals",
+  "borders",
+  "hostile",
+  "neutral",
+  "vision",
+  "blockers",
+]);
+function defaultMapLayers() {
+  return {
+    myRealm: true,
+    monsters: true,
+    portals: true,
+    borders: true,
+    hostile: true,
+    neutral: true,
+    vision: true,
+    blockers: true,
+  };
+}
+let mapLayers = (() => {
+  const base = defaultMapLayers();
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(MAP_LAYERS_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        for (const k of MAP_LAYER_KEYS) {
+          if (typeof parsed[k] === "boolean") base[k] = parsed[k];
+        }
+      }
+    }
+  } catch {}
+  return base;
+})();
+function saveMapLayers() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(MAP_LAYERS_KEY, JSON.stringify(mapLayers));
+    }
+  } catch {}
+}
+export function getMapLayers() {
+  return { ...mapLayers };
+}
+export function hasCustomMapLayers() {
+  return MAP_LAYER_KEYS.some((k) => !mapLayers[k]);
+}
+export function setMapLayer(key, value) {
+  if (!MAP_LAYER_KEYS.includes(key)) return getMapLayers();
+  mapLayers[key] = value === undefined ? !mapLayers[key] : !!value;
+  saveMapLayers();
+  return getMapLayers();
+}
+export function setOnlyMapLayer(key) {
+  if (!MAP_LAYER_KEYS.includes(key)) return getMapLayers();
+  for (const k of MAP_LAYER_KEYS) mapLayers[k] = k === key;
+  saveMapLayers();
+  return getMapLayers();
+}
+export function setAllMapLayers(value) {
+  const v = !!value;
+  for (const k of MAP_LAYER_KEYS) mapLayers[k] = v;
+  saveMapLayers();
+  return getMapLayers();
+}
+export function overviewCounts(g) {
+  if (!g) return { myRealm: 0, monsters: 0, portals: 0, hostile: 0, neutral: 0, blockers: 0 };
+  const vis0 = computeVisible(g, 0);
+  const hVis = computeHumanVisible(g);
+  const myTowns = cities(g).filter((c) => c.humans > 0);
+  const blockers = myTowns.filter((c) => (c.blockerLevel || 0) > 0).length;
+  let monsters = 0;
+  for (const e of g.enemies || []) {
+    if (e.plane || !(e.level > 0)) continue;
+    const mk = idx(e.x, e.y, g);
+    if (g.seen[mk] && (vis0[mk] || hVis[mk] || e.boss)) monsters++;
+  }
+  let portals = 0;
+  for (const s of g.sites || []) {
+    if (s.type !== "tear" && s.type !== "rift" && s.type !== "exit") continue;
+    const mk = idx(s.x, s.y, g);
+    if (!g.seen[mk] && s.type !== "tear") continue;
+    if ((s.type === "tear" || s.type === "rift") && !s.discovered && !vis0[mk] && !hVis[mk]) continue;
+    portals++;
+  }
+  let hostile = 0, neutral = 0;
+  for (const c of allCities(g)) {
+    if (!(c.factionId > 0) || !(c.humans > 0)) continue;
+    if (!g.seen[idx(c.x, c.y, g)]) continue;
+    if (isAtWar(g, 0, c.factionId)) hostile++;
+    else neutral++;
+  }
+  return { myRealm: myTowns.length, monsters, portals, hostile, neutral, blockers };
+}
+export function describeOverviewTile(g, x, y, langCode = "ru") {
+  if (!g || !valid(x, y, g)) return "";
+  const isRu = langCode === "ru";
+  const tx = (ru, en) => (isRu ? ru : en);
+  const mk = idx(x, y, g);
+  const coords = x + ", " + y;
+  if (!g.seen[mk]) return coords + " · " + tx("Туман войны", "Fog of war");
+  const parts = [coords];
+  const s = siteAt(g, { x, y });
+  if (s) {
+    if (s.type === "city") {
+      const k = s.factionId > 0 ? kingdomById(g, s.factionId) : null;
+      parts.push(
+        siteName(s, isRu ? "ru" : "en") +
+          (k ? " (" + k.name[isRu ? "ru" : "en"] + (isAtWar(g, 0, k.id) ? " · ⚔" : "") + ")" : "") +
+          (s.blockerLevel > 0 ? " · " + tx("Блокиратор ур. ", "Blocker Lv. ") + s.blockerLevel : ""),
+      );
+    } else if (s.type === "tear") {
+      parts.push(tx("Разрыв Пелены", "Veil Tear") + (s.ttl != null ? " (" + s.ttl + " " + tx("дн.", "d") + ")" : ""));
+    } else if (s.type === "rift") {
+      parts.push(tx("Портал вторжения", "Invasion portal"));
+    } else if (s.type === "exit") {
+      parts.push(tx("Врата исхода", "Waygate"));
+    } else if (s.type === "tower") {
+      parts.push(tx("Дозорная башня", "Watchtower"));
+    } else if (s.type === "ruins") {
+      parts.push(tx("Руины", "Ruins"));
+    }
+  }
+  const vis0 = computeVisible(g, 0);
+  const hVis = computeHumanVisible(g);
+  if (vis0[mk] || hVis[mk]) {
+    const e = enemyAt(g, { x, y });
+    if (e && e.level > 0) {
+      parts.push(tx("Монстры · сила ", "Monsters · str ") + e.level);
+    }
+    const a = armyAt(g, { x, y });
+    if (a && a.level > 0) {
+      const ak = kingdomById(g, a.factionId);
+      parts.push(
+        (ak ? ak.name[isRu ? "ru" : "en"] : tx("Армия", "Army")) + " · " + tx("сила ", "str ") + a.level,
+      );
+    }
+  }
+  return parts.join(" · ");
 }
