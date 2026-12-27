@@ -90,7 +90,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16cb";
+export const VERSION = "0.16da";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -185,6 +185,8 @@ export function ensureEpochState(g) {
   if (g.hegemonId === undefined) g.hegemonId = null;
   if (g.hegemonName === undefined) g.hegemonName = null;
   if (g.coalitionTargetId === undefined) g.coalitionTargetId = null;
+  if (g.playerDominionDays === undefined) g.playerDominionDays = 0;
+  if (g.playerDominionShown === undefined) g.playerDominionShown = false;
   if (g.worldSeed === undefined && Number.isInteger(g.seed)) g.worldSeed = g.seed >>> 0;
   if (g.chaosTotalDay === undefined) g.chaosTotalDay = null;
   if (g.epoch === 3 && !Number.isInteger(g.chaosTotalDay)) {
@@ -1255,6 +1257,8 @@ export function newGame(
     hegemonId: null,
     hegemonName: null,
     coalitionTargetId: null,
+    playerDominionDays: 0,
+    playerDominionShown: false,
     chaosTotalDay: null,
     elapsedDays: 0,
     allWorldsDestroyed: false,
@@ -2016,7 +2020,7 @@ function assaultCity(g, p, hc) {
       g.armies.some(a => a.id === gb.enemyId && a.factionId === fk.id) &&
       factionCities(g, fk.id).length === 1) return refusal("active");
   syncCityDefense(g, { dissolve: false, rollFn: roll });
-  if (fk) fk.lastSiegeDay = g.day;
+  if (fk) fk.lastSiegeDay = elapsedWorldDay(g);
   const popLoss = Math.min(dmg, hc.humans);
   hc.humans -= popLoss;
   if (fk) {
@@ -2048,6 +2052,7 @@ function assaultCity(g, p, hc) {
   }
   spend(p, ASSAULT_HOURS);
   let plunder = 0;
+  let kingdomDestroyed = false;
   const fell = hc.humans <= 0;
   if (fell) {
     plunder = raidValue(hc);
@@ -2061,6 +2066,8 @@ function assaultCity(g, p, hc) {
         other.wars = (other.wars || []).filter((w) => w !== fk.id);
       }
       g.kingdoms = (g.kingdoms || []).filter((q) => q.id !== fk.id);
+      kingdomDestroyed = true;
+      adjustReputation(g, 10);
     }
   }
   const defNoteRu =
@@ -2084,14 +2091,20 @@ function assaultCity(g, p, hc) {
     "Штурм " +
       hc.name.ru +
       (fell
-        ? " · Город пал! Трофей +" + plunder + " золота."
+        ? " · Город пал! Трофей +" +
+          plunder +
+          " золота." +
+          (kingdomDestroyed ? " Королевство уничтожено · Недоверие мира +10%." : "")
         : " · Жителей −" + popLoss + " (ост. " + hc.humans + ")" + defNoteRu),
     "Assault on " +
       hc.name.en +
       (fell
-        ? " · City fell! Plunder +" + plunder + " gold."
+        ? " · City fell! Plunder +" +
+          plunder +
+          " gold." +
+          (kingdomDestroyed ? " Kingdom destroyed · World distrust +10%." : "")
         : " · Pop −" + popLoss + " (" + hc.humans + " left)" + defNoteEn),
-    { kind: "battle", assault: true, fell, target: { x: hc.x, y: hc.y } },
+    { kind: "battle", assault: true, fell, kingdomDestroyed, target: { x: hc.x, y: hc.y } },
   );
 }
 export function move(g, x, y) {
@@ -2405,16 +2418,18 @@ export function spawnEnemy(g, origin, range = 0, guardian = false) {
   g.veil[idx(c.x, c.y, g)] -= power;
   const strength = guardian ? crisisDay(g) * (g.closed ? 2 : 1) : power;
   const old = enemyAt(g, pos);
+  const onWater = tile(g, pos) === 5;
   if (old) {
     old.level += strength;
     if (guardian) old.blood = 1;
+    if (onWater && old.ai === 5) old.ai = roll(g, 1, 3);
     return old;
   }
   const e = {
     id: g.nextEnemy++,
     ...pos,
     level: strength,
-    ai: roll(g, 1, 6),
+    ai: onWater ? roll(g, 1, 3) : roll(g, 1, 6),
     target: roll(g, 1, 2),
     blood: guardian ? 1 : 0,
     hold: false,
@@ -2846,7 +2861,7 @@ function tearTurn(g) {
         })).filter(canSpawnAt);
         if (validDirs.length) {
           const pos = validDirs[roll(g, 0, validDirs.length - 1)];
-          const newAi = roll(g, 1, 6);
+          const newAi = tile(g, pos) === 5 ? roll(g, 1, 3) : roll(g, 1, 6);
           const newTarget = roll(g, 1, 2);
           const old = enemyAt(g, pos);
           if (old) {
@@ -3006,6 +3021,8 @@ function snapshotCurrentWorld(g) {
     hegemonId: g.hegemonId ?? null,
     hegemonName: g.hegemonName ? { ...g.hegemonName } : null,
     coalitionTargetId: g.coalitionTargetId ?? null,
+    playerDominionDays: g.playerDominionDays || 0,
+    playerDominionShown: !!g.playerDominionShown,
     chaosTotalDay: g.chaosTotalDay ?? null,
     elapsedDays: elapsedWorldDay(g),
     destroyed: isWorldDestroyed(g, curIdx),
@@ -3051,6 +3068,8 @@ function restoreWorldSnapshot(g, snap) {
   g.hegemonId = snap.hegemonId ?? null;
   g.hegemonName = snap.hegemonName ? { ...snap.hegemonName } : null;
   g.coalitionTargetId = snap.coalitionTargetId ?? null;
+  g.playerDominionDays = Number.isInteger(snap.playerDominionDays) ? snap.playerDominionDays : 0;
+  g.playerDominionShown = !!snap.playerDominionShown;
   g.chaosTotalDay = snap.chaosTotalDay ?? null;
   g.elapsedDays = Number.isInteger(snap.elapsedDays)
     ? snap.elapsedDays
@@ -3368,6 +3387,8 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.hegemonId = null;
   g.hegemonName = null;
   g.coalitionTargetId = null;
+  g.playerDominionDays = 0;
+  g.playerDominionShown = false;
   g.chaosTotalDay = null;
   g.elapsedDays = 0;
   g.allWorldsDestroyed = false;
@@ -4417,6 +4438,20 @@ export function proposePeace(g, kingdomId) {
         '" refuses all peace — the Empire demands absolute dominion over the world.',
     };
   }
+  if (g.coalitionTargetId === 0 && factionPop(g, k.id) >= 1500) {
+    return {
+      ok: false,
+      rejected: true,
+      ru:
+        "Мир отвергнут! Держава «" +
+        kingdomTitle(g, k, "ru") +
+        "» состоит в Коалиции против вашей империи. Снизьте долю своих городов ниже 40%.",
+      en:
+        'Peace rejected! "' +
+        kingdomTitle(g, k, "en") +
+        '" is part of the Coalition against your empire. Reduce your share of towns below 40%.',
+    };
+  }
   if ((g.reputation || 0) >= 100) {
     return {
       ok: false,
@@ -4480,6 +4515,9 @@ export function evaluatePeaceOffer(g, kingdomId) {
   const k = kingdomById(g, kingdomId);
   if (!k || !isAtWar(g, 0, k.id)) return { k, ok: false, reason: "notAtWar", cost: 0, minDist: Infinity };
   if (isHegemon(g, k.id)) return { k, ok: false, reason: "hegemon", cost: 0, minDist: Infinity };
+  if (g.coalitionTargetId === 0 && factionPop(g, k.id) >= 1500) {
+    return { k, ok: false, reason: "coalition", cost: 0, minDist: Infinity };
+  }
   if ((g.reputation || 0) >= 100) return { k, ok: false, reason: "reputation", cost: 0, minDist: Infinity };
   const myTowns = cities(g);
   const foeTowns = factionCities(g, k.id);
@@ -6077,6 +6115,35 @@ function endDay(g) {
     });
   }
   checkEpochTransitions(g);
+  if (g.epoch === 1 && g.finished && !g.playerDominionShown) {
+    const pTowns = cities(g).filter((c) => c.humans > 0);
+    if (
+      pTowns.length > 0 &&
+      (g.kingdoms || []).length === 0 &&
+      veilTotal(g) === 0 &&
+      shadowMonsterTotal(g) === 0
+    ) {
+      g.playerDominionDays = (g.playerDominionDays || 0) + 1;
+      if (g.playerDominionDays >= 5) {
+        g.playerDominionShown = true;
+        const pPop = pTowns.reduce((a, c) => a + c.humans, 0);
+        g.pendingEpochEvent = {
+          type: "playerDominion",
+          day: g.day,
+          cities: pTowns.length,
+          pop: pPop,
+        };
+        note(
+          g,
+          "Мир обрёл равновесие под вашей властью! Новых королевств нет уже 5 дней.",
+          "The world has reached balance under your dominion! No new kingdoms have emerged for 5 days.",
+          "build",
+        );
+      }
+    } else {
+      g.playerDominionDays = 0;
+    }
+  }
   report.healed = g.heroes
     .filter((h) => injuries.get(h.id) > missingHp(h))
     .map((h) => h.id);
@@ -7333,10 +7400,21 @@ export function summonGhosts(g, cityId, level) {
 function advanceGhost(g, unit, to) {
   const city = siteAt(g, to);
   if (city?.type === "city" && city.factionId > 0 && city.humans > 0) {
+    const fk = kingdomById(g, city.factionId);
     siegeByMonster(g, unit, city);
     if (city.humans <= 0) {
       g.militia = (g.militia || []).filter(m => m.cityId !== city.id);
+      const stillAlive = fk && factionCities(g, fk.id).some((c) => c.humans > 0);
       cleanupFallen(g, note);
+      if (fk && !stillAlive) {
+        adjustReputation(g, 10);
+        note(
+          g,
+          "Призраки уничтожили королевство «" + fk.name.ru + "» · Недоверие мира +10%.",
+          'Ghosts destroyed "' + fk.name.en + '" · World distrust +10%.',
+          "siege",
+        );
+      }
     }
   } else {
     unit.x = to.x;
@@ -7560,6 +7638,8 @@ export function enterChaos(g, cause = "empire") {
   ensureEpochState(g);
   const totalDay = Math.max(1, worldDayTotal(g));
   g.epoch = 3;
+  g.playerDominionDays = 0;
+  g.playerDominionShown = false;
   g.epochDays[3] = totalDay;
   g.chaosTotalDay = totalDay;
   g.day = totalDay;
@@ -7625,10 +7705,12 @@ export function checkEpochTransitions(g) {
         }
       }
       const otherPop = totalPop - topPop;
+      const playerCities = cities(g).filter((c) => c.humans > 0).length;
+      const minHegCities = Math.max(5, playerCities * 2);
       if (
         topK &&
         topPop >= 10000 &&
-        topCities >= 5 &&
+        topCities >= minHegCities &&
         topPop >= 100 * (otherPop + 1)
       ) {
         g.epoch = 2;
@@ -7725,6 +7807,8 @@ function collapseCurrentWorld(g) {
     g.hegemonId = null;
     g.hegemonName = null;
     g.coalitionTargetId = null;
+    g.playerDominionDays = 0;
+    g.playerDominionShown = false;
     g.chaosTotalDay = null;
     g.elapsedDays = 0;
     g.allWorldsDestroyed = false;

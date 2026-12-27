@@ -2649,18 +2649,32 @@ export function magicView(g, ui = {}) {
       val +
       (sub ? '<span class="vm-sub">' + sub + "</span>" : "") +
       "</b></div>";
+    const shadowMobsCount = W.shadowMonsterTotal(g);
+    const trappedInShadow = g.parties.some((q) => q.plane === 1);
+    const veilFullyClean = remVeil === 0 && shadowMobsCount === 0 && !W.activeTears(g).length;
     stageBlock =
       '<div class="veil-stage-head"><h3>' +
-      t("Стадия зачистки · Изнанка и Разрывы Пелены", "Cleansing stage · Shadow World & Veil Tears") +
+      t("Эпоха Королевств · Изнанка и Разрывы Пелены", "Age of Kingdoms · Shadow World & Veil Tears") +
       "</h3>" +
       tearStatus +
       "</div>" +
       tearRow +
       '<p class="veil-desc">' +
-      t(
-        "Все 3 волны закрыты — рост Пелены в этом мире остановлен. В дни, кратные 10, где-то в мире на 8–12 ходов открывается Разрыв: он выпускает монстров и позволяет шагнуть внутрь Пелены, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) порождает в Изнанке Сверхбосса.",
-        "All 3 waves are sealed — Veil growth in this world has stopped. On days divisible by 10, a Tear opens somewhere in the world for 8–12 turns: it releases monsters and lets companies step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil spawns a Shadow Superboss.",
-      ) +
+      (veilFullyClean
+        ? t(
+            "Пелена и Изнанка этого мира полностью очищены — рост Пелены остановлен, и новые Разрывы больше не открываются." +
+              (trappedInShadow
+                ? " Поскольку в Изнанке ещё есть ваши отряды, в день, кратный 10, откроется Разрыв для их выхода."
+                : ""),
+            "The Veil and Shadow World of this realm are completely cleansed — Veil growth has ceased and no new Tears will open." +
+              (trappedInShadow
+                ? " Because companies are still inside the Shadow, a Tear will open on a day divisible by 10 so they can exit."
+                : ""),
+          )
+        : t(
+            "Рост Пелены остановлен. Пока в мире остаётся Пелена, в дни, кратные 10, открываются Разрывы — сквозь них можно шагнуть в Изнанку, чтобы чистить миазмы шагом и Освящением (24 ч). Каждое сокращение остатка Пелены вдвое (50%) порождает в Изнанке Сверхбосса.",
+            "Veil growth has stopped. While Veil remains in the world, Tears open on days divisible by 10 — step inside to cleanse miasma by moving and Consecration (24 h). Every 50% drop in remaining Veil spawns a Shadow Superboss.",
+          )) +
       '</p><div class="veil-metrics">' +
       metricCard(t("Остаток Пелены", "Remaining Veil"), fmt(remVeil)) +
       metricCard(
@@ -3214,17 +3228,27 @@ export function magicView(g, ui = {}) {
         topK = k;
       }
     }
+    const playerTowns = W.cities(g).filter((c) => c.humans > 0).length;
+    const minHegCities = Math.max(5, playerTowns * 2);
+    const totalAllTowns = playerTowns + kTowns.length;
     const otherPop = Math.max(0, totalAiPop - topPop);
     const reqPop = Math.max(10000, 100 * (otherPop + 1));
     const hegPct = topK ? Math.min(100, Math.round((100 * topPop) / Math.max(1, reqPop))) : 0;
-    const coalTarget = g.coalitionTargetId ? W.kingdomById(g, g.coalitionTargetId) : null;
-    const coalShare =
-      coalTarget && totalAiPop > 0
+    const coalIsPlayer = g.coalitionTargetId === 0;
+    const coalTarget = g.coalitionTargetId > 0 ? W.kingdomById(g, g.coalitionTargetId) : null;
+    const coalActive = coalIsPlayer || !!coalTarget;
+    const coalShare = coalIsPlayer
+      ? totalAllTowns > 0
+        ? Math.round((100 * playerTowns) / totalAllTowns)
+        : 0
+      : coalTarget && totalAiPop > 0
         ? Math.round((100 * W.factionPop(g, coalTarget.id)) / totalAiPop)
         : 0;
-    const coalAllies = coalTarget
-      ? kList.filter((k) => k.id !== coalTarget.id && W.factionPop(g, k.id) >= 1500).length
-      : 0;
+    const coalAllies = coalIsPlayer
+      ? kList.filter((k) => W.factionPop(g, k.id) >= 1500).length
+      : coalTarget
+        ? kList.filter((k) => k.id !== coalTarget.id && W.factionPop(g, k.id) >= 1500).length
+        : 0;
 
     // Epoch III: Hegemon telemetry
     const heg = g.hegemonId ? W.kingdomById(g, g.hegemonId) : null;
@@ -3287,7 +3311,7 @@ export function magicView(g, ui = {}) {
           const veilDone = veilRem === 0;
           const shadowDone = shadowRem === 0;
           const darkDone = veilDone && shadowDone;
-          const popDone = !!topK && topPop >= reqPop && topCities >= 5;
+          const popDone = !!topK && topPop >= reqPop && topCities >= minHegCities;
           return (
             '<div class="ep-panels is-3">' +
             // Pillar 1: Cleansing Veil & Shadow World
@@ -3318,19 +3342,25 @@ export function magicView(g, ui = {}) {
                 topPop.toLocaleString(lang) + " / " + reqPop.toLocaleString(lang) +
                 "</b></div>" +
                 '<div class="ep-bar"><i style="width:' + hegPct + '%"></i></div>' +
-                '<div class="ep-kv"><span>' + t("Городов (нужно ≥5)", "Towns (need ≥5)") + "</span><b>" + topCities + " / 5</b></div>" +
-                '<small class="ep-note">' + t("Города игрока в порог Гегемона не входят.", "Player towns do not count toward Hegemony.") + "</small>"
-              : '<p class="ep-note">' + t("Королевства ещё не образовались.", "No kingdoms have formed yet.") + "</p>") +
+                '<div class="ep-kv"><span>' + t("Городов (нужно ≥" + minHegCities + ")", "Towns (need ≥" + minHegCities + ")") + "</span><b>" + topCities + " / " + minHegCities + "</b></div>" +
+                '<small class="ep-note">' + t("Гегемону нужно минимум в 2 раза больше городов, чем у вас (и не менее 5).", "A Hegemon needs at least twice as many towns as you (minimum 5).") + "</small>"
+              : '<p class="ep-note">' + t("В мире сейчас нет независимых королевств.", "No independent kingdoms exist in this world.") + "</p>") +
             "</div>" +
             // Pillar 3: Rivalry & Coalition
-            '<div class="ep-panel' + (coalTarget ? " is-coalition" : "") + '">' +
+            '<div class="ep-panel' + (coalActive ? " is-coalition" : "") + '">' +
             '<div class="ep-panel-head"><b>' +
             t("3. Противостояние держав", "3. Balance of realms") +
             "</b><span>" +
-            (coalTarget ? t("Коалиция!", "Coalition!") : t("Королевств: ", "Realms: ") + kList.length) +
+            (coalActive ? t("Коалиция!", "Coalition!") : t("Королевств: ", "Realms: ") + kList.length) +
             "</span></div>" +
-            (coalTarget
-              ? '<div class="ep-kv"><span>' + t("Против лидера", "Target empire") + "</span><b>" + esc(W.kingdomTitle(g, coalTarget, lang)) + " (" + coalShare + "%)</b></div>" +
+            (coalActive
+              ? '<div class="ep-kv"><span>' +
+                t("Против лидера", "Target empire") +
+                "</span><b>" +
+                (coalIsPlayer
+                  ? t("Ваша империя (" + coalShare + "% городов)", "Your empire (" + coalShare + "% of towns)")
+                  : esc(W.kingdomTitle(g, coalTarget, lang)) + " (" + coalShare + "%)") +
+                "</b></div>" +
                 '<div class="ep-kv"><span>' + t("Держав в союзе (1500+)", "Allied realms (1500+)") + "</span><b>" + coalAllies + "</b></div>" +
                 '<small class="ep-note">' + t("Крупные державы прекратили междоусобицы и сдерживают гегемонию.", "Major realms ceased infighting to resist hegemony.") + "</small>"
               : '<div class="ep-kv"><span>' + t("Крупных держав (1500+)", "Major realms (1500+)") + "</span><b>" + majorRealms + "</b></div>" +
@@ -4106,23 +4136,27 @@ export function kingdomsView(g, ui) {
                 "In the Age of Chaos no new kingdoms emerge. The last human realms of this world have fallen.",
               )
             : t(
-                "Первые свободные поселения появятся в ближайшие дни на свободных равнинах 1,6–2,0.",
-                "The first free settlements will emerge in the coming days on open 1.6–2.0 plains.",
+                "В этом мире сейчас нет независимых королевств. В Эпоху Королевств они могут возникать на свободных богатых равнинах (1,6–2,0) вдали от поселений.",
+                "There are currently no independent kingdoms in this world. During the Age of Kingdoms, they may emerge on open rich plains (1.6–2.0) far from settlements.",
               )) +
           "</p>";
 
   const isBlockade = rep >= 200;
+  const isPlayerCoalition = g.coalitionTargetId === 0;
   return (
     '<main class="page kingdoms-page' +
     (tab === "map" ? " polmap-mode" : "") +
     '">' +
     '<div class="kingdoms-head' +
-    (isBlockade ? " is-crusade" : "") +
+    (isBlockade || isPlayerCoalition ? " is-crusade" : "") +
     '"><h2>' +
     t("Королевства мира #", "Kingdoms of World #") +
     W.worldNumber(g) +
     (isBlockade
       ? ' <span class="k-crusade-badge">' + t("⛔ Блокада дипломатии (+" + rep + "%)", "⛔ Diplomatic blockade (+" + rep + "%)") + "</span>"
+      : "") +
+    (isPlayerCoalition
+      ? ' <span class="k-crusade-badge">' + t("⚔ Коалиция против вас", "⚔ Coalition against you") + "</span>"
       : "") +
     '</h2><div class="kingdoms-summary">' +
     "<span>" + t("Королевств: ", "Realms: ") + "<b>" + list.length + "</b></span>" +
@@ -4702,8 +4736,8 @@ export function guide(page = "basics") {
         "Distrust & Sanctity scale: at +100% distrust all realms remain at war with you (even at +100% personal standing) and Human Solidarity turns off, while their normal wars, Coalitions, and monster defense continue unchanged. Distrust can accumulate past +200%; at +200% or higher a diplomatic blockade disables all gifts. Player company victories over monsters (on the surface or in the Shadow) reduce world distrust by 1% per full 100 strength (never below 0%). Any positive Sanctity (above 0%, gained via Pilgrimage) unlocks the «Holy Forge» tab in the Smithy — 1 random Sacred T6 item per day for 10,000 gold with optional auto-buy.") +
     txt("Военная мобилизация и зонирование стройки: королевства с населением 1 500+ во время войны накапливают в резерве мобилизации ежедневный прирост всех своих городов и каждые 6–12 дней выпускают из столицы крупную ударную армию (с бонусом кузниц). Люди списываются с верхней трети городов по населению (остаток переходит на столицу, при этом в каждом городе всегда остаётся минимум 1 житель). Новые города нельзя строить в зоне боевых действий (в пределах 10 клеток от вражеских городов, армий и отрядов игрока), но спокойные тыловые регионы продолжают расширяться; монстры на строительство городов не влияют.",
         "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.") +
-    txt("Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля Империи не упадёт ниже 40%.",
-        "Protectorates & Anti-Hegemony Coalition: when a realm below 1,500 population capitulates to multiple strong claimants, its towns are partitioned by nearest claimant town. Whenever a single Empire (10,000+) exceeds 60% of all AI realm population, all other kingdoms (1,500+) cease fighting one another — even across touching borders — and form a united Coalition at war with it while still absorbing minor settlements (< 1,500). The Coalition holds until the Empire’s share drops below 40%.") +
+    txt("Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, либо игрок владеет более 60% всех городов карты (от 10 городов), все остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля лидера не упадёт ниже 40%. Уничтожение любого королевства игроком или его призраками добавляет +10% мирового недоверия.",
+        "Protectorates & Anti-Hegemony Coalition: when a realm below 1,500 population capitulates to multiple strong claimants, its towns are partitioned by nearest claimant town. Whenever an AI Empire (10,000+) exceeds 60% of all AI realm population, or the player controls over 60% of all map towns (minimum 10 towns), all other kingdoms (1,500+) cease fighting one another — even across touching borders — and form a united Coalition at war with that hegemon while still absorbing minor settlements (< 1,500). The Coalition holds until the target’s share drops below 40%. Destroying any kingdom (by player assault or player ghosts) adds +10% world distrust.") +
     txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
         "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
   if (page === "goal")
@@ -4888,6 +4922,26 @@ export function epochEventDialog(g, ev) {
               ". The world returns to the Age of Kingdoms." +
               tearSuffixEn,
           );
+  } else if (ev.type === "playerDominion") {
+    art = "assets/epoch-kingdoms.webp";
+    eyebrow = t("Равновесие мира", "World balance");
+    heading = t("Мир под властью Странников", "A world under Wayfarer rule");
+    text = t(
+      "Пелена очищена, а в мире уже 5 дней не осталось ни одного соперничающего королевства. Ваша держава (" +
+        (ev.cities || 0) +
+        " гор., " +
+        (ev.pop || 0).toLocaleString("ru") +
+        " жит.) установила полное равновесие: пока вы сами не измените порядок вещей, здесь ничего не произойдёт.",
+      "The Veil is cleansed and no rival kingdom has existed in this world for 5 days. Your realm (" +
+        (ev.cities || 0) +
+        " towns, " +
+        (ev.pop || 0).toLocaleString("en") +
+        " pop) has achieved complete balance: unless you change things yourself, nothing further will threaten this land.",
+    );
+    extra = t(
+      "Вы можете спокойно развивать этот мир дальше или отправиться через Врата исхода спасать и обустраивать другие миры.",
+      "You may continue developing this world in peace, or depart through the Waygate to save and shape other worlds.",
+    );
   } else if (ev.type === "worldCollapsed") {
     art = "assets/epoch-chaos.webp";
     eyebrow = t("Гибель мира", "World collapse");

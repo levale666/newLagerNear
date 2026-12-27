@@ -1958,7 +1958,9 @@ function drawDialog() {
           ? t("Эпоха Империи", "Age of Empire")
           : ui.epochEvent.type === "chaosSaved"
             ? t("Эпоха Королевств", "Age of Kingdoms")
-            : ui.epochEvent.type === "worldCollapsed"
+            : ui.epochEvent.type === "playerDominion"
+              ? t("Правление Странников", "Wayfarer Dominion")
+              : ui.epochEvent.type === "worldCollapsed"
               ? t("Гибель мира", "World Collapse")
               : ui.epochEvent.type === "allWorldsDestroyed"
                 ? t("Конец времён", "End of Time")

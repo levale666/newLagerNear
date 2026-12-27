@@ -2217,74 +2217,109 @@ export function kingdomsTurn(g, api) {
     }
   }
 
-  // 4b. Anti-hegemony coalition (>60% of AI population triggers, <40% dissolves; Variant B):
+  // 4b. Anti-hegemony coalition (>60% share triggers, <40% dissolves; Variant B):
+  // Checks both the Player (>60% of all map towns, min 10 towns) and AI realms (>60% of AI population, min 10,000 pop).
   // All AI kingdoms >= 1,500 pop cease infighting (even across touching borders) and unite against the dominant Empire.
   // Small realms (< 1,500 pop) are NOT pulled into distant war with the target, and normal 5-tile protectorate absorption stays active.
   const COALITION_START_SHARE = 0.6;
   const COALITION_END_SHARE = 0.4;
+  const PLAYER_COALITION_MIN_CITIES = 10;
   let coalTarget = null;
   {
     const aliveAi = factionIds.filter(
       (id) => id > 0 && !annexed.has(id) && (dipCities.get(id)?.length || 0) > 0,
     );
+    const playerCityCount = dipCities.get(0)?.length || 0;
     let totalAiPop = 0;
+    let totalAiCities = 0;
     let topId = null,
       topPop = 0;
     for (const id of aliveAi) {
       const pop = dipPopOf(id);
       totalAiPop += pop;
+      totalAiCities += dipCities.get(id)?.length || 0;
       if (pop > topPop || (pop === topPop && topId != null && id < topId)) {
         topPop = pop;
         topId = id;
       }
     }
+    const totalAllCities = playerCityCount + totalAiCities;
     if (g.coalitionTargetId != null) {
       const curId = g.coalitionTargetId;
-      const curPop =
-        !annexed.has(curId) && (dipCities.get(curId)?.length || 0) > 0
-          ? dipPopOf(curId)
-          : 0;
-      const curK = kingdomById(g, curId);
-      if (!curK || curPop <= 0) {
-        g.coalitionTargetId = null;
-      } else if (totalAiPop > 0 && curPop < totalAiPop * COALITION_END_SHARE) {
-        note(
-          g,
-          "Коалиция распущена: влияние державы «" +
-            curK.name.ru +
-            "» упало ниже 40%.",
-          'The coalition has dissolved: "' +
-            curK.name.en +
-            '" fell below 40% of realm population.',
-          "build",
-        );
-        g.coalitionTargetId = null;
-      }
-    }
-    if (
-      g.coalitionTargetId == null &&
-      topId != null &&
-      topPop >= EMPIRE_MIN_POP &&
-      totalAiPop > 0 &&
-      topPop > totalAiPop * COALITION_START_SHARE
-    ) {
-      const coalitionMemberCount = aliveAi.filter(
-        (id) => id !== topId && dipPopOf(id) >= PROTECTORATE_MAX_POP,
-      ).length;
-      if (coalitionMemberCount >= 2) {
-        g.coalitionTargetId = topId;
-        const kTop = kingdomById(g, topId);
-        if (kTop) {
+      if (curId === 0) {
+        if (playerCityCount <= 0 || aliveAi.length === 0) {
+          g.coalitionTargetId = null;
+        } else if (totalAllCities > 0 && playerCityCount < totalAllCities * COALITION_END_SHARE) {
           note(
             g,
-            "Коалиция против гегемонии! Королевства мира прекратили междоусобицы и объединились против державы «" +
-              kTop.name.ru +
-              "»!",
-            'Coalition against hegemony! The kingdoms of the world ceased infighting and united against "' +
-              kTop.name.en +
-              '"!',
-            "siege",
+            "Коалиция против вашей империи распущена: ваша доля городов упала ниже 40%.",
+            "The coalition against your empire has dissolved: your share of towns fell below 40%.",
+            "build",
           );
+          g.coalitionTargetId = null;
+        }
+      } else {
+        const curPop =
+          !annexed.has(curId) && (dipCities.get(curId)?.length || 0) > 0
+            ? dipPopOf(curId)
+            : 0;
+        const curK = kingdomById(g, curId);
+        if (!curK || curPop <= 0) {
+          g.coalitionTargetId = null;
+        } else if (totalAiPop > 0 && curPop < totalAiPop * COALITION_END_SHARE) {
+          note(
+            g,
+            "Коалиция распущена: влияние державы «" +
+              curK.name.ru +
+              "» упало ниже 40%.",
+            'The coalition has dissolved: "' +
+              curK.name.en +
+              '" fell below 40% of realm population.',
+            "build",
+          );
+          g.coalitionTargetId = null;
+        }
+      }
+    }
+    if (g.coalitionTargetId == null) {
+      const majorAiCount = aliveAi.filter((id) => dipPopOf(id) >= PROTECTORATE_MAX_POP).length;
+      if (
+        playerCityCount >= PLAYER_COALITION_MIN_CITIES &&
+        totalAllCities > 0 &&
+        playerCityCount > totalAllCities * COALITION_START_SHARE &&
+        majorAiCount >= 2
+      ) {
+        g.coalitionTargetId = 0;
+        note(
+          g,
+          "Коалиция против вашей империи! Королевства мира прекратили междоусобицы и объединились против ваших земель!",
+          "Coalition against your empire! The kingdoms of the world ceased infighting and united against your realm!",
+          "siege",
+        );
+      } else if (
+        topId != null &&
+        topPop >= EMPIRE_MIN_POP &&
+        totalAiPop > 0 &&
+        topPop > totalAiPop * COALITION_START_SHARE
+      ) {
+        const coalitionMemberCount = aliveAi.filter(
+          (id) => id !== topId && dipPopOf(id) >= PROTECTORATE_MAX_POP,
+        ).length;
+        if (coalitionMemberCount >= 2) {
+          g.coalitionTargetId = topId;
+          const kTop = kingdomById(g, topId);
+          if (kTop) {
+            note(
+              g,
+              "Коалиция против гегемонии! Королевства мира прекратили междоусобицы и объединились против державы «" +
+                kTop.name.ru +
+                "»!",
+              'Coalition against hegemony! The kingdoms of the world ceased infighting and united against "' +
+                kTop.name.en +
+                '"!',
+              "siege",
+            );
+          }
         }
       }
     }
@@ -2370,8 +2405,10 @@ export function kingdomsTurn(g, api) {
         }
       } else if (isAtWar(g, aId, bId) && (aId === 0 || bId === 0)) {
         const foe = kingdomById(g, aId || bId);
-        // End border war automatically if not manually declared by player, rep < 100%, and border is clear
-        if (foe && !foe.manualWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
+        const isPlayerCoalitionWar =
+          coalTarget === 0 && foe && dipPopOf(foe.id) >= PROTECTORATE_MAX_POP;
+        // End border war automatically if not manually declared by player, not in Coalition vs player, rep < 100%, and border is clear
+        if (foe && !foe.manualWar && !isPlayerCoalitionWar && !(foe.favor < 0) && !allHostile && d > BORDER_RANGE) {
           setWar(g, aId, bId, false);
           note(
             g,
