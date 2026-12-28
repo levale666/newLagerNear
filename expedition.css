@@ -1340,10 +1340,6 @@ select {
   }
 }
 
-:lang(en).launch-body h1 span {
-  text-transform: none;
-  letter-spacing: 0.035em;
-}
 
 .mini-dock {
   position: absolute;

@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16fk";
+export const VERSION = "0.16fl";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
