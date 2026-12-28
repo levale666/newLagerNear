@@ -5035,8 +5035,8 @@ export function worldMapDialog(g) {
     },
     {
       key: "vision",
-      swatch: "#94a3b8",
-      label: t("Зоны просвета (обзор)", "Vision & lit zones"),
+      swatch: "#22ff99",
+      label: t("Зоны просвета (маяки)", "Vision & beacons"),
       count: null,
     },
     {
@@ -5076,9 +5076,7 @@ export function worldMapDialog(g) {
     '<canvas id="world-map-big" class="wm-canvas" width="1200" height="1200" aria-label="' +
     esc(t("Тактическая карта мира. Нажмите, чтобы перейти.", "Tactical world map. Click to jump.")) +
     '"></canvas>' +
-    '<div class="wm-hover">' +
-    t("Клик по карте переносит камеру в выбранную точку", "Click anywhere on the map to jump the camera there") +
-    "</div></div>" +
+    "</div>" +
     '<aside class="wm-panel">' +
     '<div class="wm-quick">' +
     '<button type="button" class="soft" data-act="mapLayersAll">' +
@@ -5091,12 +5089,7 @@ export function worldMapDialog(g) {
     '<div class="wm-layers">' +
     rows +
     "</div>" +
-    '<p class="wm-note">' +
-    t(
-      "Настройки слоёв общие для большой карты и мини-карты и сохраняются автоматически.",
-      "Layer filters apply to both the full-screen map and the minimap and are saved automatically.",
-    ) +
-    "</p></aside></div>"
+    "</aside></div>"
   );
 }
 

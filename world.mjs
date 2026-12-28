@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16fc";
+export const VERSION = "0.16fd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -8697,6 +8697,8 @@ export function describeOverviewTile(g, x, y, langCode = "ru") {
     if (e && e.level > 0) {
       parts.push(tx("Монстры · сила ", "Monsters · str ") + e.level);
     }
+  }
+  if (vis0[mk]) {
     const a = armyAt(g, { x, y });
     if (a && a.level > 0) {
       const ak = kingdomById(g, a.factionId);

@@ -854,9 +854,26 @@ export function mountMap(canvas, g, events) {
       mini.fillRect(0, 0, dim, dim);
       mini.imageSmoothingEnabled = false;
       mini.drawImage(base, 0, 0, dim, dim);
-      // 1. Vision / lit zones layer
+      // 1. Vision / lit zones layer (fog shading + watchtower beacons)
       if (L.vision) {
         mini.drawImage(fogCanvas, 0, 0, dim, dim);
+        for (const v of g.sites) {
+          if (v.type !== "tower") continue;
+          const mk = idx(v.x, v.y, g);
+          if (!g.seen[mk]) continue;
+          const px = (v.x - 0.5) * ratio, py = (v.y - 0.5) * ratio, sz = 3.2 * sc;
+          mini.fillStyle = "#22ff99";
+          mini.strokeStyle = "#061a14";
+          mini.lineWidth = Math.max(1, 0.9 * sc);
+          mini.beginPath();
+          mini.moveTo(px, py - sz);
+          mini.lineTo(px + sz, py);
+          mini.lineTo(px, py + sz);
+          mini.lineTo(px - sz, py);
+          mini.closePath();
+          mini.fill();
+          mini.stroke();
+        }
       }
       // 2. Kingdom borders layer (territory fill + crisp outline)
       if (L.borders) {
@@ -972,19 +989,19 @@ export function mountMap(canvas, g, events) {
               mini.stroke();
             }
           }
-        } else if (v.type === "tower" || v.type === "ruins") {
+        } else if (v.type === "ruins") {
           if (!L.myRealm) continue;
-          mini.fillStyle = v.type === "tower" ? "#8df2b8" : v.kind === 5 ? "#ffd978" : "#cde0b8";
+          mini.fillStyle = v.kind === 5 ? "#ffd978" : "#cde0b8";
           mini.beginPath();
           mini.arc((v.x - 0.5) * ratio, (v.y - 0.5) * ratio, 2.5 * sc, 0, Math.PI * 2);
           mini.fill();
         }
       }
-      // 5. AI armies (hostile / neutral)
+      // 5. AI armies (hostile / neutral) — strictly player vision only (matches main map)
       for (const a of g.armies || []) {
         if (!(a.level > 0)) continue;
         const mk = idx(a.x, a.y, g);
-        if (!g.seen[mk] || (!vis[mk] && !humanVis[mk])) continue;
+        if (!g.seen[mk] || !vis[mk]) continue;
         const hostile = isAtWar(g, 0, a.factionId);
         if (hostile ? !L.hostile : !L.neutral) continue;
         const px = (a.x - 0.5) * ratio, py = (a.y - 0.5) * ratio, sz = 2.6 * sc;

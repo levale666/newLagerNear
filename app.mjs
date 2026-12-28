@@ -2211,7 +2211,6 @@ function drawDialog() {
   }
   if (m === "worldMap") {
     const bigCanvas = dialog.querySelector("#world-map-big");
-    const tipEl = dialog.querySelector(".wm-hover");
     if (bigCanvas) {
       renderWorldOverview(bigCanvas);
       bigCanvas.addEventListener("click", (ev) => {
@@ -2220,13 +2219,6 @@ function drawDialog() {
         const ty = Math.max(1, Math.min(g.size, ((ev.clientY - r.top) / r.height) * g.size + 0.5));
         close();
         jumpCamera(tx, ty);
-      });
-      bigCanvas.addEventListener("mousemove", (ev) => {
-        if (!tipEl) return;
-        const r = bigCanvas.getBoundingClientRect();
-        const tx = Math.max(1, Math.min(g.size, Math.floor(((ev.clientX - r.left) / r.width) * g.size) + 1));
-        const ty = Math.max(1, Math.min(g.size, Math.floor(((ev.clientY - r.top) / r.height) * g.size) + 1));
-        tipEl.textContent = W.describeOverviewTile(g, tx, ty, lang);
       });
     }
   }
