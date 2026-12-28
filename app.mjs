@@ -170,6 +170,7 @@ function msg(text) {
 }
 let pendingSave = null;
 let importNote = "";
+let importOrigin = "settings";
 function saveControls() {
   const st = S.storageInfo();
   const kb = st.bytes >= 1024 * 1024
@@ -209,11 +210,11 @@ async function readFile(file) {
         for (const c of W.cities(trial)) cityDetail(trial,c);
       }
     }
-    if (ui.modal !== "settings") return;
+    if (ui.modal !== "settings" && ui.modal !== "pause") return;
     pendingSave = bundle;
     modal("confirmImport");
   } catch {
-    if (ui.modal !== "settings") return;
+    if (ui.modal !== "settings" && ui.modal !== "pause") return;
     importNote = t("Файл повреждён или его формат не поддерживается. Поход сохранён.", "Invalid or unsupported save. Your expedition is unchanged.");
     drawDialog();
   }
@@ -468,7 +469,7 @@ function render() {
   if (animating) animating.abort();
   disposeMap();
   clearTimeout(combatTimer);
-  document.title = t("За Пеленой · Wayfarers", "Beyond the Veil · Wayfarers");
+  document.title = "New Lager Near";
   if (ui.view === "home") screen.innerHTML = home(g);
   else {
     if (!g) {
@@ -1232,7 +1233,7 @@ function drawDialog() {
         labelLine(t("Герои","Heroes"),save.heroes.length) +
         (g ? "<p>"+t("Файл заменит текущий поход и копию предыдущего дня.", "This replaces your expedition and previous-day checkpoint.")+"</p>" : "") +
         '<div class="file-actions">'+btn("installSave",t("Загрузить","Load"),"check","primary")+
-        btn("settings",t("Отмена","Cancel"),"","soft")+"</div>";
+        btn(importOrigin,t("Отмена","Cancel"),"","soft")+"</div>";
       break;
     }
     case "loss":
@@ -1334,9 +1335,8 @@ function drawDialog() {
           "play",
           "primary",
         ) +
-        btn("settings", t("Настройки", "Settings"), "gear", "soft") +
-        btn("home", t("Быстрый запуск", "Quick launch"), "compass", "soft") +
-        btn("guide", t("Полевой справочник", "Field guide"), "book", "soft") +
+        btn("exportSave", t("Сохранить в файл", "Save to file"), "book", "soft") +
+        btn("importSave", t("Загрузить из файла", "Load from file"), "undo", "soft") +
         btn(
           "rewind",
           t("Загрузить предыдущий день", "Load previous day") +
@@ -1345,8 +1345,13 @@ function drawDialog() {
           "soft",
           !prev ? "disabled" : "",
         ) +
+        btn("settings", t("Настройки", "Settings"), "gear", "soft") +
+        btn("home", t("Главный экран", "Title screen"), "compass", "soft") +
+        btn("guide", t("Полевой справочник", "Field guide"), "book", "soft") +
         btn("reset", t("Сбросить игру", "Reset game"), "undo", "danger") +
-        "</div>";
+        '<input id="save-file" type="file" accept=".json,application/json" hidden>' +
+        "</div>" +
+        (importNote ? '<p class="reason" role="alert">' + esc(importNote) + "</p>" : "");
       break;
     }
     case "reset":
@@ -2315,20 +2320,22 @@ function action(value) {
   if (key === "exportSave" && g) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
-    a.download = "Wayfarers-" + W.VERSION + "-W" + W.worldNumber(g) + "-D" + g.day + ".json";
+    a.download = "NewLagerNear-" + W.VERSION + "-W" + W.worldNumber(g) + "-D" + g.day + ".json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return;
   }
   if (key === "importSave") {
-    dialog.querySelector("#save-file").click();
+    importOrigin = ui.modal === "pause" ? "pause" : "settings";
+    importNote = "";
+    dialog.querySelector("#save-file")?.click();
     return;
   }
   if (key === "installSave" && pendingSave) {
     if (!S.installSave(pendingSave)) {
       importNote = t("Не хватает места для сохранения.", "Not enough storage to import.");
       pendingSave = null;
-      modal("settings");
+      modal(importOrigin);
       return;
     }
     g = pendingSave.current;
@@ -2430,6 +2437,10 @@ function action(value) {
   if (!g) return;
   switch (key) {
     case "pause":
+      pendingSave = null;
+      importNote = "";
+      modal("pause");
+      return;
     case "log":
     case "cargo":
     case "rewind":

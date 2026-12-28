@@ -37,12 +37,21 @@ const navs = () => [
 const wordmark = () =>
   '<span class="wordmark">' +
   crest() +
-  "<span>WAYFARERS<small>✦</small></span></span>";
+  "<span>NEW LAGER NEAR<small>✦</small></span></span>";
+const SPLASHES = [
+  "assets/vigil.webp",
+  "assets/splash-2.webp",
+  "assets/splash-3.webp",
+  "assets/splash-4.webp",
+];
+const splashArt = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
 export const role = (h) => roleName(h.weapon.equipmentClass, lang);
 export function home(g) {
   const active = g && g.version === W.VERSION;
   return (
-    '<main class="splash"><img class="splash-art" src="assets/vigil.webp" alt="" fetchpriority="high"><div class="splash-shade"></div><div class="motes" aria-hidden="true">' +
+    '<main class="splash"><img class="splash-art" src="' +
+    splashArt +
+    '" alt="" fetchpriority="high"><div class="splash-shade"></div><div class="motes" aria-hidden="true">' +
     Array.from(
       { length: 28 },
       (_, i) =>
@@ -54,34 +63,26 @@ export function home(g) {
         ((i * 1.61) % 11) +
         's"></i>',
     ).join("") +
-    '</div><div class="splash-frame"><header class="launch-head">' +
-    wordmark() +
-    '<div class="launch-tools">' +
+    '</div><div class="splash-frame"><header class="launch-head"><div class="launch-tools">' +
     langs() +
     '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
     compassRose() +
-    '</div><div class="genre"><i></i>' +
-    t("Пошаговая фэнтези-стратегия", "Turn-based fantasy strategy") +
-    "</div><h1>" +
-    t(
-      "<span>За</span> <em>Пеленой</em>",
-      "<span>Beyond</span> <em>the Veil</em>",
-    ) +
-    '</h1><p class="premise">' +
-    t(
-      "Соберите отряд, основайте поселения и отразите три волны вторжения Пелены, пока тьма не поглотила мир.",
-      "Gather your company, build settlements and repel three waves of the Veil invasion before darkness consumes the world.",
-    ) +
-    '</p><div class="launch-actions">' +
+    '</div><h1 class="brand-title"><span>New</span> <em>Lager Near</em></h1><div class="launch-actions">' +
     btn(
       "start",
-      active
-        ? t("Продолжить поход", "Continue expedition")
-        : t("Начать поход", "Begin expedition"),
-      "swords",
-      "start-btn",
+      t("Продолжить", "Continue"),
+      "play",
+      active ? "start-btn" : "launch-btn",
+      !active ? "disabled" : "",
     ) +
-    btn("settings", t("Настройки", "Settings"), "gear", "settings-btn") +
+    btn(
+      active ? "reset" : "start",
+      t("Новая игра", "New game"),
+      "swords",
+      active ? "launch-btn" : "start-btn",
+    ) +
+    btn("guide", t("Обучение", "Tutorial"), "book", "launch-btn") +
+    btn("settings", t("Настройки", "Settings"), "gear", "launch-btn") +
     "</div>" +
     (active
       ? '<div class="resume-line">' +
@@ -91,20 +92,9 @@ export function home(g) {
         " <i>·</i> " +
         t("Мир ", "World ") +
         W.worldNumber(g) +
-        " <i>·</i> " +
-        btn("reset", t("Начать заново", "Start over"), "", "text-btn") +
         "</div>"
       : "") +
-    '</section><footer class="launch-foot"><button class="guide-link" data-act="guide">' +
-    icon("book", 23) +
-    "<span>" +
-    t("Полевой справочник", "Field guide") +
-    "</span>" +
-    icon("chevron", 14) +
-    '</button><div class="scene-caption">' +
-    icon("pin", 15) +
-    t("Врата рассвета", "Dawn Gate") +
-    '</div><span class="version">v' +
+    '</section><footer class="launch-foot"><span class="version">v' +
     W.VERSION +
     "</span></footer></div></main>"
   );
