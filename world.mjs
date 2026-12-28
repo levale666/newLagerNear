@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16gc";
+export const VERSION = "0.16gd";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -258,6 +258,8 @@ export function battleTarget(g, p, id, isArmy) {
 }
 export const blockingEnemy = (g, p = party(g)) =>
   isSouls(g, p) ? null : foeAt(g, p);
+export const engageableEnemy = (g, p = party(g)) =>
+  !p || isSouls(g, p) ? null : foeAt(g, p) || enemyAt(g, p);
 export const allCities = (g) => g.sites.filter((s) => s.type === "city");
 export const cities = (g) =>
   g.sites.filter((s) => s.type === "city" && !(s.factionId > 0));

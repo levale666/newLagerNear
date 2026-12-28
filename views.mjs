@@ -554,6 +554,40 @@ function field(g, ui) {
     );
   }
   const here = !ui.cell || !W.distance(ui.cell, p);
+  const engage = army
+    ? armyList.map((q) => W.engageableEnemy(g, q)).find(Boolean) || null
+    : W.engageableEnemy(g, p);
+  const veilFriendNote =
+    !enemy && engage && !souls
+      ? hasHealthy
+        ? (() => {
+            const plane = shadow ? 1 : 0;
+            const isGroup =
+              (W.healthyOnTile(g, p.x, p.y, plane).length > 1 && engage.level >= 2) ||
+              (g.groupBattle?.enemyId === engage.id &&
+                !!g.groupBattle.isArmy === (engage.factionId > 0));
+            return (
+              '<button type="button" class="action-card priority" data-act="prepare"><span class="action-ic">' +
+              icon("swords", 22) +
+              '</span><span class="action-name"><b>' +
+              (isGroup
+                ? t("Групповая битва", "Group assault")
+                : t("Напасть на монстра", "Attack monster")) +
+              "</b><small>" +
+              t("Друг Пелены · враг не блокирует · сила ", "Veil Friend · not blocking · strength ") +
+              engage.level +
+              "</small></span></button>"
+            );
+          })()
+        : '<div class="veil-friend-note">' +
+          icon("spark", 16) +
+          "<span>" +
+          t(
+            "Друг Пелены. Монстры игнорируют отряд. Восстановите бойцов, чтобы напасть.",
+            "Veil Friend. Monsters ignore this company. Heal fighters to attack.",
+          ) +
+          "</span></div>"
+      : "";
   if (shadow) {
     if (!here) return "";
     const livePow = W.livingPower(g, p);
@@ -637,7 +671,7 @@ function field(g, ui) {
           "</small>"
         : "") +
       "</div>";
-    return banner + exitTearBtn + alert + consecrateBtn + essenceCard;
+    return banner + veilFriendNote + exitTearBtn + alert + consecrateBtn + essenceCard;
   }
   const magic =
     s?.type === "tear"
@@ -797,17 +831,6 @@ function field(g, ui) {
       t("Эсс.", "Ess.") +
       "</span></button>"
     : "";
-  const veilFriendNote =
-    !shadow && W.hasVeilFriend(g, p) && W.enemyAt(g, p)
-      ? '<div class="veil-friend-note">' +
-        icon("spark", 16) +
-        "<span>" +
-        t(
-          "Друг Пелены. Монстры игнорируют отряд. Сражаться с ними можно в групповом бою. Порталы можно разрушать.",
-          "Veil Friend. Monsters ignore this company. It can fight them in group battles and destroy portals.",
-        ) +
-        "</span></div>"
-      : "";
   const hostileTarget = !shadow ? W.hostileCityNear(g, p) : null;
   const assaultBtn = hostileTarget
     ? (() => {

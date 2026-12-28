@@ -2448,7 +2448,7 @@ function action(value) {
       modal(key);
       return;
     case "prepare": {
-      const e = W.blockingEnemy(g);
+      const e = W.engageableEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       if (gb) {
         persist();
@@ -2461,7 +2461,7 @@ function action(value) {
     case "groupFight": {
       gbAutoBalanceRunId++;
       clearTimeout(gbForecastTimer);
-      const e = W.blockingEnemy(g);
+      const e = W.engageableEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       const next = gb ? W.nextGroupFighter(g, gb) : null;
       if (!gb || !next || next.partyId !== Number(arg)) return;
@@ -3842,7 +3842,7 @@ function action(value) {
       return;
     case "launchBattle":
     case "quickBattle": {
-      const e = W.blockingEnemy(g);
+      const e = W.engageableEnemy(g);
       if (!e || g.battle) return;
       const isArmy = !!(e.factionId > 0);
       const gb =

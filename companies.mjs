@@ -1079,7 +1079,7 @@ export function groupBattleDialog(g) {
   );
 }
 export function prepareDialog(g, ui) {
-  const rawEnemy = W.blockingEnemy(g),
+  const rawEnemy = W.engageableEnemy(g),
     gb =
       g.groupBattle &&
       rawEnemy &&
