@@ -27,7 +27,7 @@ import {
   kingdomsView,
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
-  altarCost, ghostRules, epochEventDialog, worldMapDialog,
+  altarCost, ghostRules, blockerRules, epochEventDialog, worldMapDialog,
   guide,
   cityAt,
   cityDetail,
@@ -1950,6 +1950,10 @@ function drawDialog() {
       title = t("Алтарь и призраки", "Altar and ghosts");
       body = ghostRules(false, g.epoch === 1 || g.epoch === 2);
       break;
+    case "blockerHelp":
+      title = t("Блокиратор", "Blocker");
+      body = blockerRules();
+      break;
     case "epochEvent": {
       if (!ui.epochEvent) {
         close();
@@ -2673,6 +2677,9 @@ function action(value) {
       }
       return;
     }
+    case "blockerHelp":
+      modal("blockerHelp");
+      return;
     case "cityBlocker": {
       const cid = Number(arg);
       if (showResult(W.toggleCityBlocker(g, cid))) {
