@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16ff";
+export const VERSION = "0.16fg";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -3068,6 +3068,7 @@ function snapshotCurrentWorld(g) {
     nextEnemy: g.nextEnemy,
     nextMilitia: g.nextMilitia,
     scry: g.scry ? { ...g.scry } : null,
+    blockerPrev: g.blockerPrev ? { ...g.blockerPrev } : null,
   };
 }
 function restoreWorldSnapshot(g, snap) {
@@ -3121,6 +3122,8 @@ function restoreWorldSnapshot(g, snap) {
   ensureKingdomState(g);
   if (snap.scry) g.scry = { ...snap.scry };
   else delete g.scry;
+  if (snap.blockerPrev) g.blockerPrev = { ...snap.blockerPrev };
+  else delete g.blockerPrev;
   ensureExit(g);
   rebalanceKingdomColors(g);
 }
@@ -3390,6 +3393,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   g.finished = false;
   g.crisis = null;
   g.shadow = null;
+  delete g.blockerPrev;
   g.reputation = 0;
   g.kingdoms = [];
   g.usedKingdomNames = [];
@@ -4024,35 +4028,10 @@ export function act(g, key) {
         "A new hero joined the company (−" + cost.people + " pop).",
       );
     }
-    case "capital": {
-      const next = !s.capital;
-      for (const c of cities(g)) c.capital = false;
-      s.capital = next;
-      const firstRedirect = next && !g.redirectTipSeen;
-      if (firstRedirect) g.redirectTipSeen = true;
-      return done(
-        g,
-        next
-          ? "Ресурсы перенаправлены в " + s.name.ru + "."
-          : "Перенаправление ресурсов отключено.",
-        next
-          ? "Supplies redirected to " + s.name.en + "."
-          : "Supply redirection disabled.",
-        { kind: "build", firstRedirect },
-      );
-    }
-    case "hub": {
-      s.hub = !s.hub;
-      return done(
-        g,
-        s.hub
-          ? "Поселение стало складом ресурсов."
-          : "Склад снова развивает поселение.",
-        s.hub
-          ? "Settlement designated as a resource hub."
-          : "Settlement upgrades resumed.",
-      );
-    }
+    case "capital":
+      return toggleCityCapital(g, s.id);
+    case "hub":
+      return toggleCityHub(g, s.id);
     case "scry":
     case "exit":
     case "seal":
@@ -4111,6 +4090,7 @@ export function toggleCityCapital(g, cityId) {
     c.capital = false;
     if (c.blockerActive) c.blockerActive = false;
   }
+  delete g.blockerPrev;
   s.capital = next;
   const firstRedirect = next && !g.redirectTipSeen;
   if (firstRedirect) g.redirectTipSeen = true;
@@ -4130,7 +4110,10 @@ export function toggleCityHub(g, cityId) {
   const s = cities(g).find((c) => c.id === Number(cityId));
   if (!s) return refusal("city");
   if (s.capital) return refusal("incompatible");
-  if (s.blockerActive) s.blockerActive = false;
+  if (s.blockerActive) {
+    s.blockerActive = false;
+    delete g.blockerPrev;
+  }
   s.hub = !s.hub;
   return done(
     g,
@@ -4201,14 +4184,34 @@ export function blockerState(g, city) {
   const besieged = city ? isCityBesieged(g, city) : false;
   return { level, progress, need, active, radius, epochOk, net, besieged };
 }
+function pauseBlockerCity(g, city) {
+  if (!city) return;
+  city.blockerActive = false;
+  city.capital = false;
+  const prev = g.blockerPrev;
+  if (prev) {
+    const towns = cities(g).filter((c) => c.humans > 0);
+    if (prev.hubId) {
+      const h = towns.find((c) => c.id === prev.hubId);
+      if (h && !h.capital && !h.blockerActive) h.hub = true;
+    }
+    if (prev.capitalId) {
+      const cap = towns.find((c) => c.id === prev.capitalId);
+      if (cap && !cap.hub && !cap.blockerActive) {
+        for (const c of towns) c.capital = false;
+        cap.capital = true;
+      }
+    }
+    delete g.blockerPrev;
+  }
+}
 export function toggleCityBlocker(g, cityId) {
   if (!g || g.battle) return refusal("active");
   if (!((g.epoch ?? 0) >= 1 || g.finished)) return refusal("blockerEpoch");
   const s = cities(g).find((c) => c.id === Number(cityId) && c.humans > 0);
   if (!s) return refusal("city");
   if (s.blockerActive) {
-    s.blockerActive = false;
-    s.capital = false;
+    pauseBlockerCity(g, s);
     return done(
       g,
       "Строительство Блокиратора в «" + s.name.ru + "» поставлено на паузу.",
@@ -4219,7 +4222,21 @@ export function toggleCityBlocker(g, cityId) {
   if (isCityBesieged(g, s)) return refusal("blockerBesieged");
   const net = blockerNetworkState(g, s);
   if (!net.connected) return refusal("blockerNetwork");
-  for (const c of cities(g)) {
+  const towns = cities(g);
+  const hadActiveBlocker = towns.some((c) => c.blockerActive);
+  if (!hadActiveBlocker) {
+    const prevCap = towns.find((c) => c.capital && !c.blockerActive);
+    const prevCapitalId = prevCap ? prevCap.id : null;
+    const prevHubId = s.hub ? s.id : null;
+    if (prevCapitalId || prevHubId) {
+      g.blockerPrev = { capitalId: prevCapitalId, hubId: prevHubId };
+    } else {
+      delete g.blockerPrev;
+    }
+  } else if (s.hub && g.blockerPrev && !g.blockerPrev.hubId) {
+    g.blockerPrev.hubId = s.id;
+  }
+  for (const c of towns) {
     c.blockerActive = false;
     c.capital = false;
   }
@@ -5137,10 +5154,6 @@ function dawnCities(g, cityList, report, ctx) {
     arr.push(s);
   }
   activeCities.sort((a, b) => a.id - b.id);
-  const activeCapital =
-    ctx.playerCapital && activeCities.includes(ctx.playerCapital)
-      ? ctx.playerCapital
-      : null;
 
   // Check active Blocker city (Epochs II-IV): must be connected to all living player towns and not besieged
   const rawBlocker =
@@ -5148,27 +5161,34 @@ function dawnCities(g, cityList, report, ctx) {
       ? cityList.find((s) => !(s.factionId > 0) && s.humans > 0 && s.blockerActive) || null
       : null;
   let blockerRunning = null;
+  let blockerBesieged = false;
   if (rawBlocker) {
-    if (activeCities.includes(rawBlocker)) {
-      const net = blockerNetworkState(g, rawBlocker);
-      if (!net.connected) {
-        rawBlocker.blockerActive = false;
-        rawBlocker.capital = false;
-        note(
-          g,
-          "Строительство Блокиратора в «" +
-            rawBlocker.name.ru +
-            "» поставлено на паузу: город не связан сетью дорог со всеми вашими поселениями.",
-          'Blocker construction in "' +
-            rawBlocker.name.en +
-            '" paused: the town is no longer linked by roads to all of your settlements.',
-          "build",
-        );
-      } else {
-        blockerRunning = rawBlocker;
-      }
+    const net = blockerNetworkState(g, rawBlocker);
+    if (!net.connected) {
+      pauseBlockerCity(g, rawBlocker);
+      note(
+        g,
+        "Строительство Блокиратора в «" +
+          rawBlocker.name.ru +
+          "» поставлено на паузу: город не связан сетью дорог со всеми вашими поселениями.",
+        'Blocker construction in "' +
+          rawBlocker.name.en +
+          '" paused: the town is no longer linked by roads to all of your settlements.',
+        "build",
+      );
+    } else if (activeCities.includes(rawBlocker)) {
+      blockerRunning = rawBlocker;
+    } else {
+      blockerBesieged = true;
     }
   }
+  const effectiveCapital = blockerBesieged
+    ? null
+    : cityList.find((s) => !(s.factionId > 0) && s.humans > 0 && s.capital) || null;
+  const activeCapital =
+    effectiveCapital && activeCities.includes(effectiveCapital)
+      ? effectiveCapital
+      : null;
 
   // Phase 1: Harvest
   const allCityTiles = new Set(cityList.filter((s) => s.humans > 0).map((s) => idx(s.x, s.y, g)));
@@ -5212,7 +5232,7 @@ function dawnCities(g, cityList, report, ctx) {
   for (const s of activeCities) {
     const isPlayer = !(s.factionId > 0);
     const canUpgrade = isPlayer
-      ? !blockerRunning && !s.hub && (!ctx.playerCapital || s.capital)
+      ? !blockerRunning && !s.hub && (!effectiveCapital || s.capital)
       : true;
     if (!canUpgrade) continue;
     const routedOutRes = isPlayer && activeRouteTargets.has(s.id) ? s.route.resource : null;
@@ -5307,7 +5327,7 @@ function dawnCities(g, cityList, report, ctx) {
       for (const k of RES) {
         const burned = blockerRunning.resourseCurrent[k] || 0;
         if (burned > 0) {
-          recordSupply(g, blockerRunning, k, -burned, "upgrade");
+          recordSupply(g, blockerRunning, k, -burned, "blocker");
           blockerRunning.resourseCurrent[k] = 0;
         }
       }
@@ -5338,7 +5358,7 @@ function dawnCities(g, cityList, report, ctx) {
       }
       continue;
     }
-    if (isPlayer && ctx.playerCapital) {
+    if (isPlayer && effectiveCapital) {
       if (activeCapital) {
         const links = roadLinks(g, activeCapital, pool);
         for (const c of links) {
@@ -8632,8 +8652,14 @@ export function setAllMapLayers(value) {
   saveMapLayers();
   return getMapLayers();
 }
-export function overviewCounts(g) {
+export function overviewCounts(g, inShadow = false) {
   if (!g) return { myRealm: 0, monsters: 0, portals: 0, hostile: 0, neutral: 0, blockers: 0 };
+  if (inShadow) {
+    const myRealm = (g.parties || []).filter((p) => p.plane === 1).length;
+    const monsters = (g.enemies || []).filter((e) => e.plane === 1 && e.level > 0).length;
+    const portals = (g.sites || []).filter((s) => s.type === "tear").length;
+    return { myRealm, monsters, portals, hostile: 0, neutral: 0, blockers: 0 };
+  }
   const vis0 = computeVisible(g, 0);
   const hVis = computeHumanVisible(g);
   const myTowns = cities(g).filter((c) => c.humans > 0);

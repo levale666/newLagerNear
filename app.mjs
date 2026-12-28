@@ -2149,11 +2149,13 @@ function drawDialog() {
       title = t("Королевский турнир", "Royal Tournament");
       body = tournamentDialog(g, ui);
       break;
-    case "worldMap":
+    case "worldMap": {
       wide = true;
-      title = t("Карта мира", "World map");
-      body = worldMapDialog(g);
+      const inShadow = ui.peekPlane === 0 || ui.peekPlane === 1 ? ui.peekPlane === 1 : W.isShadow(W.party(g));
+      title = inShadow ? t("Карта Изнанки", "Shadow World map") : t("Карта мира", "World map");
+      body = worldMapDialog(g, inShadow);
       break;
+    }
     case "result": {
       const r = ui.result;
       if (r?.tournament) {

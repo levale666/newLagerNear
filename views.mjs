@@ -2167,15 +2167,23 @@ function empirePanel(g, city, list) {
     t("Империя · Блокиратор", "Empire · Blocker") +
     "</h2></div>" +
     select +
-    '<div class="ep-panel' + (bs.active ? " is-ok" : "") + '" style="margin-top:10px">' +
+    '<div class="ep-panel' + (bs.active && !bs.besieged && bs.net.connected ? " is-ok" : "") + '" style="margin-top:10px">' +
     '<div class="ep-panel-head"><b>' +
     esc(W.siteName(city, lang)) +
     "</b><span>" +
     (bs.active
-      ? t("Строится (+1/ход)", "Building (+1/day)")
+      ? bs.besieged
+        ? t("Приостановлен · осада", "Suspended · under siege")
+        : !bs.net.connected
+          ? t("Приостановлен · нет сети", "Suspended · no road link")
+          : t("Строится (+1/ход)", "Building (+1/day)")
       : bs.level > 0
         ? t("На паузе · активен", "Paused · active")
-        : t("Не построен", "Not built")) +
+        : bs.progress >= bs.need
+          ? t("Повреждён · 1 ход до ур. 1", "Damaged · 1 turn to Lv. 1")
+          : bs.progress > 0
+            ? t("На паузе · ур. 0", "Paused · Lv. 0")
+            : t("Не построен", "Not built")) +
     "</span></div>" +
     '<div class="ep-kv"><span>' + t("Уровень Блокиратора", "Blocker level") + "</span><b>" + bs.level + "</b></div>" +
     '<div class="ep-kv"><span>' + t("Зона запрета стройки ИИ", "AI no-build radius") + "</span><b>" +
@@ -2344,6 +2352,7 @@ function supplyRows(k, rows) {
     roads: t("Обмен (логистика)", "Logistics exchange"),
     route: t("Маршрут поставок", "Supply route"),
     capital: t("Перенаправление ресурсов", "Redirected supplies"),
+    blocker: t("Строительство Блокиратора", "Blocker construction"),
     recruit: t("Удалённый найм", "Remote recruit"),
     meals: t("Питание", "Meals"),
   };
@@ -4990,59 +4999,80 @@ export function guide(page = "basics") {
   );
 }
 
-export function worldMapDialog(g) {
+export function worldMapDialog(g, inShadow = false) {
   const L = W.getMapLayers();
-  const c = W.overviewCounts(g);
-  const items = [
-    {
-      key: "myRealm",
-      swatch: "#ffe066",
-      label: t("Моё королевство и города", "My kingdom & towns"),
-      count: c.myRealm,
-    },
-    {
-      key: "monsters",
-      swatch: "#ff2e55",
-      label: t("Монстры", "Monsters"),
-      count: c.monsters,
-    },
-    {
-      key: "portals",
-      swatch: "#38f8ff",
-      label: t("Порталы и Разрывы", "Portals & Tears"),
-      count: c.portals,
-    },
-    {
-      key: "borders",
-      swatch: "#a78bfa",
-      label: t("Границы королевств", "Kingdom borders"),
-      count: null,
-    },
-    {
-      key: "hostile",
-      swatch: "#ff6b6b",
-      label: t("Враги (королевства)", "Hostile realms"),
-      count: c.hostile,
-    },
-    {
-      key: "neutral",
-      swatch: "#74c0fc",
-      label: t("Нейтралы (королевства)", "Neutral realms"),
-      count: c.neutral,
-    },
-    {
-      key: "vision",
-      swatch: "#22ff99",
-      label: t("Зоны просвета (маяки)", "Vision & beacons"),
-      count: null,
-    },
-    {
-      key: "blockers",
-      swatch: "#5ef4ff",
-      label: t("Зоны блокировки", "Blocker zones"),
-      count: c.blockers,
-    },
-  ];
+  const c = W.overviewCounts(g, inShadow);
+  const items = inShadow
+    ? [
+        {
+          key: "myRealm",
+          swatch: "#ffe066",
+          label: t("Отряды в Изнанке", "Companies in Shadow"),
+          count: c.myRealm,
+        },
+        {
+          key: "monsters",
+          swatch: "#ff2e55",
+          label: t("Монстры Изнанки", "Shadow monsters"),
+          count: c.monsters,
+        },
+        {
+          key: "portals",
+          swatch: "#38f8ff",
+          label: t("Разрывы Пелены", "Veil Tears"),
+          count: c.portals,
+        },
+      ]
+    : [
+        {
+          key: "myRealm",
+          swatch: "#ffe066",
+          label: t("Моё королевство и города", "My kingdom & towns"),
+          count: c.myRealm,
+        },
+        {
+          key: "monsters",
+          swatch: "#ff2e55",
+          label: t("Монстры", "Monsters"),
+          count: c.monsters,
+        },
+        {
+          key: "portals",
+          swatch: "#38f8ff",
+          label: t("Порталы и Разрывы", "Portals & Tears"),
+          count: c.portals,
+        },
+        {
+          key: "borders",
+          swatch: "#a78bfa",
+          label: t("Границы королевств", "Kingdom borders"),
+          count: null,
+        },
+        {
+          key: "hostile",
+          swatch: "#ff6b6b",
+          label: t("Враги (королевства)", "Hostile realms"),
+          count: c.hostile,
+        },
+        {
+          key: "neutral",
+          swatch: "#74c0fc",
+          label: t("Нейтралы (королевства)", "Neutral realms"),
+          count: c.neutral,
+        },
+        {
+          key: "vision",
+          swatch: "#22ff99",
+          label: t("Зоны просвета (маяки)", "Vision & beacons"),
+          count: null,
+        },
+        {
+          key: "blockers",
+          swatch: "#5ef4ff",
+          label: t("Зоны блокировки", "Blocker zones"),
+          count: c.blockers,
+        },
+      ];
   const rows = items
     .map(
       (it) =>

@@ -572,6 +572,7 @@ function validImport(g) {
   if (g.coalitionTargetId !== undefined && g.coalitionTargetId !== null && !number(g.coalitionTargetId)) return false;
   if (g.playerDominionDays !== undefined && !number(g.playerDominionDays)) return false;
   if (g.playerDominionShown !== undefined && typeof g.playerDominionShown !== "boolean") return false;
+  if (g.blockerPrev !== undefined && g.blockerPrev !== null && (typeof g.blockerPrev !== "object" || (g.blockerPrev.capitalId != null && !number(g.blockerPrev.capitalId)) || (g.blockerPrev.hubId != null && !number(g.blockerPrev.hubId)))) return false;
   if (g.worldSeed !== undefined && !number(g.worldSeed)) return false;
   if (g.destroyedWorlds !== undefined && (!Array.isArray(g.destroyedWorlds) || !g.destroyedWorlds.every(i => number(i, 100)))) return false;
   if (!Array.isArray(g.worlds) ||
