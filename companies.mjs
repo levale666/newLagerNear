@@ -1360,7 +1360,7 @@ export function battleView(g, ui) {
             unitMarks(b,q) +
             '<span class="battle-weapon" title="' + H.weaponName(q.weapon.equipmentClass,lang) + '">' + icon(roleIcon(q),15) + '</span><b>' +
             (q.partyPosition === 5 ? "⚑ " : "") +
-            (isHeroSprite ? nm(q).split(" ")[0] : nm(q).split(" ").at(-1)) +
+            (isHeroSprite ? nm(q).split(" ")[0] : nm(q)) +
             "</b> " +
             '<small class="hp-value">' +
             q.currentHp +

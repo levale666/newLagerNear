@@ -293,7 +293,8 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
   if (err && !["time", "fatigue"].includes(err)) {
     const keepDisabled =
       (id === "recruit" && ["recruitMinPop", "people"].includes(err)) ||
-      (id === "offer" && err === "anointMinPop");
+      (id === "offer" && err === "anointMinPop") ||
+      (id === "build" && err === "near");
     if (
       !keepDisabled &&
       [

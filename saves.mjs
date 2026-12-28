@@ -2,6 +2,7 @@ import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, capt
 import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
+import { bestiary } from "./combat.mjs";
 const stem = "wayfarers.expedition.";
 export const keys = {
   now: stem + "current",
@@ -436,6 +437,22 @@ export function decode(text, external = false) {
     revealHumanSeen(g);
     g.forge.autoTier ??= 0;
     if (g.version !== VERSION && !g.battle) for (const p of g.parties) syncHealth(crew(g,p.id));
+    if (g.battle?.units && !g.battle.tournament && !g.battle.enemyArmy) {
+      for (const u of g.battle.units) {
+        if (
+          u.groupId === 666 &&
+          !u.kingdomUnit &&
+          u.bossPortrait == null &&
+          Number.isInteger(u.portrait) &&
+          bestiary[u.portrait]
+        ) {
+          const [, nameRu, nameEn] = bestiary[u.portrait];
+          u.nameRu = nameRu;
+          u.nameEn = nameEn;
+          u.name = nameRu;
+        }
+      }
+    }
     g.size ??= SIZE;
     g.schemaVersion = SCHEMA;
     g.version = VERSION;
