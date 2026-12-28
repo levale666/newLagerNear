@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.16fl";
+export const VERSION = "0.16fm";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1115,73 +1115,232 @@ export function generateRuins(g) {
   for (const s of g.sites) occupied.add(idx(s.x, s.y, g));
   for (const p of g.parties || []) if (!p.plane) occupied.add(idx(p.x, p.y, g));
 
-  const anchors = [];
-  for (let y = 2; y <= sz - 1; y++) {
-    for (let x = 2; x <= sz - 1; x++) {
-      const k = idx(x, y, g);
-      if (g.terrain[k] === 0 && g.rich[k] >= 9 && !occupied.has(k)) {
-        anchors.push({ x, y, r: g.rich[k] });
-      }
-    }
-  }
-  // Fisher-Yates shuffle using world PRNG
-  for (let i = anchors.length - 1; i > 0; i--) {
-    const j = Math.floor(random(g) * (i + 1));
-    [anchors[i], anchors[j]] = [anchors[j], anchors[i]];
-  }
-
   const reserved = new Set(occupied);
   const placed = [];
 
-  const findSatellite = (ax, ay, terrainType, minRich, minD, maxD, localUsed) => {
-    let best = null;
-    let bestScore = -1;
-    const minY = Math.max(1, ay - maxD),
-      maxY = Math.min(sz, ay + maxD);
-    const minX = Math.max(1, ax - maxD),
-      maxX = Math.min(sz, ax + maxD);
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const d = Math.abs(x - ax) + Math.abs(y - ay);
-        if (d < minD || d > maxD) continue;
-        const k = idx(x, y, g);
-        if (reserved.has(k) || localUsed.has(k)) continue;
-        if (g.terrain[k] !== terrainType || g.rich[k] < minRich) continue;
-        const score = g.rich[k] * 100 - d;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { x, y, terrain: terrainType };
+  const richBonusTriad = (r) => (r >= 10 ? 10 : r === 9 ? 8.5 : r === 8 ? 2.0 : -100);
+  const richBonusOuter = (r) => (r >= 10 ? 10 : r === 9 ? 8.5 : r === 8 ? 6.5 : -100);
+
+  // Count walkable non-mountain land neighbors (terrain 0..3) around a tile.
+  const openLandNeighbors = (x, y) => {
+    let n = 0;
+    for (const [dx, dy] of STEPS) {
+      const nx = x + dx, ny = y + dy;
+      if (!valid(nx, ny, g)) continue;
+      const t = g.terrain[idx(nx, ny, g)];
+      if (t !== 4 && t !== 5) n++;
+    }
+    return n;
+  };
+
+  // Multi-source Dijkstra over walkable non-mountain land (terrain 0..3).
+  // Tiles with terrain 4 (edge mountain) or 5 (shore water) are reachable ONLY
+  // as a single final step from walkable land — never traversed through.
+  const walkCosts = (sources, maxRadius, maxHours) => {
+    const cx = sources[0].x, cy = sources[0].y;
+    const minX = Math.max(1, cx - maxRadius), maxX = Math.min(sz, cx + maxRadius);
+    const minY = Math.max(1, cy - maxRadius), maxY = Math.min(sz, cy + maxRadius);
+    const dist = new Map();
+    const heap = [];
+    const push = (node) => {
+      heap.push(node);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p].h <= heap[i].h) break;
+        [heap[p], heap[i]] = [heap[i], heap[p]];
+        i = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          let s = i, l = i * 2 + 1, r = l + 1;
+          if (l < heap.length && heap[l].h < heap[s].h) s = l;
+          if (r < heap.length && heap[r].h < heap[s].h) s = r;
+          if (s === i) break;
+          [heap[i], heap[s]] = [heap[s], heap[i]];
+          i = s;
+        }
+      }
+      return top;
+    };
+    for (const s of sources) {
+      const k = idx(s.x, s.y, g);
+      dist.set(k, 0);
+      push({ x: s.x, y: s.y, k, h: 0 });
+    }
+    while (heap.length) {
+      const cur = pop();
+      if (cur.h > dist.get(cur.k)) continue;
+      const tCur = g.terrain[cur.k];
+      // Do not expand through mountains or water: ruins must never sit behind a ridge or mid-lake.
+      if (tCur === 4 || tCur === 5) continue;
+      for (const [dx, dy] of STEPS) {
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
+        const nk = idx(nx, ny, g);
+        const tNext = g.terrain[nk];
+        const nh = cur.h + FIELDS[tCur] + FIELDS[tNext];
+        if (nh > maxHours) continue;
+        const prev = dist.get(nk);
+        if (prev === undefined || nh < prev) {
+          dist.set(nk, nh);
+          push({ x: nx, y: ny, k: nk, h: nh });
         }
       }
     }
-    return best;
+    return dist;
   };
 
-  // 1) Try to place 1 Grand Ruins (x5): Plains + Hills + Forest (1.8+, dist 3-5) + Mountains + Lake (1.6+, dist 6-11)
-  for (const a of anchors) {
+  // Build the core triad (Plains anchor + Hills + Forest) using real walkable hours.
+  const buildTriad = (a, minRich, maxR, maxH) => {
     const ak = idx(a.x, a.y, g);
-    if (reserved.has(ak)) continue;
-    const localUsed = new Set([ak]);
-    const hills = findSatellite(a.x, a.y, 1, 9, 3, 5, localUsed);
-    if (!hills) continue;
-    localUsed.add(idx(hills.x, hills.y, g));
-    const forest = findSatellite(a.x, a.y, 2, 9, 3, 5, localUsed);
-    if (!forest) continue;
-    localUsed.add(idx(forest.x, forest.y, g));
-    const mountains = findSatellite(a.x, a.y, 4, 8, 6, 11, localUsed);
-    if (!mountains) continue;
-    localUsed.add(idx(mountains.x, mountains.y, g));
-    const water = findSatellite(a.x, a.y, 5, 8, 6, 11, localUsed);
-    if (!water) continue;
-    localUsed.add(idx(water.x, water.y, g));
+    if (reserved.has(ak)) return null;
+    const wMap = walkCosts([a], maxR, maxH);
+    const pickCore = (terrainType, excludeKey) => {
+      let best = null, bestScore = -1e9;
+      for (const [k, h] of wMap) {
+        if (k === ak || k === excludeKey || reserved.has(k)) continue;
+        if (g.terrain[k] !== terrainType) continue;
+        const r = g.rich[k];
+        if (r < minRich) continue;
+        const x = (k % sz) + 1, y = ((k / sz) | 0) + 1;
+        const d = Math.abs(x - a.x) + Math.abs(y - a.y);
+        if (d < 1 || d > maxR) continue;
+        // Prefer shortest walkable step; 1.8 closer easily beats 2.0 farther; 1.6 is a fallback compromise.
+        const score = richBonusTriad(r) - h * 1.15 - d * 1.4 - (d === 1 ? 0.4 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x, y, k, terrain: terrainType, r, h, d, score };
+        }
+      }
+      return best;
+    };
+    const hills = pickCore(1, -1);
+    if (!hills) return null;
+    const forest = pickCore(2, hills.k);
+    if (!forest) return null;
+    // Ensure hills & forest are also close to each other (single compact core).
+    const pairD = Math.abs(hills.x - forest.x) + Math.abs(hills.y - forest.y);
+    if (pairD > 7) return null;
+    const score = richBonusTriad(a.r) + hills.score + forest.score - pairD * 0.6;
+    return { plains: a, hills, forest, score };
+  };
+
+  // Collect candidate plains anchors (prefer 1.8-2.0, allow 1.6 only as fallback).
+  const collectAnchors = (minRich) => {
+    const list = [];
+    for (let y = 2; y <= sz - 1; y++) {
+      for (let x = 2; x <= sz - 1; x++) {
+        const k = idx(x, y, g);
+        if (g.terrain[k] === 0 && g.rich[k] >= minRich && !reserved.has(k)) {
+          list.push({ x, y, k, r: g.rich[k] });
+        }
+      }
+    }
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(random(g) * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
+
+  const primaryAnchors = collectAnchors(9);
+  const fallbackAnchors = primaryAnchors.length < 40 ? collectAnchors(8) : [];
+  const anchors = primaryAnchors.length ? primaryAnchors : fallbackAnchors;
+
+  // 1) Place 1 Grand Ruins (x5): core triad (Plains + Hills + Forest), then grow
+  // edge Mountains + walkable shore Lake around the entire triad.
+  const evaluateGrand = (triad, maxOuterR, maxOuterH) => {
+    const core = [triad.plains, triad.hills, triad.forest];
+    const coreKeys = new Set(core.map((c) => c.k));
+    const wMap = walkCosts(core, maxOuterR, maxOuterH);
+    const pickOuter = (terrainType, excludeKey) => {
+      let best = null, bestScore = -1e9;
+      for (const [k, h] of wMap) {
+        if (coreKeys.has(k) || k === excludeKey || reserved.has(k)) continue;
+        if (g.terrain[k] !== terrainType) continue;
+        const r = g.rich[k];
+        if (r < 8) continue; // Allow 1.6+ for mountains & lake for cluster convenience
+        const x = (k % sz) + 1, y = ((k / sz) | 0) + 1;
+        const openN = openLandNeighbors(x, y);
+        // Never pick deep mountains or unreachable water: must touch walkable non-mountain land.
+        if (openN < 1) continue;
+        const minCoreD = Math.min(
+          Math.abs(x - triad.plains.x) + Math.abs(y - triad.plains.y),
+          Math.abs(x - triad.hills.x) + Math.abs(y - triad.hills.y),
+          Math.abs(x - triad.forest.x) + Math.abs(y - triad.forest.y),
+        );
+        const anchorD = Math.abs(x - triad.plains.x) + Math.abs(y - triad.plains.y);
+        if (anchorD > maxOuterR) continue;
+        // Prefer edge mountains with >=2 open sides and easily reachable coastal lakes.
+        const edgeBonus = terrainType === 4 ? (openN >= 2 ? 2.5 : -2.0) : (openN >= 2 ? 1.5 : 0);
+        const score = richBonusOuter(r) + edgeBonus - h * 1.35 - minCoreD * 1.2 - anchorD * 0.45;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x, y, k, terrain: terrainType, r, h, score };
+        }
+      }
+      return best;
+    };
+    const mountains = pickOuter(4, -1);
+    if (!mountains) return null;
+    const water = pickOuter(5, mountains.k);
+    if (!water) return null;
+    const pts = [triad.plains, triad.hills, triad.forest, mountains, water];
+    let maxSpan = 0;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = Math.abs(pts[i].x - pts[j].x) + Math.abs(pts[i].y - pts[j].y);
+        if (d > maxSpan) maxSpan = d;
+      }
+    }
+    const totalScore = triad.score + mountains.score + water.score - maxSpan * 2.0;
+    return { triad, mountains, water, maxSpan, totalScore };
+  };
+
+  const grandCandidates = [];
+  const scanCap = Math.min(anchors.length, 320);
+  for (let i = 0; i < scanCap; i++) {
+    const triad = buildTriad(anchors[i], 8, 5, 16);
+    if (!triad) continue;
+    const cand = evaluateGrand(triad, 7, 16) || evaluateGrand(triad, 9, 20);
+    if (cand) {
+      grandCandidates.push(cand);
+      if (grandCandidates.length >= 28) break;
+    }
+  }
+  if (!grandCandidates.length) {
+    // Broad fallback on sparse maps (still keeping walkable shore + edge mountain)
+    for (let i = 0; i < anchors.length; i++) {
+      const triad = buildTriad(anchors[i], 8, 6, 20);
+      if (!triad) continue;
+      const cand = evaluateGrand(triad, 11, 26);
+      if (cand) {
+        grandCandidates.push(cand);
+        if (grandCandidates.length >= 10) break;
+      }
+    }
+  }
+  if (grandCandidates.length) {
+    grandCandidates.sort((a, b) => b.totalScore - a.totalScore);
+    const pool = grandCandidates.slice(0, Math.min(5, grandCandidates.length));
+    const pick = pool[Math.floor(random(g) * pool.length)];
+    const { plains, hills, forest } = pick.triad;
+    const { mountains, water } = pick;
     const ruin = {
       id: g.nextSite++,
       type: "ruins",
       kind: 5,
-      x: a.x,
-      y: a.y,
+      x: plains.x,
+      y: plains.y,
       sites: [
-        { x: a.x, y: a.y, terrain: 0, level: 20 },
+        { x: plains.x, y: plains.y, terrain: 0, level: 20 },
         { x: hills.x, y: hills.y, terrain: 1, level: 16 },
         { x: forest.x, y: forest.y, terrain: 2, level: 16 },
         { x: mountains.x, y: mountains.y, terrain: 4, level: 12 },
@@ -1190,39 +1349,40 @@ export function generateRuins(g) {
     };
     g.sites.push(ruin);
     placed.push(ruin);
-    for (const k of localUsed) reserved.add(k);
-    break;
+    for (const s of ruin.sites) reserved.add(idx(s.x, s.y, g));
   }
 
-  // 2) Try to place up to 3 Small Ruins (x3): Plains + Hills + Forest (1.8+, dist 3-5)
-  let smallCount = 0;
-  for (const a of anchors) {
-    if (smallCount >= 3) break;
-    const ak = idx(a.x, a.y, g);
-    if (reserved.has(ak)) continue;
+  // 2) Place up to 3 Small Ruins (x3): compact walkable triads (Plains + Hills + Forest)
+  const smallCandidates = [];
+  for (let i = 0; i < anchors.length && smallCandidates.length < 48; i++) {
+    const a = anchors[i];
+    if (reserved.has(a.k)) continue;
     if (placed.some((r) => distance(r, a) < 12)) continue;
-    const localUsed = new Set([ak]);
-    const hills = findSatellite(a.x, a.y, 1, 9, 3, 5, localUsed);
-    if (!hills) continue;
-    localUsed.add(idx(hills.x, hills.y, g));
-    const forest = findSatellite(a.x, a.y, 2, 9, 3, 5, localUsed);
-    if (!forest) continue;
-    localUsed.add(idx(forest.x, forest.y, g));
+    const triad = buildTriad(a, 8, 5, 16);
+    if (triad) smallCandidates.push(triad);
+  }
+  smallCandidates.sort((a, b) => b.score - a.score);
+  let smallCount = 0;
+  for (const triad of smallCandidates) {
+    if (smallCount >= 3) break;
+    const pts = [triad.plains, triad.hills, triad.forest];
+    if (pts.some((pt) => reserved.has(pt.k))) continue;
+    if (placed.some((r) => distance(r, triad.plains) < 12)) continue;
     const ruin = {
       id: g.nextSite++,
       type: "ruins",
       kind: 3,
-      x: a.x,
-      y: a.y,
+      x: triad.plains.x,
+      y: triad.plains.y,
       sites: [
-        { x: a.x, y: a.y, terrain: 0, level: 8 },
-        { x: hills.x, y: hills.y, terrain: 1, level: 6 },
-        { x: forest.x, y: forest.y, terrain: 2, level: 6 },
+        { x: triad.plains.x, y: triad.plains.y, terrain: 0, level: 8 },
+        { x: triad.hills.x, y: triad.hills.y, terrain: 1, level: 6 },
+        { x: triad.forest.x, y: triad.forest.y, terrain: 2, level: 6 },
       ],
     };
     g.sites.push(ruin);
     placed.push(ruin);
-    for (const k of localUsed) reserved.add(k);
+    for (const s of ruin.sites) reserved.add(idx(s.x, s.y, g));
     smallCount++;
   }
   return placed;
