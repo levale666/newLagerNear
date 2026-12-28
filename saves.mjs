@@ -557,7 +557,7 @@ function validImport(g) {
   if (g.usedKingdomNames !== undefined && (!Array.isArray(g.usedKingdomNames) ||
       !g.usedKingdomNames.every(n => typeof n === "string" && n.length <= 64))) return false;
   if (g.paletteVersion !== undefined && !number(g.paletteVersion, 100)) return false;
-  if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId) && number(a.victories ?? 0, 100000) && (a.defense === undefined || typeof a.defense === "boolean") && (a.cityId === undefined || number(a.cityId)) && (a.drafted === undefined || number(a.drafted))))) return false;
+  if (g.armies !== undefined && (!Array.isArray(g.armies) || !entities(g.armies) || !g.armies.every(a => pos(a) && number(a.level, 1e9) && number(a.factionId) && number(a.victories ?? 0, 100000) && (a.defense === undefined || typeof a.defense === "boolean") && (a.cityId === undefined || number(a.cityId)) && (a.drafted === undefined || number(a.drafted)) && (a.initialLevel === undefined || number(a.initialLevel, 1e9))))) return false;
   if (g.playerArmies !== undefined && (!Array.isArray(g.playerArmies) || !entities(g.playerArmies) || !g.playerArmies.every(a => Array.isArray(a.members) && a.members.every(id => number(id)) && (a.name === undefined || typeof a.name === "string") && (a.number === undefined || number(a.number))))) return false;
   if (g.nextArmy !== undefined && !number(g.nextArmy)) return false;
   if (g.nextPlayerArmy !== undefined && !number(g.nextPlayerArmy)) return false;

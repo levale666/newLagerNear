@@ -748,6 +748,7 @@ export function releaseCityDefense(g, city) {
       delete a.defense;
       delete a.cityId;
       delete a.drafted;
+      delete a.initialLevel;
     } else {
       a.level = 0;
     }
@@ -803,6 +804,7 @@ export function syncCityDefense(g, { dissolve = true, rollFn, nearPos = null } =
           x: c.x,
           y: c.y,
           level: def.power,
+          initialLevel: def.power,
           ai: rollFn ? rollFn(g, 1, 3) : 1 + ((g.nextArmy || 0) % 3),
           defense: true,
           cityId: c.id,
@@ -867,13 +869,22 @@ export function syncCityDefense(g, { dissolve = true, rollFn, nearPos = null } =
           delete a.defense;
           delete a.cityId;
           delete a.drafted;
+          delete a.initialLevel;
         } else {
           a.level = 0;
         }
         continue;
       }
       if (!threatenedIds.has(c.id)) {
-        const returned = Math.floor((a.drafted ?? a.level * 20) * 0.5);
+        const drafted = a.drafted ?? a.level * 20;
+        let initLvl = a.initialLevel > 0 ? a.initialLevel : 0;
+        if (!initLvl) {
+          const base = Math.floor(drafted / 20);
+          const smiths = smithsByFac.get(a.factionId) || 0;
+          initLvl = Math.max(a.level, base + Math.min(base, Math.floor(smiths / 10)));
+        }
+        const ratio = initLvl > 0 ? Math.min(1, a.level / initLvl) : 1;
+        const returned = Math.floor(drafted * ratio);
         c.humans += returned;
         a.level = 0;
       }
@@ -906,6 +917,7 @@ export function syncCityDefense(g, { dissolve = true, rollFn, nearPos = null } =
         x: c.x,
         y: c.y,
         level: power,
+        initialLevel: power,
         ai: rollFn ? rollFn(g, 1, 3) : 1 + ((g.nextArmy || 0) % 3),
         defense: true,
         cityId: c.id,
@@ -2459,6 +2471,7 @@ export function kingdomsTurn(g, api) {
   const p6CitiesByFac = new Map();
   const p6SmithsByFac = new Map();
   const p6FieldArmiesByFac = new Map();
+  const p6TotalArmyPowerByFac = new Map();
   const p6AllCities = [];
   for (const s of g.sites) {
     if (s.type !== "city") continue;
@@ -2472,7 +2485,9 @@ export function kingdomsTurn(g, api) {
     if (ore > 0) p6SmithsByFac.set(fid, (p6SmithsByFac.get(fid) || 0) + ore);
   }
   for (const a of g.armies) {
-    if (a.level <= 0 || a.defense) continue;
+    if (a.level <= 0) continue;
+    p6TotalArmyPowerByFac.set(a.factionId, (p6TotalArmyPowerByFac.get(a.factionId) || 0) + a.level);
+    if (a.defense) continue;
     let arr = p6FieldArmiesByFac.get(a.factionId);
     if (!arr) { arr = []; p6FieldArmiesByFac.set(a.factionId, arr); }
     arr.push(a);
@@ -2653,6 +2668,7 @@ export function kingdomsTurn(g, api) {
     };
     g.armies.push(army);
     addArmyTile(army);
+    p6TotalArmyPowerByFac.set(k.id, (p6TotalArmyPowerByFac.get(k.id) || 0) + power);
     p6TargetPoolCache.clear();
     spawnedIds.add(army.id);
     return army;
@@ -2669,90 +2685,106 @@ export function kingdomsTurn(g, api) {
 
     // Wartime capital mobilization reserve for Kingdoms+ (>= 1,500 pop):
     // Accumulates daily population growth of all towns; every 6-12 days drafts from top 1/3 towns (remainder to top-1, >=1 pop floor).
+    // Pauses starting a new cycle (holding mobReserve at 0) while total kingdom army strength exceeds total population.
     if (inWar && kPop >= MOBILIZATION_MIN_POP) {
-      if (!(k.mobTimer > 0)) k.mobTimer = roll(g, 6, 12);
-      let dailyGrowth = 0;
-      for (const c of myCities) {
-        if (c.humans > 0) dailyGrowth += (c.growth || 0) + (c.resourseLevel?.wood || 0);
+      const totalArmyPower = p6TotalArmyPowerByFac.get(k.id) || 0;
+      if (!(k.mobTimer > 0)) {
+        if (totalArmyPower > kPop) {
+          k.mobReserve = 0;
+          k.mobTimer = 0;
+        } else {
+          k.mobTimer = roll(g, 6, 12);
+        }
       }
-      k.mobReserve = (k.mobReserve || 0) + dailyGrowth;
-      k.mobTimer -= 1;
-      if (k.mobTimer <= 0) {
-        const wanted = Math.max(0, Math.floor(k.mobReserve || 0));
-        k.mobReserve = 0;
-        k.mobTimer = roll(g, 6, 12);
-        if (wanted >= 20) {
-          const sortedCities = [...myCities].sort(
-            (a, b) => (b.humans || 0) - (a.humans || 0) || a.id - b.id,
-          );
-          const capital = sortedCities[0];
-          const topCount = Math.max(1, Math.ceil(sortedCities.length / 3));
-          const topThird = sortedCities.slice(0, topCount);
-          const topPop = topThird.reduce((s, c) => s + (c.humans || 0), 0);
-          let left = wanted;
+      if (k.mobTimer > 0) {
+        let dailyGrowth = 0;
+        for (const c of myCities) {
+          if (c.humans > 0) dailyGrowth += (c.growth || 0) + (c.resourseLevel?.wood || 0);
+        }
+        k.mobReserve = (k.mobReserve || 0) + dailyGrowth;
+        k.mobTimer -= 1;
+        if (k.mobTimer <= 0) {
+          const wanted = Math.max(0, Math.floor(k.mobReserve || 0));
+          k.mobReserve = 0;
           let actualDraft = 0;
-          if (topPop > 0) {
-            for (const c of topThird) {
-              const share = Math.floor((wanted * (c.humans || 0)) / topPop);
-              const take = Math.min(Math.max(0, (c.humans || 0) - 1), share);
-              c.humans -= take;
-              left -= take;
-              actualDraft += take;
+          let spawnedPower = 0;
+          if (wanted >= 20) {
+            const sortedCities = [...myCities].sort(
+              (a, b) => (b.humans || 0) - (a.humans || 0) || a.id - b.id,
+            );
+            const capital = sortedCities[0];
+            const topCount = Math.max(1, Math.ceil(sortedCities.length / 3));
+            const topThird = sortedCities.slice(0, topCount);
+            const topPop = topThird.reduce((s, c) => s + (c.humans || 0), 0);
+            let left = wanted;
+            if (topPop > 0) {
+              for (const c of topThird) {
+                const share = Math.floor((wanted * (c.humans || 0)) / topPop);
+                const take = Math.min(Math.max(0, (c.humans || 0) - 1), share);
+                c.humans -= take;
+                left -= take;
+                actualDraft += take;
+              }
+            }
+            // Transfer any remaining draft debt to top-1 city first (keeping >= 1 pop), then remaining top 1/3 towns
+            if (left > 0 && capital) {
+              const capTake = Math.min(Math.max(0, (capital.humans || 0) - 1), left);
+              capital.humans -= capTake;
+              left -= capTake;
+              actualDraft += capTake;
+            }
+            if (left > 0) {
+              for (const c of topThird) {
+                if (left <= 0) break;
+                const extra = Math.min(Math.max(0, (c.humans || 0) - 1), left);
+                c.humans -= extra;
+                left -= extra;
+                actualDraft += extra;
+              }
+            }
+            const base = Math.floor(actualDraft / 20);
+            if (base >= 1 && capital) {
+              const smiths = p6SmithsByFac.get(k.id) || 0;
+              const bonus = Math.min(base, Math.floor(smiths / 10));
+              const power = base + bonus;
+              spawnedPower = power;
+              const warPool = [
+                ...p6AllCities.filter(
+                  (ec) => ec.humans > 0 && fastWar(k.id, ec.factionId || 0),
+                ),
+                ...g.armies.filter(
+                  (o) =>
+                    o.level > 0 &&
+                    !o.defense &&
+                    fastWar(k.id, o.factionId) &&
+                    distance(capital, o) <= THREAT_RANGE,
+                ),
+                ...(warWithPlayer
+                  ? activeSurfaceParties.filter((p) => distance(capital, p) <= THREAT_RANGE)
+                  : []),
+              ];
+              const towards = nearestOf(capital, warPool);
+              const pos = pickSpawnTile(k.id, capital, towards);
+              const mobArmy = {
+                id: g.nextArmy++,
+                victories: 0,
+                factionId: k.id,
+                x: pos.x,
+                y: pos.y,
+                level: power,
+                ai: roll(g, 1, 3),
+              };
+              g.armies.push(mobArmy);
+              addArmyTile(mobArmy);
+              p6TotalArmyPowerByFac.set(k.id, (p6TotalArmyPowerByFac.get(k.id) || 0) + power);
+              p6TargetPoolCache.clear();
+              spawnedIds.add(mobArmy.id);
+              fieldArmies.push(mobArmy);
             }
           }
-          // Transfer any remaining draft debt to top-1 city first (keeping >= 1 pop), then remaining top 1/3 towns
-          if (left > 0 && capital) {
-            const capTake = Math.min(Math.max(0, (capital.humans || 0) - 1), left);
-            capital.humans -= capTake;
-            left -= capTake;
-            actualDraft += capTake;
-          }
-          if (left > 0) {
-            for (const c of topThird) {
-              if (left <= 0) break;
-              const extra = Math.min(Math.max(0, (c.humans || 0) - 1), left);
-              c.humans -= extra;
-              left -= extra;
-              actualDraft += extra;
-            }
-          }
-          const base = Math.floor(actualDraft / 20);
-          if (base >= 1 && capital) {
-            const smiths = p6SmithsByFac.get(k.id) || 0;
-            const bonus = Math.min(base, Math.floor(smiths / 10));
-            const power = base + bonus;
-            const warPool = [
-              ...p6AllCities.filter(
-                (ec) => ec.humans > 0 && fastWar(k.id, ec.factionId || 0),
-              ),
-              ...g.armies.filter(
-                (o) =>
-                  o.level > 0 &&
-                  !o.defense &&
-                  fastWar(k.id, o.factionId) &&
-                  distance(capital, o) <= THREAT_RANGE,
-              ),
-              ...(warWithPlayer
-                ? activeSurfaceParties.filter((p) => distance(capital, p) <= THREAT_RANGE)
-                : []),
-            ];
-            const towards = nearestOf(capital, warPool);
-            const pos = pickSpawnTile(k.id, capital, towards);
-            const mobArmy = {
-              id: g.nextArmy++,
-              victories: 0,
-              factionId: k.id,
-              x: pos.x,
-              y: pos.y,
-              level: power,
-              ai: roll(g, 1, 3),
-            };
-            g.armies.push(mobArmy);
-            addArmyTile(mobArmy);
-            p6TargetPoolCache.clear();
-            spawnedIds.add(mobArmy.id);
-            fieldArmies.push(mobArmy);
-          }
+          const afterPop = Math.max(0, kPop - actualDraft);
+          const afterArmyPower = totalArmyPower + spawnedPower;
+          k.mobTimer = afterArmyPower > afterPop ? 0 : roll(g, 6, 12);
         }
       }
     } else if (k.mobReserve || k.mobTimer) {
