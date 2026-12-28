@@ -4496,9 +4496,19 @@ let drag = null,
 document.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   skipClick = false;
-  const entry = e.target.closest('.company-entry > [data-act^="company:"]')?.closest(".company-entry");
-  if (entry && g && !g.battle && g.parties.length>1) {
-    drag = {type:"company",id:e.pointerId,x:e.clientX,y:e.clientY,entry};
+  const member = e.target.closest('.army-member > [data-act^="company:"]')?.closest(".army-member");
+  if (member && g && !g.battle) {
+    const group = member.closest(".army-group");
+    if (group && member.parentNode.querySelectorAll(".army-member").length > 1) {
+      drag = {type:"armyMember",id:e.pointerId,x:e.clientX,y:e.clientY,entry:member,armyId:+group.dataset.armyRow};
+      return;
+    }
+  }
+  const entry =
+    e.target.closest('.company-entry > [data-act^="company:"]')?.closest("[data-roster-row]") ||
+    e.target.closest('.army-head > [data-act^="army:"]')?.closest("[data-roster-row]");
+  if (entry && g && !g.battle && T.rosterEntries(g).length > 1) {
+    drag = {type:"roster",id:e.pointerId,x:e.clientX,y:e.clientY,entry};
     return;
   }
   let hero = e.target.closest("[data-hero]"),
@@ -4552,7 +4562,9 @@ document.addEventListener("pointermove", (e) => {
   if (d.entry) {
     d.entry.classList.add("reordering");
     d.drop?.classList.remove("insert-before","insert-after");
-    d.drop = document.elementFromPoint(e.clientX,e.clientY)?.closest(".company-entry");
+    const targetSel = d.type === "armyMember" ? ".army-member" : "[data-roster-row]";
+    const cand = document.elementFromPoint(e.clientX,e.clientY)?.closest(targetSel);
+    d.drop = cand && cand.parentNode === d.entry.parentNode ? cand : null;
     const list = d.entry.closest(".map-side") || d.entry.parentElement, rect = list.getBoundingClientRect();
     if (e.clientY < rect.top+24) list.scrollTop -= 12;
     if (e.clientY > rect.bottom-24) list.scrollTop += 12;
@@ -4619,13 +4631,19 @@ function release(e) {
     d.entry.classList.remove("reordering");
     d.drop?.classList.remove("insert-before","insert-after");
     if (e.type==="pointerup" && d.started && d.drop && d.drop!==d.entry && d.entry.isConnected && d.drop.parentNode===d.entry.parentNode) {
-      const list = d.entry.parentNode, scrollBox = list.closest(".map-side") || list, top = scrollBox.scrollTop;
-      if (!T.reorderCompany(g, +d.entry.dataset.companyRow, +d.drop.dataset.companyRow)) return;
+      const root = d.entry.closest("#company-choice"), scrollBox = root?.closest(".map-side") || root, top = scrollBox?.scrollTop || 0;
+      const moved =
+        d.type === "armyMember"
+          ? T.reorderArmyMember(g, d.armyId, +d.entry.dataset.armyMember, +d.drop.dataset.armyMember)
+          : T.reorderRoster(g, d.entry.dataset.rosterRow, d.drop.dataset.rosterRow);
+      if (!moved) return;
       persist();
-      const fresh = document.createElement("template");
-      fresh.innerHTML = T.companies(g, ui);
-      list.replaceChildren(...fresh.content.firstElementChild.childNodes);
-      scrollBox.scrollTop = top;
+      if (root) {
+        const fresh = document.createElement("template");
+        fresh.innerHTML = T.companies(g, ui);
+        root.replaceChildren(...fresh.content.firstElementChild.childNodes);
+        if (scrollBox) scrollBox.scrollTop = top;
+      }
     }
     return;
   }

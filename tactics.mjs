@@ -47,18 +47,55 @@ export function companyList(g) {
   }
   return list.concat([...ordered.values()]);
 }
-export function reorderCompany(g, sourceId, targetId) {
-  // Army members can be interleaved with loose companies in the saved order.
-  const order = companyList(g).map(p => p.id);
-  const grouped = new Set(W.playerArmies(g).flatMap(a => a.members));
-  const loose = order.filter(id => !grouped.has(id));
-  const from = loose.indexOf(sourceId), to = loose.indexOf(targetId);
+export function orderedArmyParties(g, army) {
+  const members = W.armyParties(g, army);
+  if (members.length <= 1) return members;
+  const rank = new Map(companyList(g).map((p, idx) => [p.id, idx]));
+  return members
+    .slice()
+    .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+}
+export function reorderRoster(g, sourceKey, targetKey) {
+  const entries = rosterEntries(g);
+  const blocks = entries.map((e) =>
+    e.type === "army"
+      ? { key: "army:" + e.army.id, ids: orderedArmyParties(g, e.army).map((p) => p.id) }
+      : { key: "party:" + e.party.id, ids: [e.party.id] },
+  );
+  const from = blocks.findIndex((b) => b.key === sourceKey);
+  const to = blocks.findIndex((b) => b.key === targetKey);
   if (from < 0 || to < 0 || from === to) return false;
-  loose.splice(from, 1);
-  loose.splice(to, 0, sourceId);
-  let i = 0;
-  g.companyOrder = order.map(id => grouped.has(id) ? id : loose[i++]);
+  const [moved] = blocks.splice(from, 1);
+  blocks.splice(to, 0, moved);
+  g.companyOrder = blocks.flatMap((b) => b.ids);
   return true;
+}
+export function reorderArmyMember(g, armyId, sourceId, targetId) {
+  const a = W.armyById(g, armyId);
+  if (!a) return false;
+  const order = companyList(g).map((p) => p.id);
+  const memberSet = new Set(a.members);
+  const mem = order.filter((id) => memberSet.has(id));
+  const from = mem.indexOf(sourceId),
+    to = mem.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return false;
+  mem.splice(from, 1);
+  mem.splice(to, 0, sourceId);
+  let i = 0;
+  g.companyOrder = order.map((id) => (memberSet.has(id) ? mem[i++] : id));
+  return true;
+}
+export function reorderCompany(g, sourceId, targetId) {
+  const aSrc = W.armyOf(g, sourceId),
+    aDst = W.armyOf(g, targetId);
+  if (aSrc && aDst && aSrc.id === aDst.id) {
+    return reorderArmyMember(g, aSrc.id, sourceId, targetId);
+  }
+  return reorderRoster(
+    g,
+    aSrc ? "army:" + aSrc.id : "party:" + sourceId,
+    aDst ? "army:" + aDst.id : "party:" + targetId,
+  );
 }
 export function rosterEntries(g) {
   const list = companyList(g);
@@ -134,7 +171,7 @@ export function companies(g, ui = null) {
     .map((entry, i) => {
       if (entry.type === "army") {
         const a = entry.army;
-        const list = W.armyParties(g, a);
+        const list = orderedArmyParties(g, a);
         const lead = list[0];
         const isSelected = active?.id === a.id;
         const open = !!(
@@ -192,11 +229,11 @@ export function companies(g, ui = null) {
                     : q.move < 0 || q.fatigue > 23
                       ? "tired-turn"
                       : "";
-                return `<div class="army-member"><button type="button" data-act="company:${q.id}" aria-pressed="${!active && g.selected === q.id}" title="${t("Выбрать отдельный отряд (герои, груз, штурм города)", "Select individual company (heroes, cargo, city assault)")}"><b>${esc(W.partyName(q, lang))} · ${t("ур.", "Lv.")} ${level(g, q)}${planeTagFor(g, q)}</b><small class="${qCls}" title="${t("Часы ", "Hours ")}${q.move} · ${t("Усталость ", "Fatigue ")}${q.fatigue} · ${t("Завтра ", "Tomorrow ")}${qNext} ${t("ч", "h")}">${qText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("armyLeave:" + q.id, t("Вывести из армии ", "Detach from army ") + W.partyName(q, lang), "cross", "detach-party")}</div>`;
+                return `<div class="army-member" data-army-member="${q.id}"><button type="button" data-act="company:${q.id}" aria-pressed="${!active && g.selected === q.id}" title="${t("Выбрать отдельный отряд (герои, груз, штурм города). Перетащите, чтобы изменить порядок внутри армии.", "Select individual company (heroes, cargo, city assault). Drag to reorder inside the army.")}"><b>${esc(W.partyName(q, lang))} · ${t("ур.", "Lv.")} ${level(g, q)}${planeTagFor(g, q)}</b><small class="${qCls}" title="${t("Часы ", "Hours ")}${q.move} · ${t("Усталость ", "Fatigue ")}${q.fatigue} · ${t("Завтра ", "Tomorrow ")}${qNext} ${t("ч", "h")}">${qText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("armyLeave:" + q.id, t("Вывести из армии ", "Detach from army ") + W.partyName(q, lang), "cross", "detach-party")}</div>`;
               })
               .join("")}</div>`
           : "";
-        return `<div class="army-group${isSelected ? " active" : ""}${open ? " open" : ""}" data-army-row="${a.id}"><div class="army-head"><button type="button" data-act="army:${a.id}" aria-pressed="${isSelected}" title="${t("Армия · поход и групповые бои вместе, со скоростью самого медленного отряда.", "Army · marches and enters group battles together at the slowest company’s speed.")}"><b>${i < 9 ? i + 1 + " · " : ""}${icon("flag", 13)} ${esc(W.armyName(a, lang, g))} <em class="army-count">×${list.length}</em> · ${t("ур.", "Lv.")} ${totalLv}${planeTag}</b><small class="${hoursClass}" title="${t("Мин. часы ", "Min hours ")}${minMove} · ${t("Макс. усталость ", "Max fatigue ")}${maxFat} · ${t("Завтра ", "Tomorrow ")}${minNext} ${t("ч", "h")}">${hoursText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${lineCount}/${list.length * 5}${wounds ? " · ✚ " + wounds : ""}</small><small>${maxHp ? curHp + " / " + maxHp + " HP" : "—"}</small></span>${meter(curHp, maxHp || 1, curHp / (maxHp || 1) < 0.5 ? "red" : "health")}${woundBar(allHeroes)}</button>${ib("armyToggle:" + a.id, open ? t("Свернуть состав армии", "Collapse army roster") : t("Показать отряды в армии", "Show companies in army"), open ? "down" : "chevron", "army-toggle")}</div>${memberRows}</div>`;
+        return `<div class="army-group${isSelected ? " active" : ""}${open ? " open" : ""}" data-army-row="${a.id}" data-roster-row="army:${a.id}"><div class="army-head"><button type="button" data-act="army:${a.id}" aria-pressed="${isSelected}" title="${t("Армия · поход и групповые бои вместе, со скоростью самого медленного отряда. Перетащите, чтобы изменить порядок в списке.", "Army · marches and enters group battles together at the slowest company’s speed. Drag to reorder in the list.")}"><b>${i < 9 ? i + 1 + " · " : ""}${icon("flag", 13)} ${esc(W.armyName(a, lang, g))} <em class="army-count">×${list.length}</em> · ${t("ур.", "Lv.")} ${totalLv}${planeTag}</b><small class="${hoursClass}" title="${t("Мин. часы ", "Min hours ")}${minMove} · ${t("Макс. усталость ", "Max fatigue ")}${maxFat} · ${t("Завтра ", "Tomorrow ")}${minNext} ${t("ч", "h")}">${hoursText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${lineCount}/${list.length * 5}${wounds ? " · ✚ " + wounds : ""}</small><small>${maxHp ? curHp + " / " + maxHp + " HP" : "—"}</small></span>${meter(curHp, maxHp || 1, curHp / (maxHp || 1) < 0.5 ? "red" : "health")}${woundBar(allHeroes)}</button>${ib("armyToggle:" + a.id, open ? t("Свернуть состав армии", "Collapse army roster") : t("Показать отряды в армии", "Show companies in army"), open ? "down" : "chevron", "army-toggle")}</div>${memberRows}</div>`;
       }
       const p = entry.party;
       const st = companyStats(g, p),
@@ -215,7 +252,7 @@ export function companies(g, ui = null) {
             ? "tired-turn"
             : "",
         planeTag = planeTagFor(g, p);
-      return `<div class="company-entry" data-company-row="${p.id}"><button data-act="company:${p.id}" aria-pressed="${!active && g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? i + 1 + " · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}${planeTag}</b><small class="${hoursClass}" title="${t("Часы ", "Hours ")}${p.move} · ${t("Усталость ", "Fatigue ")}${p.fatigue} · ${t("Завтра ", "Tomorrow ")}${pNext} ${t("ч", "h")}">${hoursText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5 ${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
+      return `<div class="company-entry" data-company-row="${p.id}" data-roster-row="party:${p.id}"><button data-act="company:${p.id}" aria-pressed="${!active && g.selected === p.id}" title="${t("Перетащите, чтобы изменить порядок. Флаг показывает сумму уровней героев с резервом, без снаряжения. Здоровье указано для строя.", "Drag to reorder. The flag sums hero levels including reserves, excluding gear. HP counts the line only.")}"><b>${i < 9 ? i + 1 + " · " : "⚑ "}${esc(W.partyName(p, lang))} · ${t("ур.", "Lv.")} ${level(g, p)}${planeTag}</b><small class="${hoursClass}" title="${t("Часы ", "Hours ")}${p.move} · ${t("Усталость ", "Fatigue ")}${p.fatigue} · ${t("Завтра ", "Tomorrow ")}${pNext} ${t("ч", "h")}">${hoursText}</small><span class="company-hp"><small>${t("Строй", "Line")} ${st.team.length}/5 ${st.wounds ? " · ✚ " + st.wounds : ""}</small><small>${st.m ? st.n + " / " + st.m + " HP" : "—"}</small></span>${meter(st.n, st.m || 1, st.n / (st.m || 1) < 0.5 ? "red" : "health")}${woundBar(st.members)}</button>${ib("partyRename:" + p.id, t("Переименовать отряд ", "Rename company ") + W.partyName(p, lang), "pencil", "rename-party")}</div>`;
     })
     .join("")}</div>`;
 }

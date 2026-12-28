@@ -37,9 +37,15 @@ body {
 .finished-goals > summary { color:#98ddba }
 .finished-goals details { margin-left:10px }
 .company-entry > [data-act^="company:"] { cursor:grab; user-select:none; touch-action:none }
-.company-entry.reordering { opacity:.55 }
-.company-entry.insert-before { box-shadow:0 -3px #ffd685 }
-.company-entry.insert-after { box-shadow:0 3px #ffd685 }
+.company-entry.reordering,
+.army-group.reordering,
+.army-member.reordering { opacity:.55 }
+.company-entry.insert-before,
+.army-group.insert-before,
+.army-member.insert-before { box-shadow:0 -3px #ffd685 }
+.company-entry.insert-after,
+.army-group.insert-after,
+.army-member.insert-after { box-shadow:0 3px #ffd685 }
 .fighter strong { display:flex; align-items:center; gap:4px; min-height:1.9em; max-width:100% }
 .fighter strong .ic { width:1.05em; height:1.05em }
 .fighter.off-role { border-color:#e8ac53; box-shadow:inset 0 0 0 1px #f8b34166 }
