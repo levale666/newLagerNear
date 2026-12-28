@@ -1,0 +1,471 @@
+/* ==================== FIRST-LAUNCH RECOMMENDED TUTORIAL BUTTON ==================== */
+.launch-btn-rec {
+  position: relative;
+  border: 1.5px solid #ffd978 !important;
+  background: linear-gradient(125deg, rgba(64, 42, 12, 0.92), rgba(36, 26, 10, 0.92)) !important;
+  color: #fff4d4 !important;
+  box-shadow:
+    0 0 0 2px rgba(255, 214, 110, 0.35),
+    0 0 24px rgba(255, 193, 69, 0.55),
+    inset 0 1px 0 rgba(255, 240, 190, 0.45);
+  animation: tut-rec-glow 2.2s ease-in-out infinite;
+}
+.launch-btn-rec:hover:not(:disabled) {
+  background: linear-gradient(125deg, rgba(84, 56, 16, 0.96), rgba(48, 34, 12, 0.96)) !important;
+  border-color: #fff0b3 !important;
+  box-shadow:
+    0 0 0 3px rgba(255, 224, 130, 0.52),
+    0 0 30px rgba(255, 200, 80, 0.72);
+}
+.rec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: linear-gradient(120deg, #fff0b3, #ebb85c);
+  color: #261808;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.tut-resume-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: rgba(244, 203, 135, 0.18);
+  border: 1px solid rgba(244, 203, 135, 0.45);
+  color: #f6d58f;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+@keyframes tut-rec-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(255, 214, 110, 0.32),
+      0 0 20px rgba(255, 193, 69, 0.48),
+      inset 0 1px 0 rgba(255, 240, 190, 0.4);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(255, 225, 130, 0.62),
+      0 0 32px rgba(255, 204, 88, 0.8),
+      inset 0 1px 0 rgba(255, 246, 208, 0.65);
+  }
+}
+
+/* ==================== TUTORIAL LAYER OVERLAY ==================== */
+#tutorial-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+body:has(#tutorial-layer.tut-layer-active) #toast {
+  bottom: 58px;
+}
+
+.tut-hud-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 20, 34, 0.94);
+  border: 1px solid rgba(240, 198, 112, 0.55);
+  box-shadow: 0 8px 24px rgba(4, 10, 20, 0.68);
+  color: #eef2f8;
+  font-size: 0.84rem;
+  max-width: calc(100vw - 20px);
+  z-index: 64;
+  backdrop-filter: blur(8px);
+}
+.tut-hud-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffd978;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tut-hud-ch {
+  color: #d7e2f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+.tut-hud-step {
+  color: #9cb2cc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tut-hud-track {
+  width: 64px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.tut-hud-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #e5b254, #fff0a8);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.tut-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 200, 134, 0.32);
+  background: rgba(26, 42, 66, 0.86);
+  color: #edf2f8;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tut-hud-btn:hover {
+  border-color: #ffd978;
+  background: rgba(42, 62, 92, 0.95);
+  color: #fff6de;
+}
+.tut-hud-exit {
+  border-color: rgba(235, 132, 132, 0.42);
+  color: #ffccd2;
+}
+.tut-hud-exit:hover {
+  border-color: #ff949e;
+  background: rgba(94, 28, 36, 0.85);
+}
+
+/* ==================== SPOTLIGHT RING & PULSE ==================== */
+.tut-spot {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 10px;
+  border: 2.5px solid #ffe07d;
+  box-shadow:
+    0 0 0 3px rgba(255, 206, 84, 0.28),
+    0 0 22px rgba(255, 198, 66, 0.72),
+    inset 0 0 12px rgba(255, 224, 130, 0.24);
+  z-index: 61;
+  animation: tut-spot-pulse 1.5s ease-in-out infinite;
+}
+.tut-pulse-el {
+  position: relative;
+  z-index: 5;
+  box-shadow:
+    0 0 0 2px #ffe07d,
+    0 0 18px rgba(255, 200, 72, 0.65) !important;
+}
+@keyframes tut-spot-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+}
+
+.tut-arrow-svg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 62;
+}
+.tut-arrow-path {
+  stroke-dasharray: 8 5;
+  animation: tut-dash 0.9s linear infinite;
+}
+@keyframes tut-dash {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+
+/* ==================== BIG INSTRUCTION CARD ==================== */
+.tut-card {
+  position: fixed;
+  pointer-events: auto;
+  width: min(390px, calc(100% - 24px));
+  padding: 15px 17px 13px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(16, 28, 48, 0.97), rgba(10, 18, 32, 0.97));
+  border: 1.5px solid rgba(250, 210, 120, 0.78);
+  box-shadow:
+    0 16px 42px rgba(3, 8, 18, 0.8),
+    0 0 0 1px rgba(255, 232, 168, 0.18) inset,
+    0 0 26px rgba(255, 196, 74, 0.22);
+  color: #edf2f8;
+  z-index: 63;
+  backdrop-filter: blur(8px);
+}
+.tut-card-battle {
+  width: min(620px, calc(100% - 24px));
+  padding: 8px 13px;
+}
+.tut-card-battle .tut-card-head {
+  margin-bottom: 3px;
+}
+.tut-card-battle h3 {
+  font-size: 1.02rem;
+  margin-bottom: 3px;
+}
+.tut-card-battle .tut-body {
+  font-size: 0.8rem;
+  line-height: 1.32;
+  margin-bottom: 4px;
+}
+.tut-card-battle .tut-why {
+  display: none;
+}
+.tut-card-finish {
+  width: min(480px, calc(100vw - 24px));
+  border-color: #ffe28a;
+  box-shadow:
+    0 20px 56px rgba(2, 7, 16, 0.88),
+    0 0 36px rgba(255, 206, 86, 0.36);
+}
+.tut-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tut-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(246, 202, 114, 0.16);
+  border: 1px solid rgba(246, 202, 114, 0.42);
+  color: #ffd97d;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.tut-step-num {
+  color: #9bb1cc;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tut-card h3 {
+  margin: 0 0 8px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.38rem;
+  line-height: 1.2;
+  color: #fff3d2;
+}
+.tut-body {
+  margin: 0 0 10px;
+  font-size: 0.94rem;
+  line-height: 1.46;
+  color: #e4ecf6;
+}
+.tut-why {
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(255, 214, 120, 0.09);
+  border-left: 3px solid #f0be62;
+  font-size: 0.85rem;
+  line-height: 1.42;
+  color: #f3dfba;
+}
+.tut-why b {
+  color: #ffe294;
+}
+.tut-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tut-btn-main {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 0.92rem;
+}
+.tut-btn-sub {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 0.88rem;
+}
+.tut-wait-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffd97d;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.tut-link-btn {
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  color: #9cb3ce;
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tut-link-btn:hover {
+  color: #ffe39c;
+}
+
+/* ==================== DIALOG CONTEXTUAL BANNER ==================== */
+.tut-dialog-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(38, 29, 12, 0.85), rgba(16, 26, 44, 0.92));
+  border: 1.5px solid rgba(250, 208, 114, 0.72);
+  color: #eef3fa;
+}
+.tut-db-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tut-dialog-banner > b {
+  display: block;
+  margin-bottom: 4px;
+  color: #fff2ce;
+  font-size: 1rem;
+}
+.tut-dialog-banner > p {
+  margin: 0 0 6px;
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+.tut-dialog-banner .tut-why {
+  margin: 6px 0 0;
+  padding: 6px 9px;
+  font-size: 0.82rem;
+}
+.tut-db-actions {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+.tut-skip-mini {
+  background: none;
+  border: 0;
+  color: #a8bdd6;
+  font-size: 0.78rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.tut-skip-mini:hover {
+  color: #ffe190;
+}
+
+/* ==================== CHAPTER PICKER DIALOG ==================== */
+.tut-ch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.tut-ch-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(230, 198, 134, 0.28);
+  background: rgba(16, 28, 46, 0.82);
+  color: #edf2f8;
+  text-align: left;
+  cursor: pointer;
+}
+.tut-ch-btn:hover {
+  border-color: rgba(250, 210, 120, 0.72);
+  background: rgba(26, 44, 70, 0.92);
+}
+.tut-ch-btn.is-cur {
+  border-color: #ffd978;
+  background: rgba(58, 43, 18, 0.62);
+}
+.tut-ch-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(248, 206, 118, 0.2);
+  border: 1px solid rgba(248, 206, 118, 0.55);
+  color: #ffe08a;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.tut-ch-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tut-ch-text b {
+  font-size: 0.94rem;
+  color: #fff4d8;
+}
+.tut-ch-text small {
+  font-size: 0.78rem;
+  color: #a9bed6;
+}
+
+/* ==================== MOBILE RESPONSIVE ==================== */
+@media (max-width: 720px) {
+  .tut-hud-ch,
+  .tut-hud-track {
+    display: none;
+  }
+  .tut-hud-bar {
+    bottom: 6px;
+    padding: 5px 9px;
+    gap: 6px;
+    font-size: 0.78rem;
+  }
+  .tut-card {
+    width: min(356px, calc(100% - 20px));
+    padding: 11px 13px 10px;
+  }
+  .tut-card h3 {
+    font-size: 1.14rem;
+  }
+  .tut-body {
+    font-size: 0.84rem;
+  }
+  .tut-why {
+    font-size: 0.78rem;
+    padding: 6px 9px;
+  }
+}

@@ -2,6 +2,7 @@ import * as D from "./display.mjs";
 import {battleMarks} from "./battle-marks.mjs";
 import * as T from "./tactics.mjs";
 import * as J from "./journey.mjs";
+import * as Tut from "./tutorial.mjs";
 import { mapJobs } from "./jobs.mjs";
 import { openForge, forgeDialog, forgeCompanies, handleForge, updateForgeSelection } from "./forge.mjs";
 import * as W from "./world.mjs";
@@ -65,6 +66,7 @@ import {
   redrawOverview,
   renderWorldOverview,
   jumpCamera,
+  tileScreenRect,
 } from "./atlas.mjs";
 import * as S from "./saves.mjs";
 import {
@@ -76,6 +78,7 @@ import {
 } from "./motion.mjs";
 
 const screen = document.querySelector("#screen"),
+  tutLayer = document.querySelector("#tutorial-layer"),
   dialog = document.querySelector("#overlay"),
   flash = document.querySelector("#toast");
 setLang(S.readLanguage());
@@ -230,8 +233,77 @@ function timeDebt(p) {
     '</div><p>'+t("Пока отряд отдыхает, управляйте остальными или завершайте день.", "Use your other companies or end the day while this one rests.")+'</p>';
 }
 let guidance = null;
+let tutPaintRaf = 0;
+function paintTutNow() {
+  tutPaintRaf = 0;
+  Tut.paintTutorialOverlay(tutLayer, g, ui, tileScreenRect, dialog.open);
+}
+function scheduleTutPaint() {
+  if (!Tut.isTutorial(g) || ui.view === "home") {
+    if (tutLayer?.innerHTML) Tut.paintTutorialOverlay(tutLayer, null, ui, null, false);
+    return;
+  }
+  if (!tutPaintRaf) tutPaintRaf = requestAnimationFrame(paintTutNow);
+}
+function syncTutorial(event = "") {
+  if (!Tut.isTutorial(g)) {
+    if (tutLayer?.innerHTML) Tut.paintTutorialOverlay(tutLayer, null, ui, null, false);
+    return;
+  }
+  const prevStep = g.tut?.step;
+  Tut.syncTutorialWorld(g, ui, event);
+  if (g.tut?.done) S.markOnboarded();
+  if (g.tut?.step !== prevStep) {
+    S.writeSlot(g, "tutorial");
+    if (Tut.currentStep(g)?.mode === "finish" && dialog.open) {
+      ui.modal = null;
+      dialog.close();
+    }
+    redrawMap();
+  }
+  scheduleTutPaint();
+}
+function enterTutorial(chapter = null) {
+  close();
+  disposeMap();
+  let tg = chapter === null ? S.readSlot("tutorial") : null;
+  if (!tg || !Tut.isTutorial(tg) || (tg.tut?.done && chapter === null)) {
+    tg = Tut.createTutorialWorld(chapter ?? 0);
+  }
+  g = tg;
+  ui.full = false;
+  ui.pane = null;
+  ui.rates = false;
+  ui.heroesOpen = false;
+  ui.buildMenu = false;
+  ui.roads = false;
+  ui.rich = false;
+  ui.border = null;
+  ui.peekPlane = null;
+  ui.cityId = null;
+  ui.cell = null;
+  ui.auto = false;
+  S.writeSlot(g, "tutorial");
+  navigation(g.battle ? "battle" : "map");
+}
+function exitTutorialToHome() {
+  if (Tut.isTutorial(g)) S.writeSlot(g, "tutorial");
+  close();
+  disposeMap();
+  g = S.readSlot() || S.readSlot("previous");
+  ui.heroesOpen = false;
+  ui.buildMenu = false;
+  ui.roads = false;
+  ui.cell = null;
+  ui.view = "home";
+  render();
+}
 function persist() {
   guidance = null;
+  if (Tut.isTutorial(g)) {
+    S.writeSlot(g, "tutorial");
+    return;
+  }
   const p = g && W.party(g);
   if (p && !g.debtSeen && p.move < 0 && !g.battle && !W.captured(g)) {
     g.debtSeen = true;
@@ -312,6 +384,7 @@ function close() {
     if (W.captured(g)) modal("loss");
     return;
   }
+  syncTutorial();
 }
 function modal(name) {
   ui.modal = name;
@@ -462,6 +535,7 @@ function updateMap(key, resetHeroesScroll = false) {
     syncHeroes(resetHeroesScroll);
   placeWindows();
   refreshMap(key);
+  syncTutorial(key || "");
 }
 let previousView = "";
 function render() {
@@ -470,8 +544,15 @@ function render() {
   disposeMap();
   clearTimeout(combatTimer);
   document.title = "New Lager Near";
-  if (ui.view === "home") screen.innerHTML = home(g);
-  else {
+  if (ui.view === "home") {
+    const mainG = Tut.isTutorial(g) ? S.readSlot() || S.readSlot("previous") : g;
+    const tutSave = S.readSlot("tutorial");
+    screen.innerHTML = home(mainG, {
+      firstLaunch: S.isFirstLaunch(),
+      tutorialProgress: Tut.tutorialProgress(tutSave),
+    });
+    Tut.paintTutorialOverlay(tutLayer, null, ui, null, false);
+  } else {
     if (!g) {
       ui.view = "home";
       render();
@@ -513,6 +594,8 @@ function render() {
         rich: () => ui.rich,
         plane: () => ui.peekPlane ?? null,
         consecrateCells: () => ui.consecrateCells,
+        tutorialTile: () => Tut.tutorialTileTarget(g, ui),
+        onDraw: () => scheduleTutPaint(),
       });
     } else if (ui.view === "kingdoms" && (ui.kingdomTab || "list") === "map") {
       const polCanvas = document.querySelector("#political-map");
@@ -594,6 +677,7 @@ function render() {
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
     scrollTarget = "";
   }
+  syncTutorial();
 }
 function showSurface(p) {
   const onMap = ui.view === "map";
@@ -727,6 +811,7 @@ function walk(c) {
       setCell(W.party(g));
       stepTutorial("move");
     }
+    if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "move");
     persist();
   } else setCell(c);
   if (r[lang]) msg(r[lang]);
@@ -775,7 +860,7 @@ function act(key, confirmed = false) {
     modal("leaveWorld");
     return;
   }
-  if (key === "end" && !S.writeSlot(g, "previous"))
+  if (key === "end" && !Tut.isTutorial(g) && !S.writeSlot(g, "previous"))
     msg(
       t("Не удалось записать копию дня.", "Could not save the day checkpoint."),
     );
@@ -832,6 +917,7 @@ function act(key, confirmed = false) {
     );
   }
   if (r.firstPathChoice) g.pathChoiceSeen = true;
+  if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, key);
   persist();
   if (r.jump || r.collapsed || ui.view === "magic") render();
   else updateMap(key);
@@ -1097,6 +1183,7 @@ function finishBattle() {
   if (g.leaderTut?.seenBattle) g.leaderTut.done = true;
   ui.view = "map";
   setCell(p, true);
+  if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "battle");
   persist();
   render();
   modal("result");
@@ -1316,7 +1403,37 @@ function drawDialog() {
         btn("close",t("К карте","View map"),"map","primary");
       break;
     }
+    case "tutChapters":
+      title = t("Главы туториала", "Tutorial chapters");
+      body = Tut.tutorialChaptersDialog(g);
+      break;
     case "pause": {
+      if (Tut.isTutorial(g)) {
+        const prog = Tut.tutorialProgress(g);
+        title = t("Меню туториала", "Tutorial menu");
+        body =
+          '<div class="pause-info">' +
+          icon("book") +
+          t("Глава ", "Chapter ") +
+          ((prog?.chapter ?? 0) + 1) +
+          "/" +
+          (prog?.chapters ?? 4) +
+          " · " +
+          t("День ", "Day ") +
+          g.day +
+          langs() +
+          '</div><div class="menu-list">' +
+          btn("close", t("Вернуться в обучение", "Return to tutorial"), "play", "primary") +
+          btn("tut:chapters", t("Выбор главы", "Choose chapter"), "book", "soft") +
+          btn("tut:restartChapter", t("Повторить текущую главу", "Restart current chapter"), "undo", "soft") +
+          btn("tut:finishStart", t("Начать настоящую игру", "Start real game"), "swords", "soft") +
+          btn("guide", t("Полевой справочник", "Field guide"), "book", "soft") +
+          btn("settings", t("Настройки", "Settings"), "gear", "soft") +
+          btn("tut:exitHome", t("Главный экран", "Title screen"), "compass", "soft") +
+          btn("tut:resetAll", t("Сбросить туториал", "Reset tutorial"), "undo", "danger") +
+          "</div>";
+        break;
+      }
       title = t("Меню экспедиции", "Expedition menu");
       const prev = S.readSlot("previous");
       body =
@@ -2198,12 +2315,14 @@ function drawDialog() {
       : 0;
   dialog.dataset.view = m;
   dialog.className = m === "worldMap" ? "wide world-map-dialog" : wide ? "wide" : "";
+  const tutBanner = Tut.tutorialDialogBanner(g, ui);
   const headAndBody =
     '<div class="dialog-head"><h2 id="dialog-title">' +
     title +
     "</h2>" +
     ib("close", t("Закрыть", "Close"), "cross") +
     '</div><div class="dialog-body">' +
+    tutBanner +
     body +
     "</div>";
   dialog.innerHTML =
@@ -2233,6 +2352,7 @@ function drawDialog() {
       });
     }
   }
+  scheduleTutPaint();
 }
 // Guidance only changes the view and keyboard focus. It never executes the suggested order.
 function pointToGoal() {
@@ -2339,6 +2459,7 @@ function action(value) {
       return;
     }
     g = pendingSave.current;
+    S.markOnboarded();
     pendingSave = null;
     close();
     ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null,openArmies:new Set()};
@@ -2385,10 +2506,78 @@ function action(value) {
     modal("guide");
     return;
   }
+  if (key === "tutorial") {
+    enterTutorial(null);
+    return;
+  }
+  if (key === "tut") {
+    if (arg === "next" || arg === "skip") {
+      if (Tut.isTutorial(g)) {
+        const curId = Tut.currentStep(g)?.id;
+        Tut.advanceTutorialStep(g, ui);
+        if (g.tut?.done) S.markOnboarded();
+        S.writeSlot(g, "tutorial");
+        if (curId === "ch4_smithy" && dialog.open) close();
+        if (dialog.open) drawDialog();
+        else {
+          redrawMap();
+          scheduleTutPaint();
+        }
+      }
+      return;
+    }
+    if (arg === "chapters") {
+      modal("tutChapters");
+      return;
+    }
+    if (arg === "chapter") {
+      const chIdx = Number(extra);
+      if (Number.isInteger(chIdx)) enterTutorial(chIdx);
+      return;
+    }
+    if (arg === "restartChapter") {
+      const chIdx = Tut.currentStep(g)?.chapter ?? 0;
+      enterTutorial(chIdx);
+      return;
+    }
+    if (arg === "resetAll") {
+      S.clearTutorialSlot();
+      enterTutorial(0);
+      return;
+    }
+    if (arg === "exitHome") {
+      exitTutorialToHome();
+      return;
+    }
+    if (arg === "finishStart") {
+      S.markOnboarded();
+      if (Tut.isTutorial(g)) S.writeSlot(g, "tutorial");
+      close();
+      disposeMap();
+      const existing = S.readSlot() || S.readSlot("previous");
+      g = existing || W.newGame();
+      if (!existing) S.writeSlot(g);
+      ui.full = false;
+      ui.pane = null;
+      ui.rates = false;
+      ui.heroesOpen = false;
+      ui.buildMenu = false;
+      ui.roads = false;
+      ui.cell = null;
+      ui.auto = false;
+      navigation(g.battle ? "battle" : "map");
+      return;
+    }
+    return;
+  }
   if (key === "start") {
+    S.markOnboarded();
     ui.full = false;
     ui.pane = null;
     ui.rates = false;
+    if (Tut.isTutorial(g)) {
+      g = S.readSlot() || S.readSlot("previous");
+    }
     if (!g) {
       g = W.newGame();
       persist();
@@ -2611,6 +2800,10 @@ function action(value) {
       }
       return;
     case "home":
+      if (Tut.isTutorial(g)) {
+        exitTutorialToHome();
+        return;
+      }
       persist();
       navigation("home");
       return;
@@ -3826,6 +4019,10 @@ function action(value) {
       const changed=handleForge(g,ui,arg,extra);
       if (changed) {
         if (arg==="equip") stepTutorial("upgradeGear");
+        if (Tut.isTutorial(g)) {
+          Tut.syncTutorialWorld(g, ui, "forge:" + arg);
+          if (Tut.currentStep(g)?.mode === "finish" && ui.modal === "forge") close();
+        }
         persist();
         render();
       } else if (!updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
@@ -4490,7 +4687,10 @@ function placeWindows() {
       Math.max(0, Math.min(maxH - win.offsetHeight, state.y)) + "px";
   }
 }
-window.addEventListener("resize", placeWindows);
+window.addEventListener("resize", () => {
+  placeWindows();
+  scheduleTutPaint();
+});
 let drag = null,
   skipClick = false;
 document.addEventListener("pointerdown", (e) => {

@@ -1142,6 +1142,10 @@ export function guideSnapshot(g) {
   };
 }
 export function mission(g, ui, plan) {
+  if (g?.tutorialWorld) {
+    ui.path = [];
+    return "";
+  }
   const j = progress(g);
   if (j.off) {
     ui.path = [];

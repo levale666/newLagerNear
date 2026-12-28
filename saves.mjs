@@ -7,6 +7,8 @@ const stem = "wayfarers.expedition.";
 export const keys = {
   now: stem + "current",
   previous: stem + "previous",
+  tutorial: stem + "tutorial",
+  onboarded: stem + "onboarded",
   lang: stem + "language",
 };
 const IDB_NAME = "wayfarers.saves";
@@ -20,9 +22,9 @@ let idb = null;
 let storageMode = "local";
 let idbQueue = Promise.resolve();
 let lastStorageError = null;
-const cache = { now: null, previous: null };
-const storedBytes = { now: 0, previous: 0 };
-const rawBytes = { now: 0, previous: 0 };
+const cache = { now: null, previous: null, tutorial: null };
+const storedBytes = { now: 0, previous: 0, tutorial: 0 };
+const rawBytes = { now: 0, previous: 0, tutorial: 0 };
 
 function packSite(s) {
   if (!s || s.type !== "city") return s;
@@ -146,7 +148,8 @@ function serializeSlot(g) {
 function unpackGame(raw) {
   if (!raw || typeof raw !== "object" || !raw.packed) return raw;
   const sz = raw.size ?? SIZE;
-  if (!Number.isInteger(sz) || sz < 50 || sz > 150) return null;
+  const validTutSize = !!raw.tutorialWorld && sz === 20;
+  if (!Number.isInteger(sz) || (!validTutSize && (sz < 50 || sz > 150))) return null;
   const n = sz * sz;
   const out = { ...raw };
   delete out.packed;
@@ -254,20 +257,25 @@ export async function initStorage() {
   }
   try {
     idb = await openIdb();
-    const [recNow, recPrev] = await Promise.all([
+    const [recNow, recPrev, recTut] = await Promise.all([
       idbGet(idb, "now"),
       idbGet(idb, "previous"),
+      idbGet(idb, "tutorial"),
     ]);
-    const [uNow, uPrev] = await Promise.all([
+    const [uNow, uPrev, uTut] = await Promise.all([
       decompressRecord(recNow),
       decompressRecord(recPrev),
+      decompressRecord(recTut),
     ]);
     cache.now = uNow.text;
     cache.previous = uPrev.text;
+    cache.tutorial = uTut.text;
     storedBytes.now = uNow.bytes;
     storedBytes.previous = uPrev.bytes;
+    storedBytes.tutorial = uTut.bytes;
     rawBytes.now = uNow.raw;
     rawBytes.previous = uPrev.raw;
+    rawBytes.tutorial = uTut.raw;
     storageMode = "idb";
     return storageMode;
   } catch (err) {
@@ -357,6 +365,19 @@ export function writeLanguage(v) {
     localStorage.setItem(keys.lang, v);
   } catch {}
 }
+export function isFirstLaunch() {
+  if (readSlot("now") || readSlot("previous")) return false;
+  try {
+    return localStorage.getItem(keys.onboarded) !== "1";
+  } catch {
+    return true;
+  }
+}
+export function markOnboarded() {
+  try {
+    localStorage.setItem(keys.onboarded, "1");
+  } catch {}
+}
 function validGhosts(world, size) {
   if (world?.ghosts === undefined) return true;
   const ids = new Set(), tiles = new Set();
@@ -376,7 +397,10 @@ function validGhosts(world, size) {
 export function validSave(g) {
   return (
     !!g &&
-    (g.size === undefined || (Number.isInteger(g.size) && g.size >= 50 && g.size <= 150)) &&
+    (g.size === undefined ||
+      (Number.isInteger(g.size) &&
+        ((g.tutorialWorld === true && g.size === 20) ||
+          (g.size >= 50 && g.size <= 150)))) &&
     g.schemaVersion === SCHEMA &&
     typeof g.version === "string" && /^0\.\d+[a-z]{0,2}$/.test(g.version) &&
     Number.isInteger(g.day) &&
@@ -702,6 +726,27 @@ export function installSave({current,previous}) {
     return true;
   } catch { return false; }
 }
+export function clearTutorialSlot() {
+  try {
+    cache.tutorial = null;
+    storedBytes.tutorial = 0;
+    rawBytes.tutorial = 0;
+    pendingIdb.delete("tutorial");
+    if (storageMode === "idb" && idb) {
+      idbQueue = idbQueue
+        .then(() => idbPutMany(idb, [["tutorial", null]]))
+        .catch((err) => {
+          lastStorageError = String(err?.message || err);
+        });
+    }
+    try {
+      localStorage.removeItem(keys.tutorial);
+    } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function clearSlots() {
   try {
     cache.now = null;
@@ -715,9 +760,10 @@ export function clearSlots() {
         clearTimeout(idbFlushTimer);
         idbFlushTimer = 0;
       }
-      pendingIdb.clear();
+      pendingIdb.delete("now");
+      pendingIdb.delete("previous");
       idbQueue = idbQueue
-        .then(() => idbClear(idb))
+        .then(() => idbPutMany(idb, [["now", null], ["previous", null]]))
         .catch((err) => {
           lastStorageError = String(err?.message || err);
         });

@@ -46,8 +46,22 @@ const SPLASHES = [
 ];
 const splashArt = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
 export const role = (h) => roleName(h.weapon.equipmentClass, lang);
-export function home(g) {
-  const active = g && g.version === W.VERSION;
+export function home(g, opts = {}) {
+  const active = g && g.version === W.VERSION && !g.tutorialWorld;
+  const firstLaunch = !!opts.firstLaunch;
+  const tutProg = opts.tutorialProgress || null;
+  const tutLabel =
+    t("Туториал", "Tutorial") +
+    (firstLaunch
+      ? ' <span class="rec-badge">' + t("Рекомендовано", "Recommended") + "</span>"
+      : tutProg && !tutProg.done
+        ? ' <span class="tut-resume-badge">' +
+          t("Гл. ", "Ch. ") +
+          (tutProg.chapter + 1) +
+          "/" +
+          tutProg.chapters +
+          "</span>"
+        : "");
   return (
     '<main class="splash"><img class="splash-art" src="' +
     splashArt +
@@ -83,7 +97,12 @@ export function home(g) {
       "swords",
       active ? "launch-btn" : "start-btn",
     ) +
-    btn("guide", t("Туториал", "Tutorial"), "book", "launch-btn") +
+    btn(
+      "tutorial",
+      tutLabel,
+      "book",
+      "launch-btn" + (firstLaunch ? " launch-btn-rec" : ""),
+    ) +
     btn("settings", t("Настройки", "Settings"), "gear", "launch-btn") +
     "</div>" +
     (active
@@ -171,7 +190,7 @@ export function shell(g, ui, body) {
       );
     })() +
     '</nav><div class="game-tools">' +
-    (!battle
+    (!battle && !g.tutorialWorld
       ? ib("next", t("Что делать дальше?", "What should I do next?"), "compass")
       : "") +
     ib("guide", t("Справочник", "Field guide"), "book") +
@@ -397,7 +416,7 @@ export const cityAt = (g) => {
 };
 export const partySelector = T.companies;
 export function tutorial(g) {
-  return g.journey?.off
+  return g.journey?.off || g.tutorialWorld
     ? ""
     : '<div class="way-link">' +
         btn(

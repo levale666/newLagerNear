@@ -500,6 +500,9 @@ export function renderWorldOverview(targetCanvas) {
 export function jumpCamera(x, y) {
   live?.jumpTo?.(x, y);
 }
+export function tileScreenRect(x, y) {
+  return live?.tileRect?.(x, y) || null;
+}
 export function setInspect(cell) {
   selected = cell;
 }
@@ -2620,6 +2623,23 @@ export function mountMap(canvas, g, events) {
       }
       ctx.restore();
     }
+    const tt = events.tutorialTile?.();
+    if (tt && valid(tt.x, tt.y, g)) {
+      const tx = sx(tt.x),
+        ty = sy(tt.y);
+      const pad = Math.max(2, z * 0.06);
+      ctx.save();
+      ctx.shadowColor = "rgba(255, 200, 62, 0.9)";
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = "#ffe280";
+      ctx.lineWidth = Math.max(2.5, z * 0.055);
+      ctx.fillStyle = "rgba(255, 214, 96, 0.16)";
+      ctx.beginPath();
+      ctx.roundRect(tx - z / 2 + pad, ty - z / 2 + pad, z - pad * 2, z - pad * 2, Math.min(10, z * 0.14));
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     const layer = canvas.parentElement.querySelector('[data-act="map:layer"]');
     const pressed = String(mode === "veil");
     if (layer && layer.getAttribute("aria-pressed") !== pressed)
@@ -2630,6 +2650,7 @@ export function mountMap(canvas, g, events) {
       planeBtn.setAttribute("aria-pressed", planePressed);
     overview();
     scaleLabel();
+    events.onDraw?.();
   }
   function resize() {
     const r = syncRect();
@@ -2753,6 +2774,21 @@ export function mountMap(canvas, g, events) {
     drawOverview: overview,
     drawOverviewTo,
     jumpTo,
+    tileRect: (x, y) => {
+      const r = canvas.getBoundingClientRect();
+      const z = camera.z || 64;
+      if (!r.width || !r.height) return null;
+      const cx = r.left + r.width / 2 + (x - camera.x) * z;
+      const cy = r.top + r.height / 2 + (y - camera.y) * z;
+      return {
+        left: cx - z / 2,
+        top: cy - z / 2,
+        right: cx + z / 2,
+        bottom: cy + z / 2,
+        width: z,
+        height: z,
+      };
+    },
     settle: travel.finish,
     invalidate: () => {
       if (!threaded || !landJobs.available) resetLand();
