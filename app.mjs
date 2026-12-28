@@ -3072,17 +3072,6 @@ function action(value) {
             ? W.setOnlyMapLayer(arg)
             : W.setAllMapLayers(key === "mapLayersAll");
       redrawOverview();
-      const bar = document.querySelector(".mini-bar");
-      if (bar) {
-        const filt = W.hasCustomMapLayers();
-        bar.classList.toggle("is-filtered", filt);
-        const dot = bar.querySelector(".mini-filter-dot");
-        if (filt && !dot) {
-          bar.querySelector("span")?.insertAdjacentHTML("beforeend", ' <i class="mini-filter-dot" aria-hidden="true"></i>');
-        } else if (!filt && dot) {
-          dot.remove();
-        }
-      }
       if (ui.modal === "worldMap") {
         for (const cb of dialog.querySelectorAll('input[type="checkbox"][data-act^="mapLayer:"]')) {
           const key = cb.dataset.act.split(":")[1];

@@ -1329,14 +1329,6 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mini-filter-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #38f8ff;
-  box-shadow: 0 0 6px #38f8ff;
-  flex: none;
-}
 .mini-map {
   display: block;
   width: 100%;

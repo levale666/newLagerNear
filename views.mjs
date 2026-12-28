@@ -1212,13 +1212,10 @@ export function mapView(g, ui, overlay = "", plan) {
     J.mission(g, ui, plan) +
     '<div class="map-compass"><span>N</span>' +
     compassRose() +
-    '</div><div class="mini-dock"><button type="button" class="mini-bar' +
-    (W.hasCustomMapLayers() ? " is-filtered" : "") +
-    '" data-act="openWorldMap" title="' +
+    '</div><div class="mini-dock"><button type="button" class="mini-bar" data-act="openWorldMap" title="' +
     esc(t("Открыть карту мира и фильтры слоёв", "Open full-screen world map & layer filters")) +
     '"><span>' +
     t("Карта мира", "World map") +
-    (W.hasCustomMapLayers() ? ' <i class="mini-filter-dot" aria-hidden="true"></i>' : "") +
     "</span>" +
     icon("fit", 14) +
     '</button><canvas class="mini-map" width="200" height="200" aria-label="' +
