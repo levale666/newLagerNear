@@ -63,7 +63,9 @@ export function home(g) {
         ((i * 1.61) % 11) +
         's"></i>',
     ).join("") +
-    '</div><div class="splash-frame"><header class="launch-head"><div class="launch-tools">' +
+    '</div><div class="splash-frame"><header class="launch-head"><span class="version">v' +
+    W.VERSION +
+    '</span><div class="launch-tools">' +
     langs() +
     '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
     compassRose() +
@@ -81,7 +83,7 @@ export function home(g) {
       "swords",
       active ? "launch-btn" : "start-btn",
     ) +
-    btn("guide", t("Обучение", "Tutorial"), "book", "launch-btn") +
+    btn("guide", t("Туториал", "Tutorial"), "book", "launch-btn") +
     btn("settings", t("Настройки", "Settings"), "gear", "launch-btn") +
     "</div>" +
     (active
@@ -94,9 +96,7 @@ export function home(g) {
         W.worldNumber(g) +
         "</div>"
       : "") +
-    '</section><footer class="launch-foot"><span class="version">v' +
-    W.VERSION +
-    "</span></footer></div></main>"
+    "</section></div></main>"
   );
 }
 export function shell(g, ui, body) {
