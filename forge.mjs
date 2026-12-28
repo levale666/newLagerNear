@@ -629,8 +629,8 @@ function storageBatch(list, rule) {
   return { candidates, items, gain: items.reduce((sum, i) => sum + I.salvage(i), 0) };
 }
 
-function storagePanel(u, list) {
-  const rule = u.recycle, { candidates, items, gain } = storageBatch(list, rule);
+function storageRulesHtml(u, items, gain) {
+  const rule = u.recycle;
   const confirming = u.confirm === "storeBulk";
   return `<div class="ig-rules">
     <div class="ig-line">${t("Отметить тиры", "Mark tiers")}${[0, 1, 2, 3, 4, 5].map(n =>
@@ -641,13 +641,54 @@ function storagePanel(u, list) {
       <small>${confirming ? t("Выбранные вещи исчезнут навсегда.", "Selected items will be permanently removed.") :
         t("Нажмите на предмет ниже, чтобы оставить его. Вещи с замком не затрагиваются.", "Click an item below to keep it. Locked items are never touched.")}</small>
     </div>
-  </div>
+  </div>`;
+}
+
+function storagePanel(u, list) {
+  const rule = u.recycle, { candidates, items, gain } = storageBatch(list, rule);
+  return `${storageRulesHtml(u, items, gain)}
   <div class="ig-grid ig-view-${u.view || "full"}">${candidates.map(i => {
     const on = !rule.keep.has(i.id);
     return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:keep:${i.id}" title="${itemTip(i)}">
       <b>${on ? t("✓ В утиль", "✓ Recycle") : t("Останется", "Keeping")}</b>${card(i)}</button>`;
   }).join("")}</div>
   ${candidates.length ? "" : '<p class="ig-empty">' + (rule.tier ? t("Нет вещей без замка по этому фильтру.", "No unlocked items match this filter.") : t("Выберите тир выше, чтобы отметить вещи на утилизацию.", "Choose a tier above to mark items for recycling.")) + "</p>"}`;
+}
+
+function reforgeBoxHtml(current, picks, u) {
+  const nextTier = current.tier + 1;
+  const batches = Math.floor(current.items.length / 3);
+  const chosenItems = picks.map(id => current.items.find(q => q.id === id)).filter(Boolean);
+  const sameKind = chosenItems.length === 3 && chosenItems.every(q => q.equipmentClass === chosenItems[0].equipmentClass);
+  const outcomeHint = chosenItems.length === 3
+    ? (sameKind
+        ? t("Гарантированно: ", "Guaranteed: ") + title(I.type(chosenItems[0])) + " · T" + nextTier
+        : t("Случайный вид из выбранных трёх · T", "Random type from the 3 chosen · T") + nextTier)
+    : t("Выберите ровно 3 предмета ниже (выбрано ", "Choose exactly 3 items below (selected ") + picks.length + "/3).";
+  const needConfirm = current.tier >= 4;
+  const confirmingOne = needConfirm && u.confirm === "reforge";
+  const confirmingAll = needConfirm && u.confirm === "reforgeAll";
+  return `<div class="ig-rules ig-reforge-box">
+    <div class="ig-line">
+      <b>3 × ${slotName(current.slot)} · T${current.tier} (${tier(current.tier)}) → 1 × T${nextTier} (${tier(nextTier)})</b>
+    </div>
+    <div class="ig-line">
+      ${confirmingOne || confirmingAll ? button("cancel", t("Отмена", "Cancel")) : ""}
+      ${!confirmingAll
+        ? button(needConfirm && !confirmingOne ? "ask:reforge" : "reforge",
+            (confirmingOne ? t("Подтвердить объединение", "Confirm promotion") : t("Повысить тир", "Promote tier")) + " · " + t("Бесплатно", "Free"),
+            "hammer", picks.length === 3, confirmingOne ? "danger" : "primary")
+        : ""}
+      ${!confirmingOne && batches >= 1
+        ? button(needConfirm && !confirmingAll ? "ask:reforgeAll" : "reforgeAll",
+            confirmingAll
+              ? t("Подтвердить все в категории (×", "Confirm all in category (×") + batches + ")"
+              : t("Повысить тир для всех в категории (×", "Promote all in category (×") + batches + ")",
+            "hammer", batches >= 1, confirmingAll ? "danger" : "soft")
+        : ""}
+      <small>${outcomeHint}</small>
+    </div>
+  </div>`;
 }
 
 function reforgePanel(g, u) {
@@ -673,50 +714,18 @@ function reforgePanel(g, u) {
       "Combine 3 unlocked weapons or 3 armours of the same tier (T1–T4) into 1 next-tier item — free. Three of the same type guarantee that type; mixed inputs pick among the three. Result goes to Storage.",
     )}</small></div><p class="ig-empty">${t("Пока нет троек для повышения тира.", "No sets of 3 available to promote.")}</p>`;
   }
-  const nextTier = current.tier + 1;
-  const batches = Math.floor(current.items.length / 3);
-  const chosenItems = picks.map(id => current.items.find(q => q.id === id)).filter(Boolean);
-  const sameKind = chosenItems.length === 3 && chosenItems.every(q => q.equipmentClass === chosenItems[0].equipmentClass);
-  const outcomeHint = chosenItems.length === 3
-    ? (sameKind
-        ? t("Гарантированно: ", "Guaranteed: ") + title(I.type(chosenItems[0])) + " · T" + nextTier
-        : t("Случайный вид из выбранных трёх · T", "Random type from the 3 chosen · T") + nextTier)
-    : t("Выберите ровно 3 предмета ниже (выбрано ", "Choose exactly 3 items below (selected ") + picks.length + "/3).";
-  const needConfirm = current.tier >= 4;
-  const confirmingOne = needConfirm && u.confirm === "reforge";
-  const confirmingAll = needConfirm && u.confirm === "reforgeAll";
   return `${resultBox}
   <div class="ig-reforge-groups">${groups.map(gr => `
     <button class="ig-chip ig-reforge-group tier-${gr.tier + 1}" data-act="ig:reforgeGroup:${gr.key}" aria-pressed="${gr === current}">
       <b>${slotName(gr.slot)} · T${gr.tier} → T${gr.tier + 1}</b>
       <span>${t("Доступно ×", "Available ×")}${gr.items.length} · ${t("Бесплатно", "Free")}</span>
     </button>`).join("")}</div>
-  <div class="ig-rules ig-reforge-box">
-    <div class="ig-line">
-      <b>3 × ${slotName(current.slot)} · T${current.tier} (${tier(current.tier)}) → 1 × T${nextTier} (${tier(nextTier)})</b>
-    </div>
-    <div class="ig-line">
-      ${confirmingOne || confirmingAll ? button("cancel", t("Отмена", "Cancel")) : ""}
-      ${!confirmingAll
-        ? button(needConfirm && !confirmingOne ? "ask:reforge" : "reforge",
-            (confirmingOne ? t("Подтвердить объединение", "Confirm promotion") : t("Повысить тир", "Promote tier")) + " · " + t("Бесплатно", "Free"),
-            "hammer", picks.length === 3, confirmingOne ? "danger" : "primary")
-        : ""}
-      ${!confirmingOne && batches >= 1
-        ? button(needConfirm && !confirmingAll ? "ask:reforgeAll" : "reforgeAll",
-            confirmingAll
-              ? t("Подтвердить все в категории (×", "Confirm all in category (×") + batches + ")"
-              : t("Повысить тир для всех в категории (×", "Promote all in category (×") + batches + ")",
-            "hammer", batches >= 1, confirmingAll ? "danger" : "soft")
-        : ""}
-      <small>${outcomeHint}</small>
-    </div>
-  </div>
+  ${reforgeBoxHtml(current, picks, u)}
   <div class="ig-grid ig-view-${u.view || "full"}">${current.items.map(q => {
     const on = picks.includes(q.id);
     const origin = g.forge.store.includes(q) ? t("Хранилище", "Storage") : t("Кузня", "Smithy");
     return `<button class="ig-item ig-batch" aria-pressed="${on}" data-act="ig:reforgePick:${q.id}" title="${itemTip(q)}">
-      <b>${on ? t("✓ В объединение", "✓ Selected") : t("Останется", "Keeping")} · ${origin}</b>${card(q)}</button>`;
+      <b><span>${on ? t("✓ В объединение", "✓ Selected") : t("Останется", "Keeping")}</span> · ${origin}</b>${card(q)}</button>`;
   }).join("")}</div>`;
 }
 
@@ -780,6 +789,28 @@ function sellPool(g, u) {
   return { unlocked, byKind, filteredList };
 }
 
+function sellActionsHtml(u, filteredCount, pickedCount, pickedGold) {
+  const confirming = u.confirm === "sellExec";
+  return `<div class="ig-sell-actions">
+        <div class="ig-line">
+          ${button("sellSelectAll", t("Выбрать все по фильтру", "Select all filtered") + " (" + filteredCount + ")", "check", filteredCount > 0, "soft")}
+          ${button("sellClear", t("Снять выбор", "Clear selection"), "cross", pickedCount > 0, "soft")}
+        </div>
+        <div class="ig-line ig-sell-commit">
+          <span class="ig-sell-summary">${t("Выбрано: ", "Selected: ")}<b>${pickedCount}</b> · <b>${gold(pickedGold)}</b></span>
+          ${confirming ? button("cancel", t("Отмена", "Cancel")) : ""}
+          ${button(
+            confirming ? "sellExec" : "ask:sellExec",
+            (confirming ? t("Подтвердить продажу", "Confirm sale") : t("Продать выбранное", "Sell selected")) +
+              " (" + pickedCount + ")",
+            "coins",
+            pickedCount > 0,
+            confirming ? "danger" : "primary",
+          )}
+        </div>
+      </div>`;
+}
+
 function massSellPanel(g, u) {
   const f = g.forge;
   const s = ensureSellState(u);
@@ -803,7 +834,6 @@ function massSellPanel(g, u) {
       pickedGold += I.salvage(q);
     }
   }
-  const confirming = u.confirm === "sellExec";
   const viewMode = VIEW_MODES.includes(u.view) ? u.view : "compact";
   const kinds = [t("Все", "All"), t("Оружие", "Weapons"), t("Броня", "Armour"), ...[1, 2, 3, 4, 5, 6].map(title)];
   const soldBanner = s.lastSold
@@ -851,24 +881,7 @@ function massSellPanel(g, u) {
           .map((k, n) => chip("kind:" + k, kinds[n], (u.kind || "") === k))
           .join("")}
       </div>
-      <div class="ig-sell-actions">
-        <div class="ig-line">
-          ${button("sellSelectAll", t("Выбрать все по фильтру", "Select all filtered") + " (" + filteredList.length + ")", "check", filteredList.length > 0, "soft")}
-          ${button("sellClear", t("Снять выбор", "Clear selection"), "cross", pickedCount > 0, "soft")}
-        </div>
-        <div class="ig-line ig-sell-commit">
-          <span class="ig-sell-summary">${t("Выбрано: ", "Selected: ")}<b>${pickedCount}</b> · <b>${gold(pickedGold)}</b></span>
-          ${confirming ? button("cancel", t("Отмена", "Cancel")) : ""}
-          ${button(
-            confirming ? "sellExec" : "ask:sellExec",
-            (confirming ? t("Подтвердить продажу", "Confirm sale") : t("Продать выбранное", "Sell selected")) +
-              " (" + pickedCount + ")",
-            "coins",
-            pickedCount > 0,
-            confirming ? "danger" : "primary",
-          )}
-        </div>
-      </div>
+      ${sellActionsHtml(u, filteredList.length, pickedCount, pickedGold)}
       <small class="ig-sell-note">${
         s.lowT5
           ? t(
@@ -899,9 +912,92 @@ function massSellPanel(g, u) {
 }
 
 // A selection never changes the order, contents or filters of a normal grid.
-// Keep the cards and company list mounted, including keyboard focus.
+// Keep the cards and company list mounted, including keyboard focus and scroll position.
 export function updateForgeSelection(dialog, g, u, cmd) {
-  if (u.tab === "work" || u.tab === "sell" || u.tab === "demon" || u.tab === "sacred" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
+  if (u.tab === "demon" || u.tab === "sacred") return false;
+  // Workshop Merge (2 -> 1): update only .ig-work in-place so .dialog-body never loses scrollTop
+  if (u.tab === "work" && (u.workMode || "reforge") === "merge") {
+    if (!["pick", "pickEffect", "ask", "cancel"].includes(cmd)) return false;
+    const work = dialog.querySelector(".ig-work");
+    const i = find(g, u.selected);
+    if (!work || !I.craftable(i)) return false;
+    work.outerHTML = mergePanel(g, u, i);
+    return true;
+  }
+  // Workshop Reforge (3 -> 1): keep .ig-grid mounted so content-visibility cards never jump scroll
+  if (u.tab === "work" && (u.workMode || "reforge") === "reforge") {
+    if (!["reforgePick", "ask", "cancel"].includes(cmd)) return false;
+    const grid = dialog.querySelector(".ig-grid");
+    const box = dialog.querySelector(".ig-reforge-box");
+    const groups = reforgeGroups(g, u.kind);
+    const current = activeReforgeGroup(groups, u);
+    if (!grid || !box || !current) return false;
+    const picks = reforgePicksFor(u, current);
+    const pickSet = new Set(picks);
+    const lblOn = t("✓ В объединение", "✓ Selected");
+    const lblOff = t("Останется", "Keeping");
+    for (const btn of grid.querySelectorAll('[data-act^="ig:reforgePick:"]')) {
+      const id = Number(btn.dataset.act.split(":")[2]);
+      const on = pickSet.has(id);
+      btn.setAttribute("aria-pressed", String(on));
+      const sp = btn.querySelector("b > span");
+      if (sp) sp.textContent = on ? lblOn : lblOff;
+    }
+    box.outerHTML = reforgeBoxHtml(current, picks, u);
+    return true;
+  }
+  // Mass Sell: keep .ig-grid mounted on card toggle / select-all / clear / confirm
+  if (u.tab === "sell") {
+    if (!["sellToggle", "sellSelectAll", "sellClear", "ask", "cancel"].includes(cmd)) return false;
+    const grid = dialog.querySelector(".ig-grid");
+    const actions = dialog.querySelector(".ig-sell-actions");
+    if (!grid || !actions) return false;
+    const f = g.forge;
+    const s = ensureSellState(u);
+    const { filteredList } = sellPool(g, u);
+    let pickedCount = 0, pickedGold = 0;
+    for (const q of [...f.pile, ...f.store]) {
+      if (!q.locked && s.picked.has(q.id)) {
+        pickedCount++;
+        pickedGold += I.salvage(q);
+      }
+    }
+    const lblOn = t("✓ Продать", "✓ Sell");
+    const lblOff = t("Оставить", "Keep");
+    for (const btn of grid.querySelectorAll('[data-act^="ig:sellToggle:"]')) {
+      const id = Number(btn.dataset.act.split(":")[2]);
+      const on = s.picked.has(id);
+      btn.setAttribute("aria-pressed", String(on));
+      const sp = btn.querySelector(".ig-sell-head > span");
+      if (sp) sp.textContent = on ? lblOn : lblOff;
+    }
+    dialog.querySelector(".ig-sell-sold")?.remove();
+    actions.outerHTML = sellActionsHtml(u, filteredList.length, pickedCount, pickedGold);
+    return true;
+  }
+  // Storage Recycle: keep .ig-grid mounted on card keep toggle / confirm
+  if (u.tab === "store" && u.recycle) {
+    if (!["keep", "ask", "cancel"].includes(cmd)) return false;
+    const grid = dialog.querySelector(".ig-grid");
+    const rules = dialog.querySelector(".ig-rules");
+    if (!grid || !rules) return false;
+    const h = selectedHero(g, u);
+    const list = filtered(g, u, h);
+    const { items, gain } = storageBatch(list, u.recycle);
+    const keepSet = u.recycle.keep;
+    const lblOn = t("✓ В утиль", "✓ Recycle");
+    const lblOff = t("Останется", "Keeping");
+    for (const btn of grid.querySelectorAll('[data-act^="ig:keep:"]')) {
+      const id = Number(btn.dataset.act.split(":")[2]);
+      const on = !keepSet.has(id);
+      btn.setAttribute("aria-pressed", String(on));
+      const b = btn.querySelector(":scope > b");
+      if (b) b.textContent = on ? lblOn : lblOff;
+    }
+    rules.outerHTML = storageRulesHtml(u, items, gain);
+    return true;
+  }
+  if (u.tab === "work" || u.recycle || !["item", "ask", "cancel"].includes(cmd)) return false;
   if (u.confirm === "bulk" || dialog.querySelector('[data-act="ig:bulk"]')) return false;
   const grid = dialog.querySelector(".ig-grid");
   const filters = dialog.querySelector(".ig-filters");
