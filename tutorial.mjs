@@ -1369,9 +1369,6 @@ export function tutorialDialogBanner(g, ui) {
     '<div class="tut-dialog-banner">' +
     '<div class="tut-db-head">' +
     `<span class="tut-pill">${esc(ch[lang === "ru" ? "shortRu" : "shortEn"])} · ${g.tut.step + 1}/${STEPS.length}</span>` +
-    (step.mode === "action" && !step.noDialogSkip
-      ? `<button type="button" class="tut-skip-mini" data-act="tut:skip">${t("Пропустить шаг", "Skip step")}</button>`
-      : "") +
     "</div>" +
     `<b>${esc(titleTxt)}</b>` +
     `<p>${esc(bodyTxt)}</p>` +
@@ -1461,9 +1458,7 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
       btn("tut:finishStart", t("Начать новую игру", "Start new game"), "swords", "primary tut-btn-main") +
       btn("tut:exitHome", t("На главный экран", "Title screen"), "compass", "soft tut-btn-sub");
   } else {
-    actionsHtml =
-      `<span class="tut-wait-hint">${icon("compass", 15)} ${t("Выполните подсвеченное действие", "Perform the highlighted action")}</span>` +
-      `<button type="button" class="tut-link-btn" data-act="tut:skip">${t("Пропустить шаг", "Skip step")}</button>`;
+    actionsHtml = `<span class="tut-wait-hint">${icon("compass", 15)} ${t("Выполните подсвеченное действие", "Perform the highlighted action")}</span>`;
   }
 
   const inBattle = !!g.battle;
