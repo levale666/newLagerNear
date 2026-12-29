@@ -62,3 +62,96 @@
     height: 18px;
   }
 }
+
+/* ==================== VISUAL LEADER COMMAND AURA IN BATTLE ==================== */
+.battle-west-hud {
+  position: absolute;
+  bottom: 1.5%;
+  left: 1%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: min(26%, 270px);
+  z-index: 4;
+  pointer-events: auto;
+}
+.leader-aura-badge {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(11, 21, 36, 0.9);
+  border: 1px solid rgba(244, 202, 114, 0.58);
+  box-shadow: 0 6px 18px rgba(4, 10, 20, 0.6);
+  color: #edf3fa;
+  font-size: 0.78rem;
+  line-height: 1.32;
+  backdrop-filter: blur(5px);
+}
+.leader-aura-badge.is-shifted {
+  border-color: rgba(107, 230, 255, 0.72);
+  background: rgba(12, 28, 46, 0.92);
+}
+.leader-aura-badge.is-lost {
+  border-color: rgba(255, 112, 118, 0.78);
+  background: rgba(44, 15, 24, 0.92);
+}
+.la-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+  color: #ffe39b;
+}
+.leader-aura-badge.is-shifted .la-row {
+  color: #9af2ff;
+}
+.leader-aura-badge.is-lost .la-row {
+  color: #ffadb2;
+}
+.la-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #cfe0f2;
+  font-size: 0.74rem;
+}
+.la-stats b {
+  color: #fff4d4;
+}
+.la-stats em {
+  font-style: normal;
+  color: #ffb878;
+}
+.la-hp b {
+  color: #9cf2be;
+}
+.leader-slot-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(244, 202, 114, 0.18);
+  border: 1px solid rgba(244, 202, 114, 0.42);
+  color: #ffe294;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.battle-wounds-inline {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #1e121cee;
+}
+@media (max-width: 850px), (max-height: 570px) {
+  .battle-west-hud {
+    max-width: min(36%, 200px);
+  }
+  .leader-aura-badge {
+    padding: 4px 7px;
+    font-size: 0.68rem;
+  }
+  .la-stats {
+    font-size: 0.66rem;
+  }
+  .leader-slot-tag {
+    display: none;
+  }
+}

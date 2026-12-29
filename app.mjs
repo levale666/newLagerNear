@@ -670,6 +670,7 @@ function render() {
   if (previousView !== ui.view) enterView(screen, ui.view);
   previousView = ui.view;
   if (ui.modal) drawDialog();
+  syncTutorial();
   scheduleCombat();
   if (scrollTarget) {
     document
@@ -677,7 +678,6 @@ function render() {
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
     scrollTarget = "";
   }
-  syncTutorial();
 }
 function showSurface(p) {
   const onMap = ui.view === "map";
@@ -984,6 +984,7 @@ function scheduleCombat() {
     return;
   }
   if (ui.rates) return;
+  if (Tut.isBattlePaused(g)) return;
   if (b.tournament) {
     if (ui.tourPaused || ui.tourForceConfirm) return;
     const wait = nextTurnAt
@@ -2522,6 +2523,7 @@ function action(value) {
         else {
           redrawMap();
           scheduleTutPaint();
+          scheduleCombat();
         }
       }
       return;
@@ -4071,6 +4073,9 @@ function action(value) {
       nextTurnAt = 0;
       battleMarks(b);
       g.battle = b;
+      if (key === "launchBattle" && Tut.isTutorial(g)) {
+        Tut.prepareTutorialBattle(g);
+      }
       ui.rates = false;
       ui.auto = false;
       if (key === "quickBattle") {

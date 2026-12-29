@@ -243,23 +243,27 @@ body:has(#tutorial-layer.tut-layer-active) #toast {
   backdrop-filter: blur(8px);
 }
 .tut-card-battle {
-  width: min(620px, calc(100% - 24px));
-  padding: 8px 13px;
+  width: min(355px, calc(100% - 24px));
+  padding: 11px 13px 10px;
 }
 .tut-card-battle .tut-card-head {
-  margin-bottom: 3px;
+  margin-bottom: 5px;
 }
 .tut-card-battle h3 {
-  font-size: 1.02rem;
-  margin-bottom: 3px;
+  font-size: 1.08rem;
+  margin-bottom: 5px;
 }
 .tut-card-battle .tut-body {
-  font-size: 0.8rem;
-  line-height: 1.32;
-  margin-bottom: 4px;
+  font-size: 0.83rem;
+  line-height: 1.38;
+  margin-bottom: 7px;
 }
 .tut-card-battle .tut-why {
-  display: none;
+  display: block;
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  font-size: 0.77rem;
+  line-height: 1.34;
 }
 .tut-card-finish {
   width: min(480px, calc(100vw - 24px));

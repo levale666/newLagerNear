@@ -1368,6 +1368,11 @@ export function battleView(g, ui) {
             q.maxHp +
             "</small>" +
             meter(q.currentHp, q.maxHp, side === 1 ? "health" : "red") +
+            (q.partyPosition === 5 && side === 1 && !tour
+              ? '<small class="leader-slot-tag" title="' +
+                esc(t("Текущий бонус урона строя с 5-й позиции", "Live formation damage bonus from slot 5")) +
+                '">⚑ +' + H.commandBonus(q) + "% " + t("урон", "dmg") + "</small>"
+              : "") +
             (isHeroSprite ? T.woundBar([q], true) : "") +
             (f
               ? '<small class="gold-text' + (f.counter ? " edge-hit" : "") + '" title="' +
@@ -1553,14 +1558,68 @@ export function battleView(g, ui) {
       : "") +
     line(1) +
     line(666) +
-    '<div class="battle-wounds">' +
-    T.woundBar(b.units.filter((q) => q.groupId === 1)) +
-    "</div>" +
-    (tour
-      ? '<div class="battle-wounds-east">' +
-        T.woundBar(b.units.filter((q) => q.groupId === 666)) +
+    (() => {
+      if (tour) {
+        return (
+          '<div class="battle-wounds">' +
+          T.woundBar(b.units.filter((q) => q.groupId === 1)) +
+          "</div>" +
+          '<div class="battle-wounds-east">' +
+          T.woundBar(b.units.filter((q) => q.groupId === 666)) +
+          "</div>"
+        );
+      }
+      const allies = b.units.filter((q) => q.groupId === 1);
+      const origLeaderId = b.formation?.find(([, pos]) => pos === 5)?.[0];
+      const origLeader = origLeaderId != null ? allies.find((u) => u.id === origLeaderId) : null;
+      const startBonus = origLeader ? H.commandBonus(origLeader) : 0;
+      const curLeader = allies.find((u) => u.partyPosition === 5 && u.currentHp > 0) || null;
+      const liveBonus = curLeader ? H.commandBonus(curLeader) : 0;
+      const changed = startBonus > 0 && curLeader?.id !== origLeaderId;
+      const lost = startBonus > 0 && liveBonus === 0;
+      const auraState = lost ? "is-lost" : changed ? "is-shifted" : "is-active";
+      const auraTip = t(
+        "Бонус Лидера (позиция 5): стартовый бонус HP выдаётся в начале боя и сохраняется всегда. Бонус урона строя пересчитывается по тому, кто сейчас жив на 5-й позиции (при падении падает до 0%).",
+        "Leader aura (slot 5): starting HP bonus is granted at battle start and always kept. Formation damage bonus recalculates dynamically from whoever is alive in slot 5 (drops to 0% if vacant/fallen).",
+      );
+      const auraHtml =
+        startBonus > 0 || liveBonus > 0
+          ? '<div class="leader-aura-badge ' +
+            auraState +
+            '" title="' +
+            esc(auraTip) +
+            '">' +
+            '<div class="la-row"><span class="la-flag">⚑</span><b>' +
+            (lost
+              ? t("Нет Лидера на поз. 5", "Slot 5 Leader lost")
+              : changed
+                ? t("Поз. 5: ", "Slot 5: ") + esc(nm(curLeader).split(" ")[0])
+                : t("Лидер: ", "Leader: ") + esc(nm(curLeader).split(" ")[0])) +
+            "</b></div>" +
+            '<div class="la-stats">' +
+            '<span class="la-dmg">' +
+            t("Урон строя ", "Squad dmg ") +
+            "<b>+" +
+            liveBonus +
+            "%</b>" +
+            (changed || lost ? " <em>(" + t("было ", "was ") + "+" + startBonus + "%)</em>" : "") +
+            "</span>" +
+            '<span class="la-hp">' +
+            t("Стартовое HP ", "Start HP ") +
+            "<b>+" +
+            startBonus +
+            "%</b>" +
+            (changed || lost ? " ✓" : "") +
+            "</span></div></div>"
+          : "";
+      const woundsHtml = T.woundBar(allies);
+      return (
+        '<div class="battle-west-hud">' +
+        auraHtml +
+        (woundsHtml ? '<div class="battle-wounds-inline">' + woundsHtml + "</div>" : "") +
         "</div>"
-      : "") +
+      );
+    })() +
     "</section>" +
     (tut
       ? '<div class="battle-tut"><div><b>' +

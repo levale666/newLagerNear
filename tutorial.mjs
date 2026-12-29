@@ -484,6 +484,106 @@ function hasBattleVictory(g) {
   );
 }
 
+function playerAttackCount(b) {
+  if (!b?.log) return 0;
+  return b.log.filter(
+    (e) =>
+      (e.code === "hit" || e.code === "crit" || e.code === "miss") &&
+      b.units.find((u) => u.id === e.actor)?.groupId === 1,
+  ).length;
+}
+
+function hasPlayerSwap(b) {
+  return !!b?.log?.some(
+    (e) =>
+      e.code === "swap" &&
+      b.units.find((u) => u.id === e.actor)?.groupId === 1,
+  );
+}
+
+function hasPlayerBandage(b) {
+  return !!b?.log?.some(
+    (e) =>
+      e.code === "bandage" &&
+      b.units.find((u) => u.id === e.actor)?.groupId === 1,
+  );
+}
+
+function battleActor(g) {
+  return g?.battle && g.battle.status === "active" ? B.currentUnit(g.battle) : null;
+}
+
+function isPlayerLeaderTurn(g) {
+  const a = battleActor(g);
+  return !!(a && a.groupId === 1 && a.partyPosition === 5);
+}
+
+function isPlayerFrontTurn(g) {
+  const a = battleActor(g);
+  return !!(a && a.groupId === 1 && a.partyPosition >= 1 && a.partyPosition <= 4);
+}
+
+function woundedFrontAlly(b) {
+  if (!b?.units) return null;
+  const front = b.units.filter(
+    (u) => u.groupId === 1 && u.partyPosition >= 1 && u.partyPosition <= 4 && u.currentHp > 0,
+  );
+  const wounded = front
+    .filter((u) => u.currentHp < u.maxHp)
+    .sort((a, c) => a.currentHp / a.maxHp - c.currentHp / c.maxHp);
+  return wounded[0] || front[0] || null;
+}
+
+function pickPreferredEnemySelector(g) {
+  const b = g?.battle;
+  const actor = battleActor(g);
+  if (!b || !actor || actor.groupId !== 1 || actor.partyPosition === 5) {
+    return ".battle-line.east .combatant.targetable";
+  }
+  const enemies = B.allowedTargets(b, "attack");
+  const counter = enemies.find((e) => B.forecast(b, actor, e).counter);
+  const chosen = counter || enemies[0];
+  return chosen
+    ? `.battle-line.east [data-act="battleTarget:${chosen.id}"]`
+    : ".battle-line.east .combatant.targetable";
+}
+
+function fallbackPreBattleTarget(g, ui) {
+  if (ui.modal === "prepare") return { selector: '[data-act="launchBattle"]' };
+  if (W.engageableEnemy(g)) {
+    if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+    return { selector: '[data-act="prepare"]' };
+  }
+  const e = tutorialEnemy(g);
+  if (e && ui.view === "map") {
+    return { tile: nextStepToward(g, W.party(g), e) || { x: e.x, y: e.y } };
+  }
+  return null;
+}
+
+export function prepareTutorialBattle(g) {
+  if (!isTutorial(g) || !g.battle) return;
+  const b = g.battle;
+  // Ensure the slot-1 warrior starts with a safe opening skirmish hit off bonus HP
+  // so the player always experiences Leader Swap and Bandage on slot 5.
+  const anyWounded = b.units.some(
+    (u) => u.groupId === 1 && u.partyPosition >= 1 && u.partyPosition <= 4 && u.currentHp < u.maxHp,
+  );
+  if (!anyWounded) {
+    const front =
+      b.units.find((u) => u.groupId === 1 && u.partyPosition === 1 && u.currentHp > 0) ||
+      b.units.find((u) => u.groupId === 1 && u.partyPosition < 5 && u.currentHp > 0);
+    if (front && front.maxHp > 600) {
+      B.takeDamage(front, Math.min(380, Math.floor(front.maxHp * 0.2)));
+    }
+  }
+}
+
+export function isBattlePaused(g) {
+  if (!isTutorial(g) || !g.battle) return false;
+  return !!currentStep(g)?.pauseBattle;
+}
+
 export const STEPS = [
   // =================== CHAPTER 1: MOVEMENT, TIME & FATIGUE ===================
   {
@@ -828,9 +928,10 @@ export const STEPS = [
     done: (g) => !!g.battle || hasBattleVictory(g),
   },
   {
-    id: "ch2_win_battle",
+    id: "ch2_b1_marks",
     chapter: 1,
-    mode: "action",
+    mode: "info",
+    pauseBattle: true,
     noDialogSkip: true,
     title: (g, ui) =>
       !g.battle
@@ -844,46 +945,295 @@ export const STEPS = [
               en: "Start the battle with monsters",
             }
         : {
-            ru: "Победите в первом бою",
-            en: "Win your first battle",
+            ru: "Боевые значки: кого бить первым",
+            en: "Battle marks: who to strike first",
           },
     body: (g, ui) =>
       !g.battle
         ? ui.modal === "prepare"
           ? {
-              ru: "Бой ещё не начался — нажмите подсвеченную кнопку «Вступить в бой» внизу слева (или «Быстрый бой» рядом), чтобы перейти к сражению!",
-              en: "The battle hasn't started yet — click the highlighted «Enter battle» button at bottom-left (or «Quick battle») to fight!",
+              ru: "Бой ещё не начался — нажмите подсвеченную кнопку «Вступить в бой» внизу слева!",
+              en: "Battle hasn't started yet — click the highlighted «Enter battle» button at bottom-left!",
             }
           : {
               ru: "Бой ещё не начался. Нажмите «Подготовиться к бою» на панели справа, затем «Вступить в бой».",
-              en: "The battle hasn't started yet. Click «Prepare for battle» on the right panel, then «Enter battle».",
+              en: "Battle hasn't started yet. Click «Prepare for battle» on the right panel, then «Enter battle».",
             }
         : {
-            ru: "Золотой рамкой отмечен ваш активный боец. Нажмите на врага с подсветкой, чтобы ударить (рядом видны шанс попадания и урон). В ход 5-го Командира можно перевязать раненого, поменяться местами или подождать.",
-            en: "Gold highlights your active fighter. Click a highlighted enemy to strike (hit chance & damage are shown). On your 5th Commander's turn you can bandage, swap places, or wait.",
+            ru: "Посмотрите на значки в углах карточек бойцов: Череп — самый опасный враг (бьёт сильнее всех), Треснувший щит — самый уязвимый враг, Щит — самый стойкий боец, Клинок — ваш сильнейший дамагер.",
+            en: "Look at the seals on fighter cards: Skull = most dangerous enemy (highest damage), Cracked shield = most vulnerable enemy, Shield = toughest fighter, Blade = your top damage dealer.",
           },
     why: (g) =>
       !g.battle
         ? {
-            ru: "«Вступить в бой» откроет арену для пошагового боя, а «Быстрый бой» проведёт сражение автоматически за секунду.",
-            en: "«Enter battle» opens the turn-based arena, while «Quick battle» resolves the fight automatically.",
+            ru: "Внутри боя мы шаг за шагом разберём роли бойцов, значки, замену Лидера и перевязку.",
+            en: "Inside battle we'll step through fighter roles, seals, Leader swap, and bandaging.",
           }
         : {
-            ru: "Можно включить автобой и ускорение на панели внизу, но первый бой полезно провести вручную, чтобы прочувствовать роли.",
-            en: "You can toggle auto-battle and speed on the bottom bar, though playing the first battle manually helps learn each role.",
+            ru: "Значки рассчитываются при старте боя для позиций 1–4. Выгоднее первым выбивать Череп или Треснувший щит. Нажмите «Далее», чтобы сделать первый удар!",
+            en: "Seals are calculated at battle start for slots 1–4. Taking out Skull or Cracked shield first lowers incoming damage fast. Click Next to make your first strike!",
           },
     target: (g, ui) => {
-      if (g.battle) return { selector: ".field-unit.target, .battle-actions" };
-      if (ui.modal === "prepare") return { selector: '[data-act="launchBattle"]' };
-      if (W.engageableEnemy(g)) {
-        if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
-        return { selector: '[data-act="prepare"]' };
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      return { selector: ".battle-line.east .combat-seals, .battle-line.east .combat-card" };
+    },
+    done: (g) => !g.battle && hasBattleVictory(g),
+  },
+  {
+    id: "ch2_b2_attack_triangle",
+    chapter: 1,
+    mode: "action",
+    noDialogSkip: true,
+    title: (g) =>
+      isPlayerLeaderTurn(g)
+        ? {
+            ru: "Ход Лидера — пока нажмите «Пропуск»",
+            en: "Leader's turn — click «Wait» for now",
+          }
+        : {
+            ru: "Удар бойца: знак ▲, меткость и урон",
+            en: "Fighter strike: ▲ counter, hit chance & damage",
+          },
+    body: (g) => {
+      if (!g.battle) {
+        return {
+          ru: "Вернитесь в бой: нажмите «Подготовиться к бою» → «Вступить в бой».",
+          en: "Enter the battle: click «Prepare for battle» → «Enter battle».",
+        };
       }
-      const e = tutorialEnemy(g);
-      if (e && ui.view === "map") {
-        return { tile: nextStepToward(g, W.party(g), e) || { x: e.x, y: e.y } };
+      const a = battleActor(g);
+      if (isPlayerLeaderTurn(g)) {
+        return {
+          ru: "Сейчас ходит Лидер (5-я позиция) — с неё нельзя атаковать. Нажмите «Пропуск» внизу, чтобы передать ход бойцам передовой.",
+          en: "It's your Leader's turn (slot 5) — they cannot attack directly. Click «Wait» below to pass the turn to front-line fighters.",
+        };
       }
+      if (!a || a.groupId !== 1) {
+        return {
+          ru: "Сейчас ход противника — дождитесь хода вашего бойца.",
+          en: "Enemy's turn — wait for your fighter.",
+        };
+      }
+      const nameRu = H.heroName(a, "ru").split(" ")[0];
+      const nameEn = H.heroName(a, "en").split(" ")[0];
+      return {
+        ru: `Ходит ${nameRu} (золотая рамка). Сравните подписи под врагами справа: знак ▲ означает преимущество оружия (Меч → Лук → Посох → Меч) и даёт +25% к меткости и +50% к базовому урону! Нажмите на подсвеченного врага.`,
+        en: `${nameEn}'s turn (gold highlight). Compare enemy labels on the right: ▲ marks weapon advantage (Sword → Bow → Staff → Sword), granting +25% hit chance and +50% base damage! Click the highlighted enemy.`,
+      };
+    },
+    why: {
+      ru: "Шанс попадания = 50% + 5 × (ваша атака − защита цели от этого оружия) + 25% за ▲. А своя позиция (Меч 1–2, Лук 2–3, Посох 3–4) добавляет ещё +50% к базовому урону!",
+      en: "Hit chance = 50% + 5 × (your attack − target's defence vs that weapon) + 25% for ▲. Standing in your ideal slot (Sword 1–2, Bow 2–3, Staff 3–4) adds another +50% base damage!",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      if (isPlayerLeaderTurn(g)) return { selector: '[data-act="combat:wait"]' };
+      if (!isPlayerFrontTurn(g)) return null;
+      return { selector: pickPreferredEnemySelector(g) };
+    },
+    done: (g) => (!g.battle && hasBattleVictory(g)) || (!!g.battle && playerAttackCount(g.battle) >= 1),
+  },
+  {
+    id: "ch2_b3_skill_xp",
+    chapter: 1,
+    mode: "info",
+    pauseBattle: true,
+    noDialogSkip: true,
+    title: {
+      ru: "Успешная и неуспешная атака качают навыки",
+      en: "Hits & misses both train live skills",
+    },
+    body: {
+      ru: "Внизу в журнале виден итог удара. В бою навыки качаются от каждого действия: попадание тренирует атаку по скорости «успеха», промах — по скорости «неудачи». У цели наоборот: уклонение качает защиту и выносливость от «успеха», а полученный удар — от «неудачи».",
+      en: "The battle log below shows your strike. Every exchange trains live skills: hits grow attack via the 'success' rate, misses via the 'failure' rate. For defenders it's inverted: dodging trains defence & vitality via 'success', taking a hit via 'failure'.",
+    },
+    why: {
+      ru: "Если навык атаки вырос прямо посреди боя — сразу повышается скорость хода (инициатива) этого бойца. А за добивание врага последний удар даёт дополнительный опыт!",
+      en: "If an attack skill levels up mid-battle, that fighter's turn speed (initiative) increases immediately. Landing the finishing blow also awards bonus XP!",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      return { selector: ".combat-log" };
+    },
+    done: (g) => !g.battle && hasBattleVictory(g),
+  },
+  {
+    id: "ch2_b4_to_leader",
+    chapter: 1,
+    mode: "action",
+    noDialogSkip: true,
+    title: {
+      ru: "Атакуйте дальше до хода Лидера",
+      en: "Keep attacking until your Leader's turn",
+    },
+    body: (g) => {
+      const a = battleActor(g);
+      if (!a || a.groupId !== 1) {
+        return {
+          ru: "Сейчас ходит противник — дождитесь хода следующего вашего бойца.",
+          en: "Enemy's turn — wait for your next fighter.",
+        };
+      }
+      const nameRu = H.heroName(a, "ru").split(" ")[0];
+      const nameEn = H.heroName(a, "en").split(" ")[0];
+      return {
+        ru: `Ходит ${nameRu}. Атакуйте подсвеченного врага (обратите внимание, как меняются ▲ и шанс попадания у разных классов), пока в очереди ходов вверху не подойдёт Лидер на 5-й позиции слева.`,
+        en: `${nameEn}'s turn. Strike the highlighted enemy (notice how ▲ and hit odds shift across weapon classes) until your 5th-slot Leader comes up in the turn order at top.`,
+      };
+    },
+    why: {
+      ru: "Алан в 1-й позиции уже получил царапину в начале схватки — когда дойдёт ход до Лидера, мы разберём замену бойца и перевязку!",
+      en: "Alan in slot 1 already took an opening hit — once the Leader acts, we'll practice swapping and bandaging!",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      if (!isPlayerFrontTurn(g)) return null;
+      return { selector: pickPreferredEnemySelector(g) };
+    },
+    done: (g) =>
+      (!g.battle && hasBattleVictory(g)) ||
+      isPlayerLeaderTurn(g) ||
+      (!!g.battle && (hasPlayerSwap(g.battle) || hasPlayerBandage(g.battle))),
+  },
+  {
+    id: "ch2_b5_leader_swap",
+    chapter: 1,
+    mode: "action",
+    noDialogSkip: true,
+    title: (g) =>
+      isPlayerLeaderTurn(g)
+        ? {
+            ru: "Ход Лидера: замена раненого и значок ауры",
+            en: "Leader's turn: swap wounded & aura badge",
+          }
+        : {
+            ru: "Доведите очередь до Лидера",
+            en: "Advance to the Leader's turn",
+          },
+    body: (g) => {
+      if (!g.battle) {
+        return {
+          ru: "Начните бой, чтобы отработать замену Лидера.",
+          en: "Enter the battle to practice Leader swap.",
+        };
+      }
+      if (!isPlayerLeaderTurn(g)) {
+        return {
+          ru: "Атакуйте врага справа, пока ход снова не дойдёт до вашего Лидера на 5-й позиции.",
+          en: "Attack an enemy on the right until your 5th-slot Leader acts again.",
+        };
+      }
+      const ally = woundedFrontAlly(g.battle);
+      const nameRu = ally ? H.heroName(ally, "ru").split(" ")[0] : "союзника";
+      const nameEn = ally ? H.heroName(ally, "en").split(" ")[0] : "your ally";
+      return {
+        ru: `Посмотрите на значок «⚑ Лидер» внизу слева: он показывает бонус урона строя и стартовое HP. Сейчас ${nameRu} ранен — нажмите на подсвеченного ${nameRu}, чтобы поменять его местами с Лидером и увести в тыл на перевязку!`,
+        en: `Check the «⚑ Leader» badge at bottom-left: it shows live squad damage and starting HP bonuses. ${nameEn} is wounded — click highlighted ${nameEn} to swap them with the Leader and pull them back to slot 5 for bandaging!`,
+      };
+    },
+    why: {
+      ru: "Что сохраняется при уходе Лидера вперёд: стартовый бонус HP остаётся у всех на весь бой! Что меняется: бонус УРОНА строя пересчитывается под нового 5-го бойца (вы сразу увидите это на значке слева). Если НЕ подменить вовремя и боец падёт (0 HP) — Лидер выскочит сам (неудача в Лидерство), а бонус урона упадёт до 0%!",
+      en: "What stays when the Leader steps forward: starting HP bonus is kept all battle! What changes: squad DAMAGE bonus recalculates from the new slot-5 hero (watch the bottom-left badge!). If a fighter falls (0 HP) before you swap, the Leader jumps in automatically (Leadership failure) and squad damage bonus drops to 0%!",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      if (isPlayerLeaderTurn(g)) {
+        const ally = woundedFrontAlly(g.battle);
+        return ally
+          ? { selector: `.battle-line.west [data-act="battleTarget:${ally.id}"]` }
+          : { selector: ".battle-line.west .combatant.targetable" };
+      }
+      if (isPlayerFrontTurn(g)) return { selector: pickPreferredEnemySelector(g) };
       return null;
+    },
+    done: (g) =>
+      (!g.battle && hasBattleVictory(g)) ||
+      (!!g.battle && (hasPlayerSwap(g.battle) || hasPlayerBandage(g.battle))),
+  },
+  {
+    id: "ch2_b6_bandage",
+    chapter: 1,
+    mode: "action",
+    noDialogSkip: true,
+    title: (g) =>
+      isPlayerLeaderTurn(g)
+        ? {
+            ru: "Перевязка: временные HP и красные ранения",
+            en: "Bandage: temporary HP & red wounds",
+          }
+        : {
+            ru: "Посмотрите на значок ауры и дождитесь хода 5-й позиции",
+            en: "Check the aura badge & wait for slot 5's turn",
+          },
+    body: (g) => {
+      if (!g.battle) {
+        return {
+          ru: "Вернитесь в бой.",
+          en: "Return to battle.",
+        };
+      }
+      if (isPlayerLeaderTurn(g) && B.allowedTargets(g.battle, "bandage").length) {
+        return {
+          ru: "Посмотрите на значок «⚑ Поз. 5» внизу слева: урон строя пересчитался под нового бойца в тылу, а стартовое HP у всех сохранилось (✓)! Теперь нажмите подсвеченную кнопку «Перевязка» внизу, чтобы восстановить +20% временного HP.",
+          en: "Look at the «⚑ Slot 5» badge at bottom-left: squad damage recalculated for the new rear hero, while starting HP stayed intact (✓)! Now click the highlighted «Bandage» button below to restore +20% temporary HP.",
+        };
+      }
+      return {
+        ru: "Заметили, как поменялся значок «⚑ Поз. 5» внизу слева? Бонус урона строя пересчитался, а стартовое HP у всех сохранилось! Сделайте удар, пока ход не дойдёт до раненого бойца на 5-й позиции для перевязки.",
+        en: "Notice how the «⚑ Slot 5» badge at bottom-left updated? Squad damage recalculated while starting HP stayed intact! Strike until the wounded hero in slot 5 gets their turn to bandage.",
+      };
+    },
+    why: {
+      ru: "Перевязка даёт временные HP только на этот бой и качает Выносливость. Когда кончаются реальные HP, дальнейшие потери уходят в красные ранения (−HP), которые после боя нужно снимать отдыхом или в городе с Травами.",
+      en: "Bandaging grants temporary HP for this battle only and trains Vitality. Once real HP run out, further losses become red wounds (−HP) that require dawn rest or Herbs in town to heal.",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      if (isPlayerLeaderTurn(g)) {
+        return B.allowedTargets(g.battle, "bandage").length
+          ? { selector: '[data-act="combat:bandage"]' }
+          : { selector: '[data-act="combat:wait"]' };
+      }
+      if (isPlayerFrontTurn(g)) return { selector: pickPreferredEnemySelector(g) };
+      return null;
+    },
+    done: (g) =>
+      (!g.battle && hasBattleVictory(g)) ||
+      (!!g.battle &&
+        (hasPlayerBandage(g.battle) ||
+          (isPlayerLeaderTurn(g) && B.allowedTargets(g.battle, "bandage").length === 0))),
+  },
+  {
+    id: "ch2_b7_finish_battle",
+    chapter: 1,
+    mode: "action",
+    noDialogSkip: true,
+    title: {
+      ru: "Добейте стаю (вручную или «Автобой»)",
+      en: "Finish the pack (manually or Auto battle)",
+    },
+    body: (g) =>
+      isPlayerLeaderTurn(g)
+        ? {
+            ru: "Когда на 5-й позиции раненых нет и менять никого не нужно, Лидер просто нажимает «Пропуск» внизу. Добейте оставшихся врагов вручную или включите «Автобой»!",
+            en: "When nobody in slot 5 needs bandaging or swapping, simply click «Wait» below. Finish off the remaining enemies manually or toggle «Auto battle»!",
+          }
+        : {
+            ru: "Отлично! Вы освоили значки, треугольник ▲, прокачку навыков, смену Лидера с живым значком ауры и перевязку. Добейте оставшихся врагов вручную или нажмите «Автобой» внизу справа.",
+            en: "Great job! You've mastered seals, the ▲ triangle, live skill training, Leader swap with the aura badge, and bandaging. Finish off the pack manually or click «Auto battle» below.",
+          },
+    why: {
+      ru: "После победы в окне итогов вы увидите полученный опыт, золото и двойную усталость за раунды боя.",
+      en: "After victory the battle report shows earned XP, gold, and double fatigue for the rounds fought.",
+    },
+    target: (g, ui) => {
+      if (!g.battle) return fallbackPreBattleTarget(g, ui);
+      if (isPlayerLeaderTurn(g)) {
+        return B.allowedTargets(g.battle, "bandage").length
+          ? { selector: '[data-act="combat:bandage"]' }
+          : { selector: '[data-act="combat:wait"]' };
+      }
+      return { selector: '[data-act="auto"]' };
     },
     done: (g) => !g.battle && hasBattleVictory(g),
   },
@@ -1207,6 +1557,17 @@ export function tutorialProgress(g) {
 export function syncTutorialWorld(g, ui, event = "") {
   if (!isTutorial(g)) return;
   if (!g.tut) g.tut = { step: 0, done: false };
+  // Migrate step index cleanly across tutorial updates using stepId or live world milestones
+  if (g.tut.stepId) {
+    const byId = STEPS.findIndex((s) => s.id === g.tut.stepId);
+    if (byId >= 0) g.tut.step = byId;
+  } else if (g.tut.step >= 13) {
+    if (g.battle) g.tut.step = STEPS.findIndex((s) => s.id === "ch2_b1_marks");
+    else if (W.cities(g).length >= 3) g.tut.step = STEPS.findIndex((s) => s.id === "ch4_town_view");
+    else if (W.cities(g).length >= 2) g.tut.step = STEPS.findIndex((s) => s.id === "ch3_split_company");
+    else if (hasBattleVictory(g)) g.tut.step = STEPS.findIndex((s) => s.id === "ch3_battle_aftermath");
+    else if (W.engageableEnemy(g)) g.tut.step = STEPS.findIndex((s) => s.id === "ch2_prepare_fight");
+  }
   const s0 = currentStep(g);
 
   // 1) Before founding Town #1: suppress random wild spawns & keep Veil under (11,10) at 3
@@ -1277,13 +1638,13 @@ export function syncTutorialWorld(g, ui, event = "") {
     g.enemies = [];
   };
 
-  // Auto-advance any completed "action" steps
+  // Auto-advance any completed steps (including info steps whose done() already became true, e.g. Quick Battle)
   let guard = 0;
-  while (guard++ < 10) {
+  while (guard++ < 15) {
     const step = currentStep(g);
     if (!step) break;
     if (step.chapter === 3) ensureCh4Ready();
-    if (step.mode === "action" && step.done(g, ui)) {
+    if (step.mode !== "finish" && step.done && step.done(g, ui)) {
       if (g.tut.step < STEPS.length - 1) {
         g.tut.step++;
         continue;
@@ -1293,6 +1654,7 @@ export function syncTutorialWorld(g, ui, event = "") {
   }
 
   const finalStep = currentStep(g);
+  if (finalStep) g.tut.stepId = finalStep.id;
   if (finalStep?.chapter === 3) ensureCh4Ready();
   if (finalStep?.mode === "finish") {
     g.tut.done = true;
@@ -1303,6 +1665,8 @@ export function advanceTutorialStep(g, ui) {
   if (!isTutorial(g)) return false;
   if (g.tut.step < STEPS.length - 1) {
     g.tut.step++;
+    const next = currentStep(g);
+    if (next) g.tut.stepId = next.id;
     syncTutorialWorld(g, ui);
     return true;
   }
@@ -1450,6 +1814,7 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
   const totalSteps = STEPS.length;
   const pct = Math.round((stepNum / totalSteps) * 100);
 
+  const inBattle = !!g.battle;
   let actionsHtml = "";
   if (step.mode === "info") {
     actionsHtml = btn("tut:next", t("Понятно, далее →", "Got it, next →"), "", "primary tut-btn-main");
@@ -1457,11 +1822,12 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
     actionsHtml =
       btn("tut:finishStart", t("Начать новую игру", "Start new game"), "swords", "primary tut-btn-main") +
       btn("tut:exitHome", t("На главный экран", "Title screen"), "compass", "soft tut-btn-sub");
+  } else if (inBattle && battleActor(g)?.groupId !== 1) {
+    actionsHtml = `<span class="tut-wait-hint">${icon("clock", 15)} ${t("Ход противника…", "Enemy's turn…")}</span>`;
   } else {
     actionsHtml = `<span class="tut-wait-hint">${icon("compass", 15)} ${t("Выполните подсвеченное действие", "Perform the highlighted action")}</span>`;
   }
 
-  const inBattle = !!g.battle;
   const barHtml = inBattle
     ? ""
     : '<div class="tut-hud-bar">' +
@@ -1475,7 +1841,7 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
       "</div>";
 
   const spotHtml =
-    targetRect && !isTile && !inBattle
+    targetRect && !isTile
       ? `<div class="tut-spot" style="left:${Math.round(targetRect.left - 6)}px;top:${Math.round(targetRect.top - 6)}px;width:${Math.round(targetRect.width + 12)}px;height:${Math.round(targetRect.height + 12)}px"></div>`
       : "";
 
@@ -1510,9 +1876,53 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
   const bottomSafe = inBattle ? 16 : 62; // above bottom tut-hud-bar
 
   if (inBattle) {
-    const cx = Math.round(clamp((vw - cw) / 2, margin, Math.max(margin, vw - cw - margin)));
-    card.style.left = cx + "px";
-    card.style.top = "8px";
+    // Dock cleanly in the open top-left grass above the Leader (never covering turn order or fighters)
+    const fx = mobile ? Math.round(clamp((vw - cw) / 2, 8, vw - cw - 8)) : 14;
+    const fy = mobile ? 44 : 60;
+    card.style.left = fx + "px";
+    card.style.top = fy + "px";
+    // Still draw the glowing SVG arrow from the battle card to the target (enemy, Alan, Bandage, Wait)!
+    if (svg && targetRect) {
+      const tcx = targetRect.left + targetRect.width / 2;
+      const tcy = targetRect.top + targetRect.height / 2;
+      const overlaps =
+        fx < targetRect.right + 4 &&
+        fx + cw > targetRect.left - 4 &&
+        fy < targetRect.bottom + 4 &&
+        fy + chH > targetRect.top - 4;
+      if (!overlaps) {
+        let sx, sy, ex, ey;
+        const dx = tcx - (fx + cw / 2);
+        const dy = tcy - (fy + chH / 2);
+        if (Math.abs(dx) > Math.abs(dy)) {
+          sx = dx > 0 ? fx + cw : fx;
+          sy = clamp(tcy, fy + 24, fy + chH - 24);
+          ex = dx > 0 ? targetRect.left - 8 : targetRect.right + 8;
+          ey = tcy;
+        } else {
+          sx = clamp(tcx, fx + 28, fx + cw - 28);
+          sy = dy > 0 ? fy + chH : fy;
+          ex = tcx;
+          ey = dy > 0 ? targetRect.top - 8 : targetRect.bottom + 8;
+        }
+        const mx = (sx + ex) / 2;
+        const my = (sy + ey) / 2;
+        const curveOffset = Math.min(28, Math.hypot(ex - sx, ey - sy) * 0.14);
+        const cxp = mx + (Math.abs(dx) > Math.abs(dy) ? 0 : curveOffset * (sx < ex ? -1 : 1));
+        const cyp = my + (Math.abs(dx) > Math.abs(dy) ? -curveOffset : 0);
+        svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+        svg.innerHTML =
+          "<defs>" +
+          '<marker id="tut-ah" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto">' +
+          '<path d="M1,1 L11,6 L1,11 L3.5,6 Z" fill="#ffe184" stroke="#3c2206" stroke-width="0.9"/>' +
+          "</marker>" +
+          '<filter id="tut-glow" x="-30%" y="-30%" width="160%" height="160%">' +
+          '<feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#ffbe3b" flood-opacity="0.85"/>' +
+          "</filter>" +
+          "</defs>" +
+          `<path class="tut-arrow-path" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cxp.toFixed(1)} ${cyp.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="#ffe184" stroke-width="3.6" stroke-linecap="round" marker-end="url(#tut-ah)" filter="url(#tut-glow)"/>`;
+      }
+    }
     return;
   }
 
