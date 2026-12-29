@@ -635,10 +635,16 @@ export const STEPS = [
       ru: "Пелена под картой: проверьте силу",
       en: "The hidden Veil: read its strength",
     },
-    body: {
-      ru: "Откройте вкладку «Пелена» и нажмите «Заглянуть за Пелену» (2 ч), чтобы узнать, какую стаю монстров привлечёт постройка города на этой клетке.",
-      en: "Open the «The Veil» tab and click «Read the Veil» (2 h) to see what monster pack founding a town here will awaken today.",
-    },
+    body: (g, ui) =>
+      ui.view !== "magic"
+        ? {
+            ru: "Откройте вкладку «Пелена» в верхнем меню — там находится разведка скрытой Пелены под картой.",
+            en: "Open «The Veil» tab in the top menu to inspect the hidden Veil beneath the map.",
+          }
+        : {
+            ru: "Нажмите «Заглянуть за Пелену» (2 ч), чтобы узнать, какую стаю монстров привлечёт постройка города на этой клетке.",
+            en: "Click «Read the Veil» (2 h) to see what monster pack founding a town here will awaken today.",
+          },
     why: {
       ru: "Под картой лежит невидимая Пелена: каждый день на каждой клетке копится +1 силы, сгустки случайно перетекают и сливаются. Основание города всегда вытягивает стаю из-под клетки в радиусе 3 шагов!",
       en: "Beneath the map lies an invisible Veil: every tile gains +1 strength daily and pockets drift and merge. Founding a town always draws a pack from beneath that tile within 3 steps!",
@@ -676,10 +682,21 @@ export const STEPS = [
       ru: "Основать первое поселение",
       en: "Found your first settlement",
     },
-    body: {
-      ru: "Вернитесь на Карту, откройте «Стройка» и нажмите «Основать поселение» (12 ч). Равнина ×2.0 даст Еду для быстрого роста населения.",
-      en: "Return to the Map, open «Build» and click «Found settlement» (12 h). Rich ×2.0 Plains supply Food for fast population growth.",
-    },
+    body: (g, ui) =>
+      ui.view !== "map"
+        ? {
+            ru: "Вернитесь на вкладку «Карта» в верхнем меню, чтобы основать первое поселение.",
+            en: "Return to the «Map» tab in the top menu to found your first settlement.",
+          }
+        : !ui.buildMenu
+          ? {
+              ru: "Нажмите «Стройка» на панели справа, чтобы открыть список построек на этой клетке.",
+              en: "Click «Build» on the right panel to open construction options for this tile.",
+            }
+          : {
+              ru: "Нажмите «Основать поселение» (12 ч). Равнина ×2.0 даст Еду для быстрого роста населения.",
+              en: "Click «Found settlement» (12 h). Rich ×2.0 Plains supply Food for fast population growth.",
+            },
     why: {
       ru: "Средняя добыча города ≈ половина жителей × плодородие клетки. Чем богаче клетка (×1.8–2.0), тем мощнее город!",
       en: "Average daily town harvest ≈ half its population × tile richness. Richer tiles (×1.8–2.0) grow much faster!",
@@ -772,18 +789,37 @@ export const STEPS = [
     id: "ch2_prepare_fight",
     chapter: 1,
     mode: "action",
-    title: {
-      ru: "Подготовка к бою и строй 4 + 1",
-      en: "Battle preparations & 4 + 1 formation",
-    },
-    body: {
-      ru: "Нажмите «Подготовиться к бою», затем в окне подготовки нажмите «Вступить в бой». Первые 4 бойца атакуют, а 5-й Командир усиливает HP/урон, перевязывает раны и меняется местами.",
-      en: "Click «Prepare for battle», then press «Enter battle». The first 4 fighters attack, while the 5th Commander boosts HP/damage, bandages wounds, and swaps positions.",
-    },
-    why: {
-      ru: "Треугольник оружия (значок ▲): Меч бьёт Лук → Лук бьёт Посох → Посох бьёт Меч.",
-      en: "Weapon triangle (▲ icon): Sword beats Bow → Bow beats Staff → Staff beats Sword.",
-    },
+    noDialogSkip: true,
+    title: (g, ui) =>
+      ui.modal === "prepare"
+        ? {
+            ru: "Окно подготовки: строй 4 + 1 и прогноз",
+            en: "Battle prep: 4 + 1 formation & forecast",
+          }
+        : {
+            ru: "Подготовка к бою",
+            en: "Prepare for battle",
+          },
+    body: (g, ui) =>
+      ui.modal === "prepare"
+        ? {
+            ru: "Места 1–4 атакуют (зелёные точки — свои позиции: Меч 1–2, Лук 2–3, Магия 3–4; портреты можно перетаскивать), а 5-й Лидер усиливает HP/урон и перевязывает раны. Ниже виден прогноз из 10 автобоёв. Нажмите подсвеченную кнопку «Вступить в бой» внизу слева!",
+            en: "Slots 1–4 attack (green dots mark ideal slots: Sword 1–2, Bow 2–3, Magic 3–4; drag portraits to swap), while the 5th Leader boosts HP/damage and bandages wounds. Below is a 10-battle auto forecast. Click the highlighted «Enter battle» button at bottom-left!",
+          }
+        : {
+            ru: "Отряд на одной клетке с врагом. Нажмите «Подготовиться к бою» на панели справа, чтобы проверить строй и прогноз перед сражением.",
+            en: "Your company is on the enemy tile. Click «Prepare for battle» on the right panel to inspect your formation and forecast.",
+          },
+    why: (g, ui) =>
+      ui.modal === "prepare"
+        ? {
+            ru: "«Умный планировщик» подбирает оптимальный строй, «Изменить строй» открывает резерв, «Быстрый бой» проводит бой мгновенно. Треугольник оружия (▲): Меч → Лук → Посох → Меч.",
+            en: "«Smart planner» optimizes your lineup, «Change formation» opens reserves, «Quick battle» resolves instantly. Weapon triangle (▲): Sword → Bow → Staff → Sword.",
+          }
+        : {
+            ru: "Перед каждым боем можно переставить героев, оценить шансы на победу и выбрать ручной или быстрый бой.",
+            en: "Before every fight you can adjust heroes, check win odds, and choose manual or quick battle.",
+          },
     target: (g, ui) => {
       if (ui.modal === "prepare") return { selector: '[data-act="launchBattle"]' };
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
@@ -795,21 +831,59 @@ export const STEPS = [
     id: "ch2_win_battle",
     chapter: 1,
     mode: "action",
-    title: {
-      ru: "Победите в первом бою",
-      en: "Win your first battle",
-    },
-    body: {
-      ru: "Золотой рамкой отмечен ваш активный боец. Нажмите на врага с подсветкой, чтобы ударить (рядом видны шанс попадания и урон). В ход 5-го Командира можно перевязать раненого, поменяться местами или подождать.",
-      en: "Gold highlights your active fighter. Click a highlighted enemy to strike (hit chance & damage are shown). On your 5th Commander's turn you can bandage, swap places, or wait.",
-    },
-    why: {
-      ru: "Можно включить автобой и ускорение на панели внизу, но первый бой полезно провести вручную, чтобы прочувствовать роли.",
-      en: "You can toggle auto-battle and speed on the bottom bar, though playing the first battle manually helps learn each role.",
-    },
-    target: (g) => {
-      if (!g.battle) return null;
-      return { selector: ".field-unit.target, .battle-actions" };
+    noDialogSkip: true,
+    title: (g, ui) =>
+      !g.battle
+        ? ui.modal === "prepare"
+          ? {
+              ru: "Нажмите «Вступить в бой» внизу слева",
+              en: "Click «Enter battle» at bottom-left",
+            }
+          : {
+              ru: "Начните бой с монстрами",
+              en: "Start the battle with monsters",
+            }
+        : {
+            ru: "Победите в первом бою",
+            en: "Win your first battle",
+          },
+    body: (g, ui) =>
+      !g.battle
+        ? ui.modal === "prepare"
+          ? {
+              ru: "Бой ещё не начался — нажмите подсвеченную кнопку «Вступить в бой» внизу слева (или «Быстрый бой» рядом), чтобы перейти к сражению!",
+              en: "The battle hasn't started yet — click the highlighted «Enter battle» button at bottom-left (or «Quick battle») to fight!",
+            }
+          : {
+              ru: "Бой ещё не начался. Нажмите «Подготовиться к бою» на панели справа, затем «Вступить в бой».",
+              en: "The battle hasn't started yet. Click «Prepare for battle» on the right panel, then «Enter battle».",
+            }
+        : {
+            ru: "Золотой рамкой отмечен ваш активный боец. Нажмите на врага с подсветкой, чтобы ударить (рядом видны шанс попадания и урон). В ход 5-го Командира можно перевязать раненого, поменяться местами или подождать.",
+            en: "Gold highlights your active fighter. Click a highlighted enemy to strike (hit chance & damage are shown). On your 5th Commander's turn you can bandage, swap places, or wait.",
+          },
+    why: (g) =>
+      !g.battle
+        ? {
+            ru: "«Вступить в бой» откроет арену для пошагового боя, а «Быстрый бой» проведёт сражение автоматически за секунду.",
+            en: "«Enter battle» opens the turn-based arena, while «Quick battle» resolves the fight automatically.",
+          }
+        : {
+            ru: "Можно включить автобой и ускорение на панели внизу, но первый бой полезно провести вручную, чтобы прочувствовать роли.",
+            en: "You can toggle auto-battle and speed on the bottom bar, though playing the first battle manually helps learn each role.",
+          },
+    target: (g, ui) => {
+      if (g.battle) return { selector: ".field-unit.target, .battle-actions" };
+      if (ui.modal === "prepare") return { selector: '[data-act="launchBattle"]' };
+      if (W.engageableEnemy(g)) {
+        if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+        return { selector: '[data-act="prepare"]' };
+      }
+      const e = tutorialEnemy(g);
+      if (e && ui.view === "map") {
+        return { tile: nextStepToward(g, W.party(g), e) || { x: e.x, y: e.y } };
+      }
+      return null;
     },
     done: (g) => !g.battle && hasBattleVictory(g),
   },
@@ -875,14 +949,27 @@ export const STEPS = [
     id: "ch3_split_company",
     chapter: 2,
     mode: "action",
-    title: {
-      ru: "Разделение отряда (подготовка к системе долга)",
-      en: "Split a company (setting up Time Debt)",
-    },
-    body: {
-      ru: "Теперь на панели справа открылась кнопка «Отряды»! Нажмите её, оставьте отмеченными 3 героев из резерва (или до 4) и нажмите «Создать отряд». Малый отряд строит дольше — на нём мы увидим систему долга!",
-      en: "Now the «Companies» button is unlocked on the right panel! Click it, select 3 reserve heroes (up to 4), and click «Create company». Smaller companies take longer to build — ideal for seeing Time Debt!",
-    },
+    noDialogSkip: true,
+    title: (g, ui) =>
+      ui.modal === "split"
+        ? {
+            ru: "Создайте малый отряд из 3 героев",
+            en: "Create a small company of 3 heroes",
+          }
+        : {
+            ru: "Разделение отряда (подготовка к системе долга)",
+            en: "Split a company (setting up Time Debt)",
+          },
+    body: (g, ui) =>
+      ui.modal === "split"
+        ? {
+            ru: "Оставьте галочки у 3 героев из резерва (можно снять лишние) и нажмите подсвеченную кнопку «Создать отряд» внизу. Малый отряд строит дольше — на нём мы наглядно увидим систему долга!",
+            en: "Keep 3 reserve heroes checked (uncheck extras if needed) and click the highlighted «Create company» button below. Smaller companies take longer to build — ideal for seeing Time Debt!",
+          }
+        : {
+            ru: "Теперь на панели справа открылась кнопка «Отряды»! Нажмите её, чтобы выделить 3 героев резерва во второй отряд.",
+            en: "Now the «Companies» button is unlocked on the right panel! Click it to split 3 reserve heroes into a second company.",
+          },
     why: {
       ru: "Время постройки города = (120 + 10 × число городов) / число героев. Для 3 героев при 2 городах это 46 ч!",
       en: "Founding time = (120 + 10 × towns) / heroes. For 3 heroes with 2 towns, that's 46 h!",
@@ -945,10 +1032,16 @@ export const STEPS = [
       ru: "Система долга: уходим в минус!",
       en: "Time Debt: going into the minus!",
     },
-    body: {
-      ru: "Откройте «Стройка» и посмотрите на кнопку «Основать поселение»: на ней светится красный ярлык «долг · X дн.» и отрицательный остаток часов (−ч). Нажмите её, чтобы увидеть долг в деле!",
-      en: "Open «Build» and look at «Found settlement»: it shows a red «debt · X d» badge and negative remaining hours (−h). Click it to see Time Debt firsthand!",
-    },
+    body: (g, ui) =>
+      !ui.buildMenu
+        ? {
+            ru: "Откройте «Стройка» на панели справа — сейчас посмотрим, как выглядит уход часов в долг.",
+            en: "Open «Build» on the right panel to see how borrowing hours into Time Debt looks.",
+          }
+        : {
+            ru: "Посмотрите на кнопку «Основать поселение»: на ней светится красный ярлык «долг · X дн.» и отрицательный остаток часов (−ч). Нажмите её, чтобы увидеть долг в деле!",
+            en: "Look at «Found settlement»: it shows a red «debt · X d» badge and negative remaining hours (−h). Click it to see Time Debt firsthand!",
+          },
     why: {
       ru: "Долг времени позволяет выполнить дорогую задачу (стройку, найм или тяжёлый бой) сейчас, расплатившись часами будущих рассветов.",
       en: "Time debt lets you complete an expensive task (building, recruitment, or a tough battle) now, paying it back over future dawns.",
@@ -1045,14 +1138,21 @@ export const STEPS = [
     id: "ch4_smithy",
     chapter: 3,
     mode: "action",
+    noDialogSkip: true,
     title: {
       ru: "Кузница и снаряжение",
       en: "The Smithy & equipment",
     },
-    body: {
-      ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещь можно в своём поселении (или прямо здесь, выбрав героя).",
-      en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip items whenever a company is in town.",
-    },
+    body: (g, ui) =>
+      ui.modal === "forge"
+        ? {
+            ru: "Перед вами Кузня! Нажмите «Надеть» на подсвеченном предмете, чтобы выдать его герою (или нажмите «Завершить обучение →» ниже). В реальной игре 3 лучшие кузницы куют до 1 предмета в день.",
+            en: "Welcome to the Smithy! Click «Equip» on the highlighted item to give it to a hero (or click «Finish tutorial →» below). In a full game your top 3 smithies forge up to 1 item daily.",
+          }
+        : {
+            ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещь можно в своём поселении.",
+            en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip items whenever a company is in town.",
+          },
     why: {
       ru: "Подходящий доспех резко усиливает урон: Меч + Латы (+50%), Лук + Кожа (+50%), Посох + Роба (+100% урона и +15% меткости)!",
       en: "Matching armour massively boosts damage: Sword + Plate (+50%), Bow + Leather (+50%), Staff + Robe (+100% damage & +15% hit chance)!",
@@ -1248,6 +1348,12 @@ export function tutorialChaptersDialog(g) {
   );
 }
 
+export function stepText(field, g, ui, langCode = lang) {
+  const val = typeof field === "function" ? field(g, ui) : field;
+  if (!val) return "";
+  return val[langCode] ?? val.ru ?? val.en ?? "";
+}
+
 // Contextual compact banner rendered inside open <dialog id="overlay"> modals
 // (since HTML5 showModal() puts <dialog> in the top layer above normal DOM overlays).
 export function tutorialDialogBanner(g, ui) {
@@ -1256,17 +1362,20 @@ export function tutorialDialogBanner(g, ui) {
   const step = currentStep(g);
   if (!step) return "";
   const ch = CHAPTERS[step.chapter];
+  const titleTxt = stepText(step.title, g, ui);
+  const bodyTxt = stepText(step.body, g, ui);
+  const whyTxt = stepText(step.why, g, ui);
   return (
     '<div class="tut-dialog-banner">' +
     '<div class="tut-db-head">' +
     `<span class="tut-pill">${esc(ch[lang === "ru" ? "shortRu" : "shortEn"])} · ${g.tut.step + 1}/${STEPS.length}</span>` +
-    (step.mode === "action"
+    (step.mode === "action" && !step.noDialogSkip
       ? `<button type="button" class="tut-skip-mini" data-act="tut:skip">${t("Пропустить шаг", "Skip step")}</button>`
       : "") +
     "</div>" +
-    `<b>${esc(step.title[lang])}</b>` +
-    `<p>${esc(step.body[lang])}</p>` +
-    (step.why ? `<p class="tut-why">${esc(step.why[lang])}</p>` : "") +
+    `<b>${esc(titleTxt)}</b>` +
+    `<p>${esc(bodyTxt)}</p>` +
+    (whyTxt ? `<p class="tut-why">${esc(whyTxt)}</p>` : "") +
     (step.mode === "info" || step.id === "ch4_smithy"
       ? '<div class="tut-db-actions">' +
         btn("tut:next", step.id === "ch4_smithy" ? t("Завершить обучение →", "Finish tutorial →") : t("Далее →", "Next →"), "", "primary tiny-btn") +
@@ -1284,7 +1393,9 @@ function clamp(v, lo, hi) {
 export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
   if (!layer) return;
   // Remove previous inline highlight marks
-  document.querySelectorAll(".tut-pulse-el").forEach((el) => el.classList.remove("tut-pulse-el"));
+  document
+    .querySelectorAll(".tut-pulse-el, .tut-pulse-dialog")
+    .forEach((el) => el.classList.remove("tut-pulse-el", "tut-pulse-dialog"));
 
   if (!isTutorial(g) || ui.view === "home") {
     layer.innerHTML = "";
@@ -1308,7 +1419,10 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
     if (tgt?.selector) {
       const dlg = document.querySelector("#overlay");
       const el = dlg?.querySelector(tgt.selector);
-      if (el) el.classList.add("tut-pulse-el");
+      if (el) {
+        el.classList.add("tut-pulse-el", "tut-pulse-dialog");
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
     }
     return;
   }
@@ -1370,12 +1484,16 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
       ? `<div class="tut-spot" style="left:${Math.round(targetRect.left - 6)}px;top:${Math.round(targetRect.top - 6)}px;width:${Math.round(targetRect.width + 12)}px;height:${Math.round(targetRect.height + 12)}px"></div>`
       : "";
 
+  const titleTxt = stepText(step.title, g, ui);
+  const bodyTxt = stepText(step.body, g, ui);
+  const whyTxt = stepText(step.why, g, ui);
+
   const cardHtml =
     `<section class="tut-card${step.mode === "finish" ? " tut-card-finish" : ""}${inBattle ? " tut-card-battle" : ""}" role="region" aria-label="${esc(t("Подсказка обучения", "Tutorial prompt"))}">` +
     `<div class="tut-card-head"><span class="tut-pill">${esc(ch[lang])}</span><span class="tut-step-num">${stepNum} / ${totalSteps}</span></div>` +
-    `<h3>${esc(step.title[lang])}</h3>` +
-    `<p class="tut-body">${esc(step.body[lang])}</p>` +
-    (step.why ? `<div class="tut-why"><b>${t("Почему так:", "Why:")}</b> ${esc(step.why[lang])}</div>` : "") +
+    `<h3>${esc(titleTxt)}</h3>` +
+    `<p class="tut-body">${esc(bodyTxt)}</p>` +
+    (whyTxt ? `<div class="tut-why"><b>${t("Почему так:", "Why:")}</b> ${esc(whyTxt)}</div>` : "") +
     `<div class="tut-card-actions">${actionsHtml}</div>` +
     "</section>";
 
