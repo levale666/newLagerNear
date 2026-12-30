@@ -236,7 +236,8 @@ let guidance = null;
 let tutPaintRaf = 0;
 function paintTutNow() {
   tutPaintRaf = 0;
-  Tut.paintTutorialOverlay(tutLayer, g, ui, tileScreenRect, dialog.open);
+  const hasMain = !!(S.readSlot("now") || S.readSlot("previous"));
+  Tut.paintTutorialOverlay(tutLayer, g, ui, tileScreenRect, dialog.open, hasMain);
 }
 function scheduleTutPaint() {
   if (!Tut.isTutorial(g) || ui.view === "home") {
@@ -254,6 +255,7 @@ function syncTutorial(event = "") {
   Tut.syncTutorialWorld(g, ui, event);
   if (g.tut?.done) S.markOnboarded();
   if (g.tut?.step !== prevStep) {
+    ui.tutCollapsed = false;
     S.writeSlot(g, "tutorial");
     if (Tut.currentStep(g)?.mode === "finish" && dialog.open) {
       ui.modal = null;
@@ -826,6 +828,11 @@ function showResult(r) {
 }
 function act(key, confirmed = false) {
   if (!g) return;
+  const tutBlock = Tut.blockActionReason(g, key);
+  if (tutBlock) {
+    msg(tutBlock);
+    return;
+  }
   const err = W.can(g, key);
   if (err) {
     msg(W.refusal(err)[lang]);
@@ -2528,6 +2535,11 @@ function action(value) {
       }
       return;
     }
+    if (arg === "toggleCollapse") {
+      ui.tutCollapsed = !ui.tutCollapsed;
+      scheduleTutPaint();
+      return;
+    }
     if (arg === "chapters") {
       modal("tutChapters");
       return;
@@ -3665,7 +3677,10 @@ function action(value) {
         return;
       }
       ui.transferId = 0;
-      ui.checked = autoMembers();
+      ui.checked =
+        Tut.isTutorial(g) && Tut.currentStep(g)?.id === "ch3_split_company"
+          ? Tut.tutorialSplitSelection(g)
+          : autoMembers();
       modal("split");
       return;
     case "dest":
@@ -3686,6 +3701,11 @@ function action(value) {
       drawDialog();
       return;
     case "transfer": {
+      const tutSplitErr = Tut.blockTransferReason(g, ui.checked);
+      if (tutSplitErr) {
+        msg(tutSplitErr);
+        return;
+      }
       const r = W.transfer(g, ui.checked, ui.transferId);
       if (showResult(r)) {
         close();
@@ -4027,7 +4047,7 @@ function action(value) {
         }
         persist();
         render();
-      } else if (!updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
+      } else if (Tut.isTutorial(g) || !updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
       for (const [selector,left] of saved) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;

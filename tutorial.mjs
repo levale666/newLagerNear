@@ -2,6 +2,7 @@ import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
 import * as B from "./combat.mjs";
 import * as Gear from "./gear.mjs";
+import { battleMarks } from "./battle-marks.mjs";
 import { t, lang, esc, btn, icon } from "./ui.mjs";
 
 export const TUTORIAL_SIZE = 20;
@@ -534,18 +535,65 @@ function woundedFrontAlly(b) {
   return wounded[0] || front[0] || null;
 }
 
-function pickPreferredEnemySelector(g) {
+function pickPreferredEnemySelector(g, preferCounter = false) {
   const b = g?.battle;
   const actor = battleActor(g);
   if (!b || !actor || actor.groupId !== 1 || actor.partyPosition === 5) {
     return ".battle-line.east .combatant.targetable";
   }
   const enemies = B.allowedTargets(b, "attack");
-  const counter = enemies.find((e) => B.forecast(b, actor, e).counter);
-  const chosen = counter || enemies[0];
-  return chosen
-    ? `.battle-line.east [data-act="battleTarget:${chosen.id}"]`
-    : ".battle-line.east .combatant.targetable";
+  if (!enemies.length) return ".battle-line.east .combatant.targetable";
+  const marks = battleMarks(b);
+  const scored = enemies.map((e) => {
+    const f = B.forecast(b, actor, e);
+    const kill = e.currentHp <= f.damage ? 1 : 0;
+    const marked = marks.skull?.id === e.id || marks.fragile?.id === e.id ? 1 : 0;
+    const counter = f.counter ? 1 : 0;
+    return { e, kill, marked, counter, expected: f.expected, hp: e.currentHp };
+  });
+  scored.sort((a, c) =>
+    preferCounter
+      ? c.counter - a.counter || c.marked - a.marked || c.expected - a.expected
+      : c.kill - a.kill || c.marked - a.marked || c.counter - a.counter || a.hp - c.hp,
+  );
+  return `.battle-line.east [data-act="battleTarget:${scored[0].e.id}"]`;
+}
+
+export function tutorialSplitSelection(g) {
+  if (!isTutorial(g)) return [];
+  const p = W.party(g);
+  if (!p) return [];
+  const reserve = W.crew(g, p.id).filter((h) => h.groupId === 0);
+  if (reserve.length >= 3) return reserve.slice(0, 3).map((h) => h.id);
+  return W.crew(g, p.id).slice(-3).map((h) => h.id);
+}
+
+export function blockActionReason(g, key) {
+  if (!isTutorial(g)) return null;
+  const step = currentStep(g);
+  if (!step) return null;
+  // Problem #1: Prevent accidentally skipping Chapter 1 by clicking End Day prematurely
+  if (
+    key === "end" &&
+    ["ch1_intro", "ch1_move_plains", "ch1_move_hills", "ch1_gather", "ch1_return_plains"].includes(step.id)
+  ) {
+    return t(
+      "Сначала выполните текущий шаг обучения (или переключите главу через «Главы» внизу).",
+      "Complete the current tutorial step first (or switch chapters via «Chapters» below).",
+    );
+  }
+  return null;
+}
+
+export function blockTransferReason(g, checkedIds) {
+  if (!isTutorial(g)) return null;
+  if (currentStep(g)?.id === "ch3_split_company" && (!Array.isArray(checkedIds) || checkedIds.length !== 3)) {
+    return t(
+      "Для урока системы долга выберите ровно 3 героев резерва (чтобы стройка стоила 46 ч и ушла в долг).",
+      "For the Time Debt lesson, select exactly 3 reserve heroes (so building costs 46 h and triggers debt).",
+    );
+  }
+  return null;
 }
 
 function fallbackPreBattleTarget(g, ui) {
@@ -627,7 +675,7 @@ export const STEPS = [
     },
     done: (g) => {
       const p = W.party(g);
-      return (p.x === 11 && p.y === 10) || p.res.stones >= 100 || g.day >= 2;
+      return (p.x === 11 && p.y === 10) || p.res.stones >= 100 || W.cities(g).length > 0;
     },
   },
   {
@@ -652,7 +700,7 @@ export const STEPS = [
     },
     done: (g) => {
       const p = W.party(g);
-      return (p.x === 11 && p.y === 9) || p.res.stones >= 100 || g.day >= 2;
+      return (p.x === 11 && p.y === 9) || p.res.stones >= 100 || W.cities(g).length > 0;
     },
   },
   {
@@ -679,7 +727,7 @@ export const STEPS = [
       }
       return { selector: '[data-act="world:gather"]' };
     },
-    done: (g) => W.party(g).res.stones >= 100 || W.cities(g).length > 0 || g.day >= 2,
+    done: (g) => W.party(g).res.stones >= 100 || W.cities(g).length > 0,
   },
   {
     id: "ch1_return_plains",
@@ -703,7 +751,7 @@ export const STEPS = [
     },
     done: (g) => {
       const p = W.party(g);
-      return (p.x === 11 && p.y === 10 && p.res.stones >= 100) || g.day >= 2;
+      return (p.x === 11 && p.y === 10 && p.res.stones >= 100) || W.cities(g).length > 0;
     },
   },
   {
@@ -794,8 +842,8 @@ export const STEPS = [
               en: "Click «Build» on the right panel to open construction options for this tile.",
             }
           : {
-              ru: "Нажмите «Основать поселение» (12 ч). Равнина ×2.0 даст Еду для быстрого роста населения.",
-              en: "Click «Found settlement» (12 h). Rich ×2.0 Plains supply Food for fast population growth.",
+              ru: "Нажмите «Основать поселение» (12 ч). Равнина ×2.0 даст Еду для быстрого роста населения. За ночь Пелена усилилась: вчера разведка показала силу 2, сегодня на 3-й день стая будет уже силы 3!",
+              en: "Click «Found settlement» (12 h). Rich ×2.0 Plains supply Food for fast population growth. Overnight the Veil grew stronger: yesterday's forecast showed 2, today on Day 3 the pack will be strength 3!",
             },
     why: {
       ru: "Средняя добыча города ≈ половина жителей × плодородие клетки. Чем богаче клетка (×1.8–2.0), тем мощнее город!",
@@ -1017,19 +1065,19 @@ export const STEPS = [
       const nameRu = H.heroName(a, "ru").split(" ")[0];
       const nameEn = H.heroName(a, "en").split(" ")[0];
       return {
-        ru: `Ходит ${nameRu} (золотая рамка). Сравните подписи под врагами справа: знак ▲ означает преимущество оружия (Меч → Лук → Посох → Меч) и даёт +25% к меткости и +50% к базовому урону! Нажмите на подсвеченного врага.`,
-        en: `${nameEn}'s turn (gold highlight). Compare enemy labels on the right: ▲ marks weapon advantage (Sword → Bow → Staff → Sword), granting +25% hit chance and +50% base damage! Click the highlighted enemy.`,
+        ru: `Ходит ${nameRu} (золотая рамка). Знак ▲ под врагом означает преимущество оружия (Меч → Лук → Посох → Меч) — такой удар точнее и сильнее. Сравните прогноз попадания и среднего урона под врагами справа и нажмите на подсвеченную цель.`,
+        en: `${nameEn}'s turn (gold highlight). The ▲ mark means weapon advantage (Sword → Bow → Staff → Sword) — your hit is more accurate and hits harder. Compare hit chance and average damage under each enemy on the right and click the highlighted target.`,
       };
     },
     why: {
-      ru: "Шанс попадания = 50% + 5 × (ваша атака − защита цели от этого оружия) + 25% за ▲. А своя позиция (Меч 1–2, Лук 2–3, Посох 3–4) добавляет ещё +50% к базовому урону!",
-      en: "Hit chance = 50% + 5 × (your attack − target's defence vs that weapon) + 25% for ▲. Standing in your ideal slot (Sword 1–2, Bow 2–3, Staff 3–4) adds another +50% base damage!",
+      ru: "Своя позиция в строю (Меч 1–2, Лук 2–3, Посох 3–4) тоже усиливает урон. Подробные формулы меткости и комплектов всегда доступны в Полевом справочнике.",
+      en: "Standing in your ideal slot (Sword 1–2, Bow 2–3, Staff 3–4) also boosts damage. Detailed hit-chance and set formulas are always available in the Field Guide.",
     },
     target: (g, ui) => {
       if (!g.battle) return fallbackPreBattleTarget(g, ui);
       if (isPlayerLeaderTurn(g)) return { selector: '[data-act="combat:wait"]' };
       if (!isPlayerFrontTurn(g)) return null;
-      return { selector: pickPreferredEnemySelector(g) };
+      return { selector: pickPreferredEnemySelector(g, true) };
     },
     done: (g) => (!g.battle && hasBattleVictory(g)) || (!!g.battle && playerAttackCount(g.battle) >= 1),
   },
@@ -1265,13 +1313,42 @@ export const STEPS = [
     id: "ch3_build_town2",
     chapter: 2,
     mode: "action",
-    title: {
-      ru: "Второе поселение: открываем сеть и «Отряды»",
-      en: "Second settlement: unlocking network & Companies",
+    title: (g) => {
+      const p = W.party(g);
+      return p.x === 11 && p.y === 9 && (p.fatigue > 23 || p.move < Math.min(24, W.buildCost(g, p)))
+        ? {
+            ru: "Накопите часы для постройки на Холмах",
+            en: "Gather hours to build on the Hills",
+          }
+        : {
+            ru: "Второе поселение: открываем сеть и «Отряды»",
+            en: "Second settlement: unlocking network & Companies",
+          };
     },
-    body: {
-      ru: "Пройдите на Холмы ×2.0 (11, 9) рядом с первым городом и нажмите «Стройка → Основать поселение» (13 ч). Второй город откроет управление отрядами и обмен ресурсами по логистике!",
-      en: "March to the ×2.0 Hills (11, 9) next to your first town and click «Build → Found settlement» (13 h). Your second town unlocks company splitting and logistics sharing!",
+    body: (g, ui) => {
+      const p = W.party(g);
+      const cost = W.buildCost(g, p);
+      if (p.x === 11 && p.y === 9) {
+        if (p.fatigue > 23 || p.move < Math.min(24, cost)) {
+          return {
+            ru: `Отряд уже на Холмах (11, 9), но для постройки нужно ${cost} ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день».`,
+            en: `Your company is already on the Hills (11, 9), but building needs ${cost} h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day».`,
+          };
+        }
+        return !ui.buildMenu
+          ? {
+              ru: "Отряд на Холмах ×2.0 (11, 9)! Нажмите «Стройка» на панели справа.",
+              en: "You're on the ×2.0 Hills (11, 9)! Click «Build» on the right panel.",
+            }
+          : {
+              ru: `Нажмите «Основать поселение» (${cost} ч). Второй город откроет управление отрядами и обмен ресурсами по логистике!`,
+              en: `Click «Found settlement» (${cost} h). Your second town unlocks company splitting and logistics sharing!`,
+            };
+      }
+      return {
+        ru: "Пройдите на Холмы ×2.0 (11, 9) рядом с первым городом и нажмите «Стройка → Основать поселение». Второй город откроет управление отрядами и обмен ресурсами!",
+        en: "March to the ×2.0 Hills (11, 9) next to your first town and click «Build → Found settlement». Your second town unlocks company splitting and logistics!",
+      };
     },
     why: {
       ru: "Холмы добывают Камень для Логистики — соседние Равнина (Еда) и Холмы (Камень) образуют крепкое ядро королевства.",
@@ -1313,8 +1390,8 @@ export const STEPS = [
     body: (g, ui) =>
       ui.modal === "split"
         ? {
-            ru: "Оставьте галочки у 3 героев из резерва (можно снять лишние) и нажмите подсвеченную кнопку «Создать отряд» внизу. Малый отряд строит дольше — на нём мы наглядно увидим систему долга!",
-            en: "Keep 3 reserve heroes checked (uncheck extras if needed) and click the highlighted «Create company» button below. Smaller companies take longer to build — ideal for seeing Time Debt!",
+            ru: "Мы заранее отметили 3 героев из резерва — нажмите подсвеченную кнопку «Создать отряд · 3» внизу. Малый отряд строит дольше (46 ч), и на нём мы наглядно увидим систему долга!",
+            en: "We pre-selected 3 reserve heroes for you — click the highlighted «Create company · 3» button below. Smaller companies take longer to build (46 h), showing Time Debt clearly!",
           }
         : {
             ru: "Теперь на панели справа открылась кнопка «Отряды»! Нажмите её, чтобы выделить 3 героев резерва во второй отряд.",
@@ -1335,13 +1412,44 @@ export const STEPS = [
     id: "ch3_move_p2_forest",
     chapter: 2,
     mode: "action",
-    title: {
-      ru: "Отведите малый отряд в Лес",
-      en: "Move the small company into the Forest",
+    title: (g) => {
+      const sm = smallCompany(g) || W.party(g);
+      return sm.x === 10 && sm.y === 9
+        ? {
+            ru: "Накопите 24 ч для начала стройки в долг",
+            en: "Gather 24 h to begin building on debt",
+          }
+        : {
+            ru: "Отведите малый отряд в Лес",
+            en: "Move the small company into the Forest",
+          };
     },
-    body: {
-      ru: "Выберите малый отряд и шагните на 1 клетку влево — в богатый Лес ×1.8 (10, 9). Если часов станет меньше 24 — завершите день, чтобы набрать 24 ч для начала стройки.",
-      en: "Select your smaller company and step 1 tile west into the rich ×1.8 Forest (10, 9). If its hours drop below 24, end the day so it has at least 24 h to begin building.",
+    body: (g) => {
+      const sm = smallCompany(g) || W.party(g);
+      if (sm && g.selected !== sm.id) {
+        return {
+          ru: "Сначала выберите созданный малый отряд (из 3 героев) в списке отрядов справа.",
+          en: "First select your new small company (3 heroes) in the companies list on the right.",
+        };
+      }
+      if (sm.x === 10 && sm.y === 9) {
+        return {
+          ru: `Отряд уже в Лесу (10, 9)! Для начала постройки нужно минимум 24 ч и усталость не выше 23 (сейчас ${sm.move} ч, усталость ${sm.fatigue}). Нажмите «Завершить день».`,
+          en: `Your company is already in the Forest (10, 9)! Starting construction needs at least 24 h and fatigue ≤ 23 (currently ${sm.move} h, fatigue ${sm.fatigue}). Click «End day».`,
+        };
+      }
+      const next = nextStepToward(g, sm, { x: 10, y: 9 }) || { x: 10, y: 9 };
+      const cost = W.moveCost(g, sm, next);
+      if (sm.fatigue > 23 || sm.move < cost) {
+        return {
+          ru: `Для шага в Лес нужно ${cost} ч (сейчас ${sm.move} ч, усталость ${sm.fatigue}). Нажмите «Завершить день», чтобы восстановиться к утру.`,
+          en: `Stepping into the Forest needs ${cost} h (currently ${sm.move} h, fatigue ${sm.fatigue}). Click «End day» to recover overnight.`,
+        };
+      }
+      return {
+        ru: "Шагните малым отрядом на 1 клетку влево — в богатый Лес ×1.8 (10, 9).",
+        en: "Step your small company 1 tile west into the rich ×1.8 Forest (10, 9).",
+      };
     },
     why: {
       ru: "Даже если постройка стоит 35–46 ч, игра разрешает начать её, как только у отряда есть 24 ч — недостающие часы возьмутся в долг!",
@@ -1475,8 +1583,8 @@ export const STEPS = [
       en: "Return to the Map and click «Logistics and supplies» on the map toolbar to see the golden exchange lines linking your settlements (Food + Stone + Wood)!",
     },
     why: {
-      ru: "Для связи соседних городов нужна Логистика ур. 2 хотя бы в одном из них. Связанные города каждое утро делятся ресурсами друг с другом!",
-      en: "Adjacent towns link once either reaches Logistics Lv. 2. Connected towns share stockpiles every morning!",
+      ru: "Для связи соседних городов нужна Логистика ур. 2 хотя бы в одном из них.",
+      en: "Adjacent towns link once either reaches Logistics Lv. 2.",
     },
     target: (g, ui) => {
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
@@ -1485,30 +1593,70 @@ export const STEPS = [
     done: (g, ui) => ui.view === "map" && !!ui.roads,
   },
   {
+    id: "ch4_network_explain",
+    chapter: 3,
+    mode: "info",
+    title: {
+      ru: "Как работает сеть и как получить Кузню в обычной игре",
+      en: "How the network works & unlocking the Smithy in a real game",
+    },
+    body: {
+      ru: "Посмотрите на золотые линии на карте: три поселения соединены! Равнина добывает Еду, Холмы — Камень, Лес — Древесину. Каждое утро связанные города автоматически делятся запасами друг с другом.",
+      en: "Look at the golden lines on the map: all three towns are linked! Plains harvest Food, Hills harvest Stone, Forest harvests Wood. Every morning linked towns share supplies automatically.",
+    },
+    why: {
+      ru: "Для скорости обучения мы ускорили рост этих городов. В настоящей игре доставляйте Камень в поселения для Логистики (ур. 2 связывает соседей) и Руду с гор для открытия Кузницы — все постройки улучшаются сами на рассвете.",
+      en: "To keep the tutorial brisk, we fast-tracked these towns. In a real game, deliver Stone for Logistics (Lv. 2 links adjacent towns) and Ore from mountains to build a Smithy — all facilities upgrade automatically at dawn.",
+    },
+    target: (g, ui) => (ui.view === "map" ? { selector: '[data-act="map:roads"]' } : null),
+    done: () => false,
+  },
+  {
     id: "ch4_smithy",
     chapter: 3,
     mode: "action",
     noDialogSkip: true,
-    title: {
-      ru: "Кузница и снаряжение",
-      en: "The Smithy & equipment",
-    },
+    title: (g, ui) =>
+      ui.modal === "forge"
+        ? ui.inventory?.item
+          ? {
+              ru: "Кузня · Шаг 2: наденьте предмет на героя",
+              en: "Smithy · Step 2: equip the item",
+            }
+          : {
+              ru: "Кузня · Шаг 1: выберите предмет в списке",
+              en: "Smithy · Step 1: pick an item from the list",
+            }
+        : {
+            ru: "Кузница и снаряжение",
+            en: "The Smithy & equipment",
+          },
     body: (g, ui) =>
       ui.modal === "forge"
-        ? {
-            ru: "Перед вами Кузня! Нажмите «Надеть» на подсвеченном предмете, чтобы выдать его герою (или нажмите «Завершить обучение →» ниже). В реальной игре 3 лучшие кузницы куют до 1 предмета в день.",
-            en: "Welcome to the Smithy! Click «Equip» on the highlighted item to give it to a hero (or click «Finish tutorial →» below). In a full game your top 3 smithies forge up to 1 item daily.",
-          }
+        ? ui.inventory?.item
+          ? {
+              ru: "Посмотрите на сравнение характеристик сверху: Латы дают воину огромный запас HP и бонус комплекта (+50% урона с Мечом!). Нажмите подсвеченную кнопку «Надеть», чтобы выдать снаряжение.",
+              en: "Check the stat comparison above: Plate gives your Warrior huge HP and the matching set bonus (+50% damage with a Sword!). Click the highlighted «Equip» button.",
+            }
+          : {
+              ru: "Перед вами Кузня! Сначала нажмите на подсвеченные Латы (Тир 2) в списке ниже — откроется сравнение характеристик и кнопка «Надеть».",
+              en: "Welcome to the Smithy! First click the highlighted Plate armour (Tier 2) in the list below — this opens the stat comparison and the «Equip» button.",
+            }
         : {
-            ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещь можно в своём поселении.",
-            en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip items whenever a company is in town.",
+            ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещи можно, когда отряд стоит в своём поселении.",
+            en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip gear whenever a company is in town.",
           },
     why: {
       ru: "Подходящий доспех резко усиливает урон: Меч + Латы (+50%), Лук + Кожа (+50%), Посох + Роба (+100% урона и +15% меткости)!",
       en: "Matching armour massively boosts damage: Sword + Plate (+50%), Bow + Leather (+50%), Staff + Robe (+100% damage & +15% hit chance)!",
     },
     target: (g, ui) => {
-      if (ui.modal === "forge") return { selector: '[data-act^="forge:equip"], [data-act="tut:next"]' };
+      if (ui.modal === "forge") {
+        if (ui.inventory?.item) {
+          return { selector: '[data-act="ig:equip"], [data-act="ig:ask:equip"]' };
+        }
+        return { selector: '.ig-grid [data-act^="ig:item:"]' };
+      }
       return { selector: '[data-act="world:forge"]' };
     },
     done: (g) => g.heroes.some((h) => h.weapon?.id || h.armour?.id),
@@ -1518,16 +1666,16 @@ export const STEPS = [
     chapter: 3,
     mode: "finish",
     title: {
-      ru: "Обучение завершено!",
-      en: "Tutorial complete!",
+      ru: "Вы готовы к самостоятельной экспедиции!",
+      en: "You're ready for a real expedition!",
     },
     body: {
-      ru: "Вы освоили всё главное: движение и биомы, усталость и систему долга, Пелену и силу монстров, тактический бой 4 + 1, основание и связь городов, а также кузню.",
-      en: "You've mastered all essentials: movement & biomes, fatigue & Time Debt, the Veil & monster strength, 4 + 1 tactical combat, founding & linking towns, and the Smithy.",
+      ru: "В настоящем мире 100×100 найдите богатую равнину (×1.8–2.0) рядом с лесом и холмами, обоснуйте первые поселения, наладьте логистику, снарядите героев в Кузне и подготовьтесь отразить 3 волны Пелены.",
+      en: "In a full 100×100 world, find rich plains (×1.8–2.0) near hills and forest, found your first settlements, link logistics, equip your heroes in the Smithy, and prepare to repel the 3 waves of the Veil.",
     },
     why: {
-      ru: "В настоящем мире 100×100 вас ждут 3 волны Пелены, Врата исхода, Эпоха Королевств и многое другое. Полевой справочник (иконка книги вверху) всегда под рукой!",
-      en: "In a full 100×100 world await 3 Veil waves, the Waygate, the Age of Kingdoms and much more. The Field Guide (book icon at top) is always at hand!",
+      ru: "Если потеряетесь — подсказчик на карте и Полевой справочник (иконка книги вверху) всегда под рукой. Дальше вас ждут Врата исхода, Эпоха Королевств и Изнанка!",
+      en: "If you ever get lost, the map compass and Field Guide (book icon at top) are always at hand. Ahead await the Waygate, the Age of Kingdoms, and the Shadow World!",
     },
     target: () => null,
     done: () => false,
@@ -1739,7 +1887,14 @@ export function tutorialDialogBanner(g, ui) {
     (whyTxt ? `<p class="tut-why">${esc(whyTxt)}</p>` : "") +
     (step.mode === "info" || step.id === "ch4_smithy"
       ? '<div class="tut-db-actions">' +
-        btn("tut:next", step.id === "ch4_smithy" ? t("Завершить обучение →", "Finish tutorial →") : t("Далее →", "Next →"), "", "primary tiny-btn") +
+        btn(
+          "tut:next",
+          step.id === "ch4_smithy"
+            ? t("Пропустить кузню →", "Skip smithy →")
+            : t("Далее →", "Next →"),
+          "",
+          step.id === "ch4_smithy" ? "soft tiny-btn" : "primary tiny-btn",
+        ) +
         "</div>"
       : "") +
     "</div>"
@@ -1751,7 +1906,7 @@ function clamp(v, lo, hi) {
 }
 
 // Build and position the full spotlight + directional arrow + instruction card inside #tutorial-layer
-export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
+export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen, hasMainSave = false) {
   if (!layer) return;
   // Remove previous inline highlight marks
   document
@@ -1815,12 +1970,20 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
   const pct = Math.round((stepNum / totalSteps) * 100);
 
   const inBattle = !!g.battle;
+  const collapsed = !!ui.tutCollapsed && step.mode !== "finish";
   let actionsHtml = "";
   if (step.mode === "info") {
     actionsHtml = btn("tut:next", t("Понятно, далее →", "Got it, next →"), "", "primary tut-btn-main");
   } else if (step.mode === "finish") {
     actionsHtml =
-      btn("tut:finishStart", t("Начать новую игру", "Start new game"), "swords", "primary tut-btn-main") +
+      btn(
+        "tut:finishStart",
+        hasMainSave
+          ? t("Продолжить экспедицию", "Continue expedition")
+          : t("Начать новую игру", "Start new game"),
+        hasMainSave ? "play" : "swords",
+        "primary tut-btn-main",
+      ) +
       btn("tut:exitHome", t("На главный экран", "Title screen"), "compass", "soft tut-btn-sub");
   } else if (inBattle && battleActor(g)?.groupId !== 1) {
     actionsHtml = `<span class="tut-wait-hint">${icon("clock", 15)} ${t("Ход противника…", "Enemy's turn…")}</span>`;
@@ -1849,13 +2012,20 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen) {
   const bodyTxt = stepText(step.body, g, ui);
   const whyTxt = stepText(step.why, g, ui);
 
+  const collapseBtn =
+    step.mode !== "finish"
+      ? `<button type="button" class="tut-fold-btn" data-act="tut:toggleCollapse" title="${esc(collapsed ? t("Развернуть подсказку", "Expand prompt") : t("Свернуть подсказку", "Collapse prompt"))}">${collapsed ? "+" : "−"}</button>`
+      : "";
+
   const cardHtml =
-    `<section class="tut-card${step.mode === "finish" ? " tut-card-finish" : ""}${inBattle ? " tut-card-battle" : ""}" role="region" aria-label="${esc(t("Подсказка обучения", "Tutorial prompt"))}">` +
-    `<div class="tut-card-head"><span class="tut-pill">${esc(ch[lang])}</span><span class="tut-step-num">${stepNum} / ${totalSteps}</span></div>` +
+    `<section class="tut-card${step.mode === "finish" ? " tut-card-finish" : ""}${inBattle ? " tut-card-battle" : ""}${collapsed ? " is-collapsed" : ""}" role="region" aria-label="${esc(t("Подсказка обучения", "Tutorial prompt"))}">` +
+    `<div class="tut-card-head"><span class="tut-pill">${esc(ch[lang])}</span><span class="tut-head-right"><span class="tut-step-num">${stepNum} / ${totalSteps}</span>${collapseBtn}</span></div>` +
     `<h3>${esc(titleTxt)}</h3>` +
-    `<p class="tut-body">${esc(bodyTxt)}</p>` +
-    (whyTxt ? `<div class="tut-why"><b>${t("Почему так:", "Why:")}</b> ${esc(whyTxt)}</div>` : "") +
-    `<div class="tut-card-actions">${actionsHtml}</div>` +
+    (collapsed
+      ? ""
+      : `<p class="tut-body">${esc(bodyTxt)}</p>` +
+        (whyTxt ? `<div class="tut-why"><b>${t("Почему так:", "Why:")}</b> ${esc(whyTxt)}</div>` : "") +
+        `<div class="tut-card-actions">${actionsHtml}</div>`) +
     "</section>";
 
   layer.className = "tut-layer-active" + (inBattle ? " tut-in-battle" : "");
