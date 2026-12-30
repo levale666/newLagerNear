@@ -568,21 +568,82 @@ export function tutorialSplitSelection(g) {
   return W.crew(g, p.id).slice(-3).map((h) => h.id);
 }
 
+function ch1NeedsDawn(g, stepId) {
+  const p = W.party(g);
+  if (!p) return false;
+  if (p.fatigue > 23) return true;
+  if (stepId === "ch1_move_plains") {
+    const nxt = nextStepToward(g, p, { x: 11, y: 10 });
+    return !!nxt && p.move < W.moveCost(g, p, nxt);
+  }
+  if (stepId === "ch1_move_hills") {
+    const nxt = nextStepToward(g, p, { x: 11, y: 9 });
+    return !!nxt && p.move < W.moveCost(g, p, nxt);
+  }
+  if (stepId === "ch1_gather") {
+    if (p.x !== 11 || p.y !== 9) {
+      const nxt = nextStepToward(g, p, { x: 11, y: 9 });
+      return !!nxt && p.move < W.moveCost(g, p, nxt);
+    }
+    return p.move < 12;
+  }
+  if (stepId === "ch1_return_plains") {
+    const nxt = nextStepToward(g, p, { x: 11, y: 10 });
+    return !!nxt && p.move < W.moveCost(g, p, nxt);
+  }
+  return false;
+}
+
 export function blockActionReason(g, key) {
   if (!isTutorial(g)) return null;
   const step = currentStep(g);
   if (!step) return null;
-  // Problem #1: Prevent accidentally skipping Chapter 1 by clicking End Day prematurely
-  if (
-    key === "end" &&
-    ["ch1_intro", "ch1_move_plains", "ch1_move_hills", "ch1_gather", "ch1_return_plains"].includes(step.id)
-  ) {
-    return t(
-      "Сначала выполните текущий шаг обучения (или переключите главу через «Главы» внизу).",
-      "Complete the current tutorial step first (or switch chapters via «Chapters» below).",
-    );
+  const ch1PreEnd = [
+    "ch1_intro",
+    "ch1_move_plains",
+    "ch1_move_hills",
+    "ch1_gather",
+    "ch1_return_plains",
+  ];
+  if (ch1PreEnd.includes(step.id)) {
+    // Allow End Day ONLY if player genuinely ran out of hours/fatigue for the current step (prevents any deadlock!)
+    if (key === "end") {
+      if (ch1NeedsDawn(g, step.id)) return null;
+      return t(
+        "Сначала выполните текущий шаг обучения (или переключите главу через «Главы» внизу).",
+        "Complete the current tutorial step first (or switch chapters via «Chapters» below).",
+      );
+    }
+    // Prevent off-script actions in Chapter 1 (like gathering food on start tile or building early)
+    const allowed = step.id === "ch1_gather" ? ["gather"] : [];
+    if (!allowed.includes(key)) {
+      return t(
+        "В Главе 1 сначала выполните подсвеченный шаг обучения.",
+        "In Chapter 1, follow the highlighted tutorial step first.",
+      );
+    }
   }
   return null;
+}
+
+function starterPlateItem(g) {
+  const pile = g?.forge?.pile || [];
+  const store = g?.forge?.store || [];
+  const all = [...pile, ...store];
+  return (
+    all.find((q) => q.slot === "armour" && q.equipmentClass === 1) ||
+    all.find((q) => q.slot === "armour") ||
+    all[0] ||
+    null
+  );
+}
+
+function hasSelectedForgeItem(g, ui) {
+  const sel = Number(ui?.inventory?.selected || 0);
+  if (!sel) return false;
+  const pile = g?.forge?.pile || [];
+  const store = g?.forge?.store || [];
+  return pile.some((q) => q.id === sel) || store.some((q) => q.id === sel);
 }
 
 export function blockTransferReason(g, checkedIds) {
@@ -671,6 +732,7 @@ export const STEPS = [
     },
     target: (g, ui) => {
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+      if (ch1NeedsDawn(g, "ch1_move_plains")) return { selector: '[data-act="world:end"]' };
       return { tile: nextStepToward(g, W.party(g), { x: 11, y: 10 }) || { x: 11, y: 10 } };
     },
     done: (g) => {
@@ -696,6 +758,7 @@ export const STEPS = [
     },
     target: (g, ui) => {
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+      if (ch1NeedsDawn(g, "ch1_move_hills")) return { selector: '[data-act="world:end"]' };
       return { tile: nextStepToward(g, W.party(g), { x: 11, y: 9 }) || { x: 11, y: 9 } };
     },
     done: (g) => {
@@ -711,9 +774,18 @@ export const STEPS = [
       ru: "Сбор ресурсов",
       en: "Gathering resources",
     },
-    body: {
-      ru: "Нажмите «Собрать камень × 100» (12 ч). Каждый из 10 героев собирает по 10 ед. ресурса клетки — даже те, кто в резерве.",
-      en: "Click «Gather stone × 100» (12 h). Every hero in the company gathers 10 units of the tile's resource — including reserves.",
+    body: (g) => {
+      if (ch1NeedsDawn(g, "ch1_gather")) {
+        const p = W.party(g);
+        return {
+          ru: `Для сбора камня нужно 12 ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день», чтобы восстановиться к утру.`,
+          en: `Gathering stone needs 12 h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day» to recover overnight.`,
+        };
+      }
+      return {
+        ru: "Нажмите «Собрать камень × 100» (12 ч). Каждый из 10 героев собирает по 10 ед. ресурса клетки — даже те, кто в резерве.",
+        en: "Click «Gather stone × 100» (12 h). Every hero in the company gathers 10 units of the tile's resource — including reserves.",
+      };
     },
     why: {
       ru: "Справа на кнопке видно, сколько часов останется после действия. Сбор также добавит +12 усталости.",
@@ -721,6 +793,7 @@ export const STEPS = [
     },
     target: (g, ui) => {
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+      if (ch1NeedsDawn(g, "ch1_gather")) return { selector: '[data-act="world:end"]' };
       const p = W.party(g);
       if (p.x !== 11 || p.y !== 9) {
         return { tile: nextStepToward(g, p, { x: 11, y: 9 }) || { x: 11, y: 9 } };
@@ -747,6 +820,7 @@ export const STEPS = [
     },
     target: (g, ui) => {
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
+      if (ch1NeedsDawn(g, "ch1_return_plains")) return { selector: '[data-act="world:end"]' };
       return { tile: nextStepToward(g, W.party(g), { x: 11, y: 10 }) || { x: 11, y: 10 } };
     },
     done: (g) => {
@@ -1023,7 +1097,16 @@ export const STEPS = [
           },
     target: (g, ui) => {
       if (!g.battle) return fallbackPreBattleTarget(g, ui);
-      return { selector: ".battle-line.east .combat-seals, .battle-line.east .combat-card" };
+      const marks = battleMarks(g.battle);
+      const id = marks.skull?.id ?? marks.fragile?.id;
+      return id != null
+        ? {
+            selector: `.battle-line.east [data-act="battleTarget:${id}"] .combat-seals, .battle-line.east [data-act="battleTarget:${id}"]`,
+          }
+        : {
+            selector:
+              ".battle-line.east .seal-skull, .battle-line.east .seal-fragile, .battle-line.east .combat-seals",
+          };
     },
     done: (g) => !g.battle && hasBattleVictory(g),
   },
@@ -1291,13 +1374,30 @@ export const STEPS = [
     id: "ch3_battle_aftermath",
     chapter: 2,
     mode: "action",
-    title: {
-      ru: "Усталость после боя и лечение ранений",
-      en: "Post-battle fatigue & wound recovery",
+    title: (g) => {
+      const p = W.party(g);
+      return p.fatigue <= 20
+        ? {
+            ru: "Накопите часы на дорогу и стройку",
+            en: "Gather hours for marching & building",
+          }
+        : {
+            ru: "Усталость после боя и лечение ранений",
+            en: "Post-battle fatigue & wound recovery",
+          };
     },
-    body: {
-      ru: "Бой тратит по 1 ч и ДВОЙНУЮ усталость (×2) за каждый раунд! Если усталость превысила 23, отряд не может двигаться. Нажмите «Завершить день», чтобы на рассвете снять усталость и залечить раны.",
-      en: "Combat spends 1 h and DOUBLE fatigue (×2) per round! Above 23 fatigue, your company cannot move. Click «End day» so dawn clears fatigue and heals wounds.",
+    body: (g) => {
+      const p = W.party(g);
+      if (p.fatigue <= 20) {
+        return {
+          ru: `Отряд восстановился после боя (усталость ${p.fatigue}), но осталось всего ${p.move} ч. Завершите ещё один день, чтобы накопить время на дорогу и строительство.`,
+          en: `Your company recovered from combat (fatigue ${p.fatigue}), but only ${p.move} h remain. End one more day to build up hours for marching and building.`,
+        };
+      }
+      return {
+        ru: `Бой тратит по 1 ч и ДВОЙНУЮ усталость (×2) за каждый раунд! Сейчас усталость ${p.fatigue} (выше 23 — отряд не может двигаться). Нажмите «Завершить день», чтобы на рассвете снять усталость и залечить раны.`,
+        en: `Combat spends 1 h and DOUBLE fatigue (×2) per round! Fatigue is now ${p.fatigue} (above 23 — the company cannot move). Click «End day» so dawn clears fatigue and heals wounds.`,
+      };
     },
     why: {
       ru: "Если в бою пробито основное здоровье, возникают красные ранения (−HP): отдых сначала погашает этот минус, а в своём городе с Травами лечение идёт в разы быстрее.",
@@ -1596,6 +1696,7 @@ export const STEPS = [
     id: "ch4_network_explain",
     chapter: 3,
     mode: "info",
+    corner: "top-left",
     title: {
       ru: "Как работает сеть и как получить Кузню в обычной игре",
       en: "How the network works & unlocking the Smithy in a real game",
@@ -1608,7 +1709,7 @@ export const STEPS = [
       ru: "Для скорости обучения мы ускорили рост этих городов. В настоящей игре доставляйте Камень в поселения для Логистики (ур. 2 связывает соседей) и Руду с гор для открытия Кузницы — все постройки улучшаются сами на рассвете.",
       en: "To keep the tutorial brisk, we fast-tracked these towns. In a real game, deliver Stone for Logistics (Lv. 2 links adjacent towns) and Ore from mountains to build a Smithy — all facilities upgrade automatically at dawn.",
     },
-    target: (g, ui) => (ui.view === "map" ? { selector: '[data-act="map:roads"]' } : null),
+    target: () => null,
     done: () => false,
   },
   {
@@ -1618,14 +1719,14 @@ export const STEPS = [
     noDialogSkip: true,
     title: (g, ui) =>
       ui.modal === "forge"
-        ? ui.inventory?.item
+        ? hasSelectedForgeItem(g, ui)
           ? {
               ru: "Кузня · Шаг 2: наденьте предмет на героя",
               en: "Smithy · Step 2: equip the item",
             }
           : {
-              ru: "Кузня · Шаг 1: выберите предмет в списке",
-              en: "Smithy · Step 1: pick an item from the list",
+              ru: "Кузня · Шаг 1: выберите Латы в списке",
+              en: "Smithy · Step 1: pick Plate armour from the list",
             }
         : {
             ru: "Кузница и снаряжение",
@@ -1633,7 +1734,7 @@ export const STEPS = [
           },
     body: (g, ui) =>
       ui.modal === "forge"
-        ? ui.inventory?.item
+        ? hasSelectedForgeItem(g, ui)
           ? {
               ru: "Посмотрите на сравнение характеристик сверху: Латы дают воину огромный запас HP и бонус комплекта (+50% урона с Мечом!). Нажмите подсвеченную кнопку «Надеть», чтобы выдать снаряжение.",
               en: "Check the stat comparison above: Plate gives your Warrior huge HP and the matching set bonus (+50% damage with a Sword!). Click the highlighted «Equip» button.",
@@ -1652,10 +1753,15 @@ export const STEPS = [
     },
     target: (g, ui) => {
       if (ui.modal === "forge") {
-        if (ui.inventory?.item) {
+        if (hasSelectedForgeItem(g, ui)) {
           return { selector: '[data-act="ig:equip"], [data-act="ig:ask:equip"]' };
         }
-        return { selector: '.ig-grid [data-act^="ig:item:"]' };
+        const plate = starterPlateItem(g);
+        return {
+          selector: plate
+            ? `[data-act="ig:item:${plate.id}"]`
+            : '.ig-grid [data-act^="ig:item:"]',
+        };
       }
       return { selector: '[data-act="world:forge"]' };
     },
@@ -1877,6 +1983,8 @@ export function tutorialDialogBanner(g, ui) {
   const titleTxt = stepText(step.title, g, ui);
   const bodyTxt = stepText(step.body, g, ui);
   const whyTxt = stepText(step.why, g, ui);
+  const splitWarn =
+    ui.modal === "split" ? blockTransferReason(g, ui.checked) : null;
   return (
     '<div class="tut-dialog-banner">' +
     '<div class="tut-db-head">' +
@@ -1885,6 +1993,7 @@ export function tutorialDialogBanner(g, ui) {
     `<b>${esc(titleTxt)}</b>` +
     `<p>${esc(bodyTxt)}</p>` +
     (whyTxt ? `<p class="tut-why">${esc(whyTxt)}</p>` : "") +
+    (splitWarn ? `<p class="tut-db-warn" role="alert">⚠ ${esc(splitWarn)}</p>` : "") +
     (step.mode === "info" || step.id === "ch4_smithy"
       ? '<div class="tut-db-actions">' +
         btn(
@@ -2093,6 +2202,12 @@ export function paintTutorialOverlay(layer, g, ui, getTileRect, dialogOpen, hasM
           `<path class="tut-arrow-path" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cxp.toFixed(1)} ${cyp.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="#ffe184" stroke-width="3.6" stroke-linecap="round" marker-end="url(#tut-ah)" filter="url(#tut-glow)"/>`;
       }
     }
+    return;
+  }
+
+  if (step.corner === "top-left") {
+    card.style.left = (mobile ? 8 : 14) + "px";
+    card.style.top = (mobile ? 56 : topSafe) + "px";
     return;
   }
 

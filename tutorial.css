@@ -429,6 +429,16 @@ body:has(#tutorial-layer.tut-layer-active) .map-side {
   padding: 6px 9px;
   font-size: 0.82rem;
 }
+.tut-db-warn {
+  margin: 8px 0 0 !important;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(140, 30, 42, 0.72);
+  border: 1px solid rgba(255, 148, 158, 0.72);
+  color: #ffe2e5;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
 .tut-db-actions {
   margin-top: 8px;
   display: flex;

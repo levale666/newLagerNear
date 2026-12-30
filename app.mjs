@@ -853,7 +853,13 @@ function act(key, confirmed = false) {
   }
   if (key === "family" || key === "forge") {
     if (key === "family") startFamily(g, ui);
-    if (key === "forge") openForge(g,ui);
+    if (key === "forge") {
+      openForge(g, ui);
+      if (Tut.isTutorial(g) && Tut.currentStep(g)?.id === "ch4_smithy") {
+        const warrior = W.crew(g).find((h) => h.weapon?.equipmentClass === 1);
+        if (warrior && ui.inventory) ui.inventory.hero = warrior.id;
+      }
+    }
     modal(key);
     return;
   }
@@ -3703,6 +3709,7 @@ function action(value) {
     case "transfer": {
       const tutSplitErr = Tut.blockTransferReason(g, ui.checked);
       if (tutSplitErr) {
+        drawDialog();
         msg(tutSplitErr);
         return;
       }
@@ -4716,6 +4723,14 @@ window.addEventListener("resize", () => {
   placeWindows();
   scheduleTutPaint();
 });
+window.addEventListener("scroll", () => scheduleTutPaint(), { passive: true });
+document.addEventListener(
+  "scroll",
+  (e) => {
+    if (e.target?.classList?.contains?.("map-side")) scheduleTutPaint();
+  },
+  { capture: true, passive: true },
+);
 let drag = null,
   skipClick = false;
 document.addEventListener("pointerdown", (e) => {
