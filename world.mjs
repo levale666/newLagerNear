@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.17f";
+export const VERSION = "0.18";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1449,8 +1449,6 @@ export function newGame(
     magicUnlocked: false,
     pathChoiceSeen: false,
     magicHintShown: false,
-    restHintPending: true,
-    leaderTut: { seenWait: false, seenSwap: false, seenBandage: false, seenBattle: false, done: false },
     forge: Gear.fresh(),
     nextParty: 1,
     nextCompany: 1,

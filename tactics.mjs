@@ -528,7 +528,7 @@ export function counsel(g) {
   return `<div class="counsel">${t("Лидер", "Leader")} · +${current}%${leadWounded} ${t("к здоровью на старте и базовому урону. Бонус = 2 × (обаяние + лидерство).", "starting HP and base damage. Bonus = 2 × (charisma + leadership).")}
 ${t("+50% от базы за позицию. Меч 1–2, лук 2–3, магия 3–4.", "+50% of base damage in preferred slots. Blade 1–2, bow 2–3, magic 3–4.")}
 <p>${reason} · <b>${t("На своих местах","Preferred slots")} ${ready}/4</b></p>
-<div class="counsel-actions">${changed ? btn("lineup", t("Применить строй", "Apply formation"), "people", "tiny-btn") : ""}${btn("openPlanner", t("Умный планировщик", "Smart planner"), "spark", "tiny-btn planner-open-btn")}</div> ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
+<div class="counsel-actions">${changed ? btn("lineup", t("Автоподбор строя", "Auto-pick lineup"), "people", "tiny-btn") : ""}${btn("openPlanner", t("Умный планировщик", "Smart planner"), "spark", "tiny-btn planner-open-btn")}</div> ${t("Перетащите портреты для обмена.", "Drag portraits to swap.")}</div>`;
 }
 
 // ============================================================================

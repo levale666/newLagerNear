@@ -35,7 +35,7 @@ export function displayControls(advanced=false) {
     "Group sizes multiply the global setting. Map labels are independent of interface text.")+'</p>'+
     slider("labels",t("Карта · отряды, города и монстры","Map · companies, towns and monsters"))+
     slider("ui",t("Весь интерфейс","All interface text"))+
-    slider("panels",t("Панели карты и подсказки","Map panels and guidance"))+
+    slider("panels",t("Панели карты","Map panels"))+
     slider("windows",t("Диалоги и отчёты","Dialogs and reports"))+
     slider("combat",t("Экран боя","Battle screen"))+
     btn("resetType",t("Сбросить масштаб","Reset text sizes"),"undo","soft");

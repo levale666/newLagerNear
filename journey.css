@@ -1,17 +1,4 @@
-/* Expedition path and contextual actions */
-.map-hud.trail-head {
-  pointer-events: auto;
-  z-index: 2;
-  max-width: min(306px, 45%);
-  padding: 12px 15px 14px;
-  background: linear-gradient(110deg, #101e32fa, #102038ed);
-  border: 1px solid #c29c61a6;
-  box-shadow: 0 5px 21px #060c19a1;
-  border-radius: 4px 17px;
-}
-.quest-heading,
-.quest-controls,
-.quest-link,
+/* Contextual actions, town cards, and reports */
 .town-stock,
 .town-stock span,
 .pack-line,
@@ -22,78 +9,22 @@
   align-items: center;
   gap: 8px;
 }
-.quest-heading,
-.town-stock,
-.quest-controls {
+.town-stock {
   justify-content: space-between;
 }
-.quest-heading .quest-link,
-.next-link,
-.quest-controls .quest-link {
+.next-link {
   border: none;
   padding: 0;
   background: none;
   color: #efc780;
   font-size: calc(0.98rem * var(--type, 1));
 }
-.quest-heading .quest-link:hover,
-.quest-controls .quest-link:hover,
 .next-link:hover {
   color: #fff1d0;
 }
-.quest-copy strong {
-  display: block;
-  font-family: var(--serif, Georgia);
-  font-size: calc(1.24rem * var(--type, 1));
-  color: #fff3df;
-  font-weight: 600;
-  line-height: 1.15;
-  margin: 5px 0;
-}
-.quest-copy p,
-.reserve-list p,
-.route-book p,
-.route-book li {
+.reserve-list p {
   line-height: 1.34;
   color: #d0dfeb;
-}
-.quest-copy p {
-  font-size: calc(0.98rem * var(--type, 1));
-  margin: 4px 0 10px;
-}
-.quest-do {
-  flex: 1;
-  min-height: 36px;
-  border: 1px solid #ffe0ac;
-  background: linear-gradient(#f8da99, #e1b475);
-  color: #24212a;
-  border-radius: 6px;
-  font-size: calc(1rem * var(--type, 1));
-  font-weight: 700;
-  padding: 6px 8px;
-}
-.quest-do:hover {
-  filter: brightness(1.12);
-}
-.quest-controls .tiny-icon,
-.quest-heading .tiny-icon {
-  flex: none;
-  color: #ffe2ae;
-  border: 1px solid #d2ab6f57;
-  background: #0b17266b;
-  min-width: 29px;
-  min-height: 29px;
-}
-.trail-head.slim {
-  padding: 7px 11px;
-}
-.trail-head.slim > .quest-link {
-  border: none;
-  background: none;
-  color: #ffe1a6;
-}
-.trail-head.slim .quest-heading {
-  gap: 14px;
 }
 .map-side .tile-card {
   min-height: 86px;
@@ -247,43 +178,11 @@
 .rest-row .action-card:not(:only-child) b {
   font-size: calc(0.92rem * var(--type, 1));
 }
-.way-link {
-  margin: -9px 0 12px;
-}
-.way-link .text-btn {
-  padding-left: 0;
-}
-.route-now {
-  padding: 15px 17px;
-  margin-bottom: 12px;
-  background:
-    linear-gradient(100deg, #16293bfa 15%, #14283ad4 60%, #14283a85),
-    url(assets/camp.webp) center/cover;
-  border: 1px solid #a88655;
-  border-radius: 5px 17px;
-}
-.route-now h3,
-.route-book > h3 {
-  font-size: calc(1.3rem * var(--type, 1));
-  color: #ffdfac;
-  margin: 6px 0;
-}
-.route-book > h3 {
-  margin-top: 16px;
-}
-.route-now small {
-  color: #ecc57e;
-}
-.route-book p {
-  margin: 5px 0 12px;
-}
-.route-book details,
 .reserve-list,
 .away-actions {
   border-bottom: 1px solid #8093a745;
   padding: 7px 0;
 }
-.route-book details summary,
 .reserve-list summary,
 .away-actions summary {
   cursor: pointer;
@@ -296,33 +195,17 @@
   padding: 5px 0;
   font-size: calc(1.06rem * var(--type, 1));
 }
-.route-book summary:after,
 .reserve-list summary:after,
 .away-actions summary:after {
   content: "+";
   margin-left: auto;
 }
-.route-book details[open] > summary:after,
 .reserve-list[open] > summary:after,
 .away-actions[open] > summary:after {
   content: "−";
 }
-.route-book ul {
-  list-style: none;
-  padding: 0;
-  margin: 5px 0 8px;
-}
-.route-book li {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  margin: 6px 0;
-}
-.route-book li.done,
 .gear-up {
   color: #9ce6bd;
-}
-.gear-up {
   margin-bottom: 12px;
 }
 .sun-report p {
@@ -358,11 +241,6 @@
   .map-main {
     grid-template-columns: minmax(0, 1fr) 313px;
   }
-  .map-hud.trail-head {
-    max-width: min(247px, 70%);
-    left: 9px;
-    top: 9px;
-  }
   .map-side .party-preview {
     gap: 6px;
   }
@@ -376,46 +254,6 @@
   #world-map {
     height: clamp(280px, 38svh, 400px);
     flex: none;
-  }
-  .map-hud.trail-head {
-    position: relative;
-    order: -1;
-    top: auto;
-    left: auto;
-    width: 100%;
-    max-width: none;
-    border-radius: 0;
-    padding: 7px 12px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(98px, 34%);
-    gap: 1px 8px;
-    border-width: 0 0 1px;
-  }
-  .trail-head .quest-heading {
-    grid-column: 1/-1;
-    gap: 8px;
-    justify-content: space-between;
-  }
-  .quest-copy p {
-    font-size: calc(0.91rem * var(--type, 1));
-    margin: 3px 0;
-  }
-  .quest-copy strong {
-    font-size: calc(1.04rem * var(--type, 1));
-    margin: 1px 0;
-  }
-  .quest-controls {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 2px;
-  }
-  .quest-controls .quest-do {
-    font-size: calc(0.9rem * var(--type, 1));
-    flex-basis: 100%;
-  }
-  .trail-head .quest-heading .tiny-icon {
-    min-height: 24px;
-    height: 24px;
   }
   .map-pane .map-compass {
     display: none;
@@ -562,39 +400,6 @@
   }
 }
 
-.quest-do {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: #1e3449;
-  border: 1px solid #bda16d;
-  color: #ffe6ad;
-}
-.quest-do svg {
-  width: 17px;
-  height: 17px;
-}
-.guided,
-.guided:focus,
-.action-card.guided {
-  outline: 3px solid #ffdc82 !important;
-  outline-offset: 3px;
-  box-shadow: 0 0 18px #fbc14885 !important;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .guided {
-    animation: guide-focus 1s ease-in-out 3 alternate;
-  }
-}
-@keyframes guide-focus {
-  from {
-    outline-offset: 2px;
-  }
-  to {
-    outline-offset: 6px;
-  }
-}
 .network {
   margin: 16px 0;
 }
@@ -630,6 +435,80 @@
   margin: 6px 0 14px;
   border-top: 1px solid #c7aa7954;
   border-bottom: 1px solid #c7aa7954;
+}
+.guide-summary {
+  margin: 0 0 12px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: linear-gradient(155deg, rgba(240, 196, 112, 0.12), rgba(16, 28, 44, 0.85));
+  border: 1px solid rgba(226, 188, 118, 0.42);
+}
+.guide-summary > b {
+  display: block;
+  margin-bottom: 6px;
+  color: #ffe09e;
+  font-size: calc(0.96rem * var(--type, 1));
+  letter-spacing: 0.02em;
+}
+.guide-summary ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.guide-summary li {
+  line-height: 1.38;
+  color: #e4eef7;
+  font-size: calc(0.95rem * var(--type, 1));
+}
+.rewind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+.rewind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(16, 28, 46, 0.78);
+  border: 1px solid rgba(196, 168, 120, 0.3);
+}
+.rewind-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rewind-row b {
+  color: #fff2d6;
+  font-size: calc(0.98rem * var(--type, 1));
+}
+.rewind-row small {
+  color: #a9bed4;
+  font-size: calc(0.86rem * var(--type, 1));
+}
+.rewind-latest {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(244, 203, 135, 0.2);
+  border: 1px solid rgba(244, 203, 135, 0.55);
+  color: #ffe09e;
+  font-size: calc(0.76rem * var(--type, 1));
+  font-weight: 600;
+}
+.rewind-picked {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(16, 28, 46, 0.72);
+  border: 1px solid rgba(196, 168, 120, 0.3);
 }
 .prospects summary {
   padding: 12px 0;
@@ -667,13 +546,4 @@
 }
 .current-supplies .supply-track:only-child {
   grid-column: 1/-1;
-}
-@media (max-width: 420px) {
-  .quest-do .ic {
-    display: none;
-  }
-  .quest-do {
-    white-space: normal;
-    padding-inline: 4px;
-  }
 }

@@ -49,4 +49,4 @@ function channel(url, name) {
 }
 
 export const landJobs = channel(new URL("./land-worker.mjs", import.meta.url), "Wayfarers landscape");
-export const mapJobs = channel(new URL("./map-worker.mjs", import.meta.url), "Wayfarers guidance");
+export const mapJobs = channel(new URL("./map-worker.mjs", import.meta.url), "Wayfarers forecast");

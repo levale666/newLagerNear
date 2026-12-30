@@ -232,7 +232,6 @@ function timeDebt(p) {
     labelLine(t("Свободные часы появятся утром дня","Free hours on day"),g.day+ready) +
     '</div><p>'+t("Пока отряд отдыхает, управляйте остальными или завершайте день.", "Use your other companies or end the day while this one rests.")+'</p>';
 }
-let guidance = null;
 let tutPaintRaf = 0;
 function paintTutNow() {
   tutPaintRaf = 0;
@@ -301,7 +300,6 @@ function exitTutorialToHome() {
   render();
 }
 function persist() {
-  guidance = null;
   if (Tut.isTutorial(g)) {
     S.writeSlot(g, "tutorial");
     return;
@@ -372,13 +370,6 @@ function close() {
     modal("tournament");
     return;
   }
-  if (prev === "result" && ui.showRestHint) {
-    ui.showRestHint = false;
-    if (g && !W.captured(g)) {
-      modal("restHint");
-      return;
-    }
-  }
   if (prev === "groupBattle" && g?.groupBattle?.finishedDefeat) {
     W.clearGroupBattle(g);
     persist();
@@ -392,10 +383,6 @@ function modal(name) {
   ui.modal = name;
   drawDialog();
   scheduleCombat();
-}
-function stepTutorial(event) {
-  const j = J.progress(g, event);
-  if (j.track && J.completed(g)[j.track - 1]) j.track = 0;
 }
 function syncHeroes(resetScroll = false) {
   const pane = screen.querySelector(".map-pane");
@@ -439,6 +426,13 @@ function navigation(view, top = true) {
     return;
   }
   if (g?.battle && view !== "home") view = "battle";
+  if (
+    view === "kingdoms" &&
+    g &&
+    !((g.epoch ?? 0) >= 1 || g.finished || (g.kingdoms?.length > 0))
+  ) {
+    view = "map";
+  }
   if (view === "heroes") {
     ui.heroesOpen = true;
     ui.reserveOpen = !!W.crew(g).find(
@@ -475,37 +469,11 @@ function navigation(view, top = true) {
   render();
   if (top) window.scrollTo({ top: 0, behavior: "instant" });
 }
-// Inspection and layer toggles share the current route. Every committed game
-// action or full render invalidates both the result and its pending callback.
 function currentMap(overlay = "") {
-  if (!guidance && !J.progress(g).off) {
-    const request = guidance = { plan: null };
-    const heavy = g.enemies.some(e => g.seen[W.idx(e.x,e.y,g)]) ||
-      g.seen.reduce((n, bit) => n + bit, 0) > 1024;
-    if (!heavy || !mapJobs.available) request.plan = J.advice(g);
-    else {
-      const world = g, language = lang, selected = g.selected;
-      mapJobs.run("guide", () => ({
-        message: { language, world: J.guideSnapshot(world) },
-      })).then(plan => {
-        if (request !== guidance || g !== world || ui.view !== "map" ||
-            selected !== g.selected || language !== lang || plan === undefined) return;
-        request.plan = plan ?? J.advice(g);
-        const hud = screen.querySelector(".map-hud");
-        if (!hud) return;
-        hud.outerHTML = J.mission(g, ui, request.plan);
-        placeWindows();
-        redrawMap();
-      });
-    }
-  }
-  return mapView(g, ui, overlay, guidance?.plan);
+  return mapView(g, ui, overlay);
 }
 // Keep the active canvas and its gesture/animation state alive between turns.
 function updateMap(key, resetHeroesScroll = false) {
-  screen
-    .querySelectorAll(".guided")
-    .forEach((el) => el.classList.remove("guided"));
   if (ui.view !== "map" || !screen.querySelector("#world-map")) {
     render();
     return;
@@ -523,7 +491,7 @@ function updateMap(key, resetHeroesScroll = false) {
     if (companies) companies.scrollTop = companyScroll;
   }
   side.scrollTop = ["move", "build", "end"].includes(key) ? 0 : scroll;
-  for (const selector of [".status-set", ".day-actions", ".map-hud", ".map-tools"]) {
+  for (const selector of [".status-set", ".day-actions", ".map-tools"]) {
     const cur = screen.querySelector(selector);
     const next = fragment.content.querySelector(selector);
     if (cur && next) cur.replaceWith(next);
@@ -541,7 +509,6 @@ function updateMap(key, resetHeroesScroll = false) {
 }
 let previousView = "";
 function render() {
-  guidance = null;
   if (animating) animating.abort();
   disposeMap();
   clearTimeout(combatTimer);
@@ -590,7 +557,6 @@ function render() {
         pick: pickCell,
         glint: D.glint,
         labelScale: D.labelScale,
-        path: () => ui.path,
         roads: () => ui.roads,
         border: () => ui.border,
         rich: () => ui.rich,
@@ -811,7 +777,6 @@ function walk(c) {
       setCell(r.fell ? W.party(g) : c);
     } else {
       setCell(W.party(g));
-      stepTutorial("move");
     }
     if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "move");
     persist();
@@ -873,7 +838,7 @@ function act(key, confirmed = false) {
     modal("leaveWorld");
     return;
   }
-  if (key === "end" && !Tut.isTutorial(g) && !S.writeSlot(g, "previous"))
+  if (key === "end" && !Tut.isTutorial(g) && !S.pushDawnCheckpoint(g))
     msg(
       t("Не удалось записать копию дня.", "Could not save the day checkpoint."),
     );
@@ -891,29 +856,12 @@ function act(key, confirmed = false) {
     ui.view = "map";
   }
   if (r.jump || r.collapsed) {
-    const off = g.journey?.off;
-    g.journey = { off };
+    delete g.lastDelivery;
     g.tutorial = 0;
     delete g.dawn;
   } else {
-    const j = J.progress(g);
     if (key === "deliver")
-      j.lastDelivery = { city: W.siteAt(g).id, keys: r.deliveredKeys || delivered };
-    if (key === "exit") {
-      j.track = 8;
-      j.exitHint = J.bearing(g, key, r);
-    }
-    if (key === "seal" || key === "rift") {
-      j.seeking = true;
-      j.hint = g.stage === previousStage ? J.bearing(g, key, r) : null;
-    }
-    stepTutorial(
-      key === "seal" && !g.stage
-        ? "search"
-        : key === "offer" && g.stage !== 2
-          ? "offering"
-          : key,
-    );
+      g.lastDelivery = { city: W.siteAt(g).id, keys: r.deliveredKeys || delivered };
     if (key === "end" && g.dawn) msg(J.dayHeadline(g));
     if (key === "build" || key === "deliver" || key === "end" || r.planeSwitch) {
       if (r.planeSwitch) ui.peekPlane = null;
@@ -964,7 +912,6 @@ function applySlot(n) {
     existing.partyPosition = old;
     existing.groupId = old ? 1 : 0;
   }
-  if (existing && J.severe(existing) && !J.severe(h)) stepTutorial("replace");
   h.partyPosition = n;
   h.groupId = n ? 1 : 0;
   B.assignFormation(g.heroes, g.selected);
@@ -1044,20 +991,6 @@ async function doCombat(a, id) {
   if (!showResult(r)) {
     scheduleCombat();
     return;
-  }
-  if (
-    g.leaderTut &&
-    !g.leaderTut.done &&
-    a !== "auto" &&
-    actorBefore?.groupId === 1 &&
-    actorBefore.partyPosition === 5
-  ) {
-    if (a === "wait") g.leaderTut.seenWait = true;
-    else if (a === "swap") g.leaderTut.seenSwap = true;
-    else if (a === "bandage") {
-      g.leaderTut.seenBandage = true;
-      g.leaderTut.done = true;
-    }
   }
   persist();
   const control = (animating = new AbortController());
@@ -1153,7 +1086,6 @@ function finishBattle() {
     }
   }
   const won = r.status === "victory";
-  if (won) stepTutorial("victory");
   if (!won && W.isSouls(g, p)) {
     const lostEss = W.wipeShadowLoot(g, p);
     W.note(
@@ -1190,11 +1122,6 @@ function finishBattle() {
   ui.result = r;
   g.battle = null;
   ui.auto = false;
-  if (g.restHintPending) {
-    g.restHintPending = false;
-    ui.showRestHint = true;
-  }
-  if (g.leaderTut?.seenBattle) g.leaderTut.done = true;
   ui.view = "map";
   setCell(p, true);
   if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "battle");
@@ -1214,10 +1141,6 @@ function drawDialog() {
     return;
   }
   switch (m) {
-    case "next":
-      title = t("Путь экспедиции", "Expedition path");
-      body = J.roadmap(g, guidance?.plan);
-      break;
     case "dawn":
       wide = true;
       title =
@@ -1229,16 +1152,7 @@ function drawDialog() {
       break;
     case "guide":
       title = t("Полевой справочник", "Field guide");
-      body =
-        guide(ui.guide) +
-        (g && ui.view !== "home" && !g.battle
-          ? btn(
-              "tutorialAgain",
-              t("Вернуть подсказки на карту", "Resume guidance"),
-              "compass",
-              "soft",
-            )
-          : "");
+      body = guide(ui.guide);
       wide = true;
       break;
     case "settings": {
@@ -1356,22 +1270,6 @@ function drawDialog() {
         "</p>" +
         btn("close", t("Понятно", "Got it"), "check", "primary");
       break;
-    case "restHint":
-      title = t("Восстановление после боя", "Recovery after battle");
-      body =
-        "<p>" +
-        t(
-          "Чтобы восстановить здоровье героев, оставляйте отряду свободные часы к концу дня — на рассвете они автоматически уйдут в отдых и лечение. Чем больше свободных часов осталось, тем быстрее идёт восстановление (после долгого перехода первый день может уйти на снятие усталости).",
-          "To heal your heroes, leave spare hours at day's end — unused hours automatically go into rest and healing at dawn. The more spare hours remain, the faster recovery runs (after a long march, the first day may go to clearing fatigue).",
-        ) +
-        "</p><p>" +
-        t(
-          "В поселениях с прокачанными лекарствами (травами) здоровье восстанавливается в несколько раз быстрее.",
-          "In settlements with upgraded medicine (herbs), heroes recover health several times faster.",
-        ) +
-        "</p>" +
-        btn("close", t("Понятно", "Got it"), "check", "primary");
-      break;
     case "arrival": {
       const wNum = W.worldNumber(g);
       title = (g.day > 0 ? t("Возвращение в Мир ", "Returned to World ") : t("Новый мир · ", "New world · ")) + wNum;
@@ -1449,7 +1347,8 @@ function drawDialog() {
         break;
       }
       title = t("Меню экспедиции", "Expedition menu");
-      const prev = S.readSlot("previous");
+      const checkpoints = S.listCheckpoints();
+      const latestCp = checkpoints[0] || null;
       body =
         '<div class="pause-info">' +
         icon("sun") +
@@ -1470,11 +1369,16 @@ function drawDialog() {
         btn("importSave", t("Загрузить из файла", "Load from file"), "undo", "soft") +
         btn(
           "rewind",
-          t("Загрузить предыдущий день", "Load previous day") +
-            (prev ? " · " + prev.day : ""),
+          t("Загрузить прошлый день", "Load previous day") +
+            (latestCp
+              ? " · " +
+                t("дн. ", "day ") +
+                latestCp.day +
+                (checkpoints.length > 1 ? " (" + checkpoints.length + ")" : "")
+              : ""),
           "undo",
           "soft",
-          !prev ? "disabled" : "",
+          !latestCp ? "disabled" : "",
         ) +
         btn("settings", t("Настройки", "Settings"), "gear", "soft") +
         btn("home", t("Главный экран", "Title screen"), "compass", "soft") +
@@ -1490,8 +1394,8 @@ function drawDialog() {
       body =
         "<p>" +
         t(
-          "Текущий поход и копия предыдущего дня будут удалены из этого браузера. Вы вернётесь к выбору языка и началу новой экспедиции.",
-          "Your expedition and its previous-day checkpoint will be removed from this browser. You will return to quick launch to choose a language and start a new expedition.",
+          "Текущий поход и автосохранения рассветов будут удалены из этого браузера (сохранение туториала останется). Вы вернётесь к началу новой экспедиции.",
+          "Your expedition and its dawn autosave checkpoints will be removed from this browser (your tutorial save is preserved). You will return to start a new expedition.",
         ) +
         '</p><div class="dialog-actions confirm-actions">' +
         btn("doReset", t("Сбросить игру", "Reset game"), "undo", "danger") +
@@ -1499,24 +1403,92 @@ function drawDialog() {
         "</div>";
       break;
     case "rewind": {
-      const prev = S.readSlot("previous");
-      title =
-        t("Вернуться к дню ", "Return to day ") + (prev?.day ?? "—") + "?";
-      body =
-        "<p>" +
-        t(
-          "Действия после этой точки сохранения будут отменены.",
-          "Actions after this checkpoint will be undone.",
-        ) +
-        '</p><div class="dialog-actions confirm-actions">' +
-        btn(
-          "doRewind",
-          t("Загрузить день", "Load checkpoint"),
-          "undo",
-          "primary",
-        ) +
-        btn("close", t("Отмена", "Cancel"), "", "soft") +
-        "</div>";
+      const epochLabel = (ep) =>
+        [
+          t("Эпоха Пелены", "Age of the Veil"),
+          t("Эпоха Королевств", "Age of Kingdoms"),
+          t("Эпоха Империи", "Age of Empire"),
+          t("Эпоха Хаоса", "Age of Chaos"),
+        ][ep] || t("Эпоха Пелены", "Age of the Veil");
+      const dayText = (c) =>
+        t("День ", "Day ") +
+        (c.epoch === 3 && c.chaosTotalDay != null
+          ? c.day + " (" + c.chaosTotalDay + ")"
+          : c.day);
+      const list = S.listCheckpoints();
+      const picked = ui.rewindSlot
+        ? list.find((c) => c.slot === ui.rewindSlot) || null
+        : null;
+      if (!list.length) {
+        title = t("История автосохранений", "Autosave history");
+        body =
+          "<p>" +
+          t(
+            "Пока нет сохранённых рассветов. Завершите день, чтобы создать первую точку отката.",
+            "No dawn checkpoints saved yet. End a day to create your first rollback point.",
+          ) +
+          "</p>" +
+          btn("close", t("Закрыть", "Close"), "", "soft");
+      } else if (picked) {
+        title = t("Вернуться к ", "Return to ") + dayText(picked) + "?";
+        body =
+          '<div class="rewind-picked">' +
+          labelLine(t("День", "Day"), dayText(picked)) +
+          labelLine(t("Мир", "World"), "#" + picked.world) +
+          labelLine(t("Эпоха", "Epoch"), epochLabel(picked.epoch)) +
+          "</div><p>" +
+          t(
+            "Действия после этой точки сохранения будут отменены. Сохранение туториала не затрагивается.",
+            "Actions after this checkpoint will be undone. Your tutorial save is not affected.",
+          ) +
+          '</p><div class="dialog-actions confirm-actions">' +
+          btn(
+            "doRewind:" + picked.slot,
+            t("Загрузить день", "Load checkpoint"),
+            "undo",
+            "primary",
+          ) +
+          btn("rewind", t("Назад к списку", "Back to list"), "", "soft") +
+          "</div>";
+      } else {
+        title = t("История автосохранений", "Autosave history");
+        body =
+          '<p class="quiet">' +
+          t(
+            "Хранятся до 5 последних рассветов основной экспедиции. Выберите день для загрузки:",
+            "Up to 5 recent dawns of your main expedition are kept. Pick a day to load:",
+          ) +
+          '</p><div class="rewind-list">' +
+          list
+            .map(
+              (c, i) =>
+                '<div class="rewind-row"><div><b>' +
+                dayText(c) +
+                " · " +
+                t("Мир #", "World #") +
+                c.world +
+                (i === 0
+                  ? ' <span class="rewind-latest">' +
+                    t("Последний", "Latest") +
+                    "</span>"
+                  : "") +
+                "</b><small>" +
+                epochLabel(c.epoch) +
+                " · " +
+                t("городов ", "towns ") +
+                c.cities +
+                " · " +
+                t("героев ", "heroes ") +
+                c.heroes +
+                "</small></div>" +
+                btn("pickRewind:" + c.slot, t("Загрузить", "Load"), "undo", "soft") +
+                "</div>",
+            )
+            .join("") +
+          '</div><div class="dialog-actions">' +
+          btn("close", t("Отмена", "Cancel"), "", "soft") +
+          "</div>";
+      }
       break;
     }
     case "exitFound":
@@ -1758,12 +1730,7 @@ function drawDialog() {
               "bag",
               "primary",
             )
-          : btn(
-              "next",
-              t("Что делать дальше?", "What should I do next?"),
-              "compass",
-              "soft",
-            ));
+          : "");
       break;
     case "split":
       wide = true;
@@ -2368,73 +2335,14 @@ function drawDialog() {
   }
   if (m === "split" && Tut.isTutorial(g)) {
     const splitWarn = Tut.blockTransferReason(g, ui.checked);
-    const summary = dialog.querySelector(".transfer-summary");
-    if (splitWarn && summary) {
-      const warnEl = document.createElement("p");
-      warnEl.className = "tut-db-warn tut-split-inline-warn";
-      warnEl.setAttribute("role", "alert");
-      warnEl.textContent = "⚠ " + splitWarn;
-      summary.before(warnEl);
+    const summarySpan = dialog.querySelector(".transfer-summary > span");
+    if (splitWarn && summarySpan) {
+      summarySpan.classList.add("tut-split-warn-text");
+      summarySpan.setAttribute("role", "alert");
+      summarySpan.textContent = "⚠ " + splitWarn;
     }
   }
   scheduleTutPaint();
-}
-// Guidance only changes the view and keyboard focus. It never executes the suggested order.
-function pointToGoal() {
-  flash.classList.remove("shown");
-  const a = guidance?.plan ?? J.advice(g);
-  let target = a.act;
-  const p = W.party(g);
-  if (!a.path.length && ui.cell && W.distance(ui.cell, p)) {
-    setCell(p, true);
-    updateMap();
-  }
-  if (ui.full || ui.pane) {
-    ui.full = false;
-    ui.pane = null;
-    placeWindows();
-  }
-  if (a.path.length) {
-    const q = a.path[0];
-    setCell(q);
-    centerOn(p, true);
-    updateMap();
-    document.querySelector("#world-map")?.scrollIntoView({ block: "nearest" });
-  } else if (target === "world:hub") {
-    ui.cityId = W.siteAt(g)?.id;
-    navigation("town");
-  } else if (
-    target === "world:exit" ||
-    ((target === "world:seal" || target === "world:rift") &&
-      target !== "world:" + W.siteAt(g)?.type)
-  ) {
-    navigation("magic");
-  } else if (target?.startsWith("gotoTarget:")) {
-    action(target);
-    return;
-  } else if (target === "map:fit") {
-    atlasAction("fit");
-    return;
-  } else if (target === "next") {
-    modal("next");
-    return;
-  }
-  if (target === "world:build" && ui.view === "map" && !ui.buildMenu) {
-    ui.buildMenu = true;
-    updateMap();
-  }
-  const el =
-    target === "company"
-      ? screen.querySelector("#company-choice")
-      : screen.querySelector('[data-act="' + target + '"]');
-  if (!el) return;
-  screen
-    .querySelectorAll(".guided")
-    .forEach((v) => v.classList.remove("guided"));
-  el.classList.add("guided");
-  el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: "nearest", inline: "nearest" });
-  setTimeout(() => el.classList.remove("guided"), 6500);
 }
 function autoMembers() {
   const team = W.crew(g);
@@ -2663,9 +2571,16 @@ function action(value) {
       return;
     case "log":
     case "cargo":
-    case "rewind":
     case "rename":
       modal(key);
+      return;
+    case "rewind":
+      ui.rewindSlot = null;
+      modal("rewind");
+      return;
+    case "pickRewind":
+      ui.rewindSlot = arg || null;
+      modal("rewind");
       return;
     case "prepare": {
       const e = W.engageableEnemy(g);
@@ -2851,7 +2766,9 @@ function action(value) {
       syncHeroes();
       return;
     case "doRewind": {
-      const prev = S.readSlot("previous");
+      const targetSlot = arg || ui.rewindSlot || "previous";
+      const prev = S.readCheckpoint(targetSlot);
+      ui.rewindSlot = null;
       if (prev) {
         // The mounted canvas still owns the later day's world and pending draws.
         disposeMap();
@@ -2886,7 +2803,6 @@ function action(value) {
       const r = W.toggleCityCapital(g, cid);
       if (showResult(r)) {
         ui.cityId = cid;
-        stepTutorial("capital");
         persist();
         render();
         if (r.firstRedirect) modal("redirectTip");
@@ -2897,7 +2813,6 @@ function action(value) {
       const cid = Number(arg);
       if (showResult(W.toggleCityHub(g, cid))) {
         ui.cityId = cid;
-        stepTutorial("hub");
         persist();
         render();
       }
@@ -3100,8 +3015,7 @@ function action(value) {
       setCell(W.party(g), true);
       ui.cityId = null;
       ui.view = "map";
-      const off = g.journey?.off;
-      g.journey = { off };
+      delete g.lastDelivery;
       g.tutorial = 0;
       delete g.dawn;
       persist();
@@ -3515,30 +3429,6 @@ function action(value) {
         }
       }
       return;
-    case "follow":
-    case "track":
-    case "tutorialAgain": {
-      const j = J.progress(g);
-      j.off = false;
-      j.fold = false;
-      if (key === "track" || key === "tutorialAgain") {
-        j.track = Number(arg) || 0;
-        j.roadRead = !!j.track && J.completed(g)[4];
-        j.passSmith = j.passExpand = j.passHeal = false;
-      }
-      ui.peekPlane = null;
-      setCell(W.party(g), true);
-      persist();
-      const wasMap = ui.view === "map";
-      navigation("map");
-      if (wasMap) updateMap();
-      if (key === "follow") pointToGoal();
-      return;
-    }
-    case "locate": {
-      pointToGoal();
-      return;
-    }
     case "localTown":
       ui.townTab = "manage";
       ui.routeDraft = null;
@@ -3549,32 +3439,12 @@ function action(value) {
       const swap = J.replacement(g);
       if (!swap) return;
       ui.heroId = swap.fresh.id;
-      stepTutorial("replace");
       applySlot(swap.slot);
       msg(
         H.heroName(swap.fresh, lang) +
           t(" в строю · место ", " in formation · slot ") +
           swap.slot,
       );
-      return;
-    }
-    case "fold":
-    case "passSmith":
-    case "passExit":
-    case "passHeal":
-    case "passExpand":
-    case "skipTutorial": {
-      const j = J.progress(g);
-      if (key === "fold") j.fold = !j.fold;
-      else if (key === "skipTutorial") {
-        j.off = true;
-        close();
-      } else {
-        j.track = 0;
-        j[key] = true;
-      }
-      persist();
-      updateMap();
       return;
     }
     case "kingdomTab":
@@ -3729,7 +3599,6 @@ function action(value) {
         close();
         if (!ui.transferId) g.selected = g.parties.at(-1).id;
         ui.heroId = null;
-        stepTutorial("transfer");
         setCell(W.party(g), true);
         persist();
         render();
@@ -3837,7 +3706,6 @@ function action(value) {
       );
       if (ui.modal === "confirmReroll") close();
       if (showResult(r)) {
-        stepTutorial(key);
         persist();
         if (ui.view === "map" && ui.heroesOpen) {
           updateMap();
@@ -3909,7 +3777,6 @@ function action(value) {
         ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
         close();
         W.fillRanks(g, g.selected);
-        stepTutorial("rebirth");
         persist();
         if (ui.view === "map" && ui.heroesOpen) updateMap();
         else render();
@@ -4035,7 +3902,6 @@ function action(value) {
         g.heroes.push(r.hero);
         g.selected = r.hero.partyId;
         W.fillRanks(g, g.selected);
-        stepTutorial("makeChild");
         ui.heroId = r.hero.id;
         W.note(
           g,
@@ -4058,7 +3924,6 @@ function action(value) {
       const saved = [".ig-faces",".ig-strip",".ig-donors"].map(s=>[s,dialog.querySelector(s)?.scrollLeft||0]);
       const changed=handleForge(g,ui,arg,extra);
       if (changed) {
-        if (arg==="equip") stepTutorial("upgradeGear");
         if (Tut.isTutorial(g)) {
           Tut.syncTutorialWorld(g, ui, "forge:" + arg);
           if (Tut.currentStep(g)?.mode === "finish" && ui.modal === "forge") close();
@@ -4124,18 +3989,10 @@ function action(value) {
           return;
         }
       }
-      if (g.leaderTut && !g.leaderTut.done) g.leaderTut.seenBattle = true;
       persist();
       navigation("battle");
       return;
     }
-    case "dismissLeaderTut":
-      if (g.leaderTut) {
-        g.leaderTut.done = true;
-        persist();
-        render();
-      }
-      return;
     case "inspectUnit":
       ui.inspectedId = Number(arg);
       modal("unit");
@@ -4690,8 +4547,7 @@ document.addEventListener("visibilitychange", () => {
 render();
 
 function placeWindows() {
-  const pane = document.querySelector(".map-pane"),
-    hud = pane?.querySelector(".trail-head");
+  const pane = document.querySelector(".map-pane");
   if (!pane) return;
   pane.querySelector('[data-act="map:dock"]').hidden = !(ui.pane || ui.full);
   pane
@@ -4708,26 +4564,21 @@ function placeWindows() {
   pane
     .querySelector('[data-act="border:all"]')
     ?.setAttribute("aria-pressed", !!ui.border);
-  for (let [win, state] of [
-    [pane, ui.full ? null : ui.pane],
-    [hud, ui.pathBox],
-  ]) {
-    if (!win) continue;
-    win.classList.toggle("moved", !!state);
-    if (!state) {
-      win.removeAttribute("style");
-      continue;
+  const state = ui.full ? null : ui.pane;
+  pane.classList.toggle("moved", !!state);
+  if (!state) {
+    pane.removeAttribute("style");
+  } else {
+    const maxW = innerWidth,
+      maxH = innerHeight;
+    if (state.width) {
+      pane.style.width = Math.min(maxW, state.width) + "px";
+      pane.style.height = Math.min(maxH, state.height) + "px";
     }
-    const maxW = win === pane ? innerWidth : pane.clientWidth,
-      maxH = win === pane ? innerHeight : pane.clientHeight;
-    if (state.width && !win.classList.contains("slim")) {
-      win.style.width = Math.min(maxW, state.width) + "px";
-      win.style.height = Math.min(maxH, state.height) + "px";
-    }
-    win.style.left =
-      Math.max(0, Math.min(maxW - win.offsetWidth, state.x)) + "px";
-    win.style.top =
-      Math.max(0, Math.min(maxH - win.offsetHeight, state.y)) + "px";
+    pane.style.left =
+      Math.max(0, Math.min(maxW - pane.offsetWidth, state.x)) + "px";
+    pane.style.top =
+      Math.max(0, Math.min(maxH - pane.offsetHeight, state.y)) + "px";
   }
 }
 window.addEventListener("resize", () => {
@@ -4764,7 +4615,7 @@ document.addEventListener("pointerdown", (e) => {
   }
   let hero = e.target.closest("[data-hero]"),
     grip = e.target.closest("[data-drag]"),
-    win = e.target.closest(".trail-head,.floating");
+    win = e.target.closest(".floating");
   const rect = win?.getBoundingClientRect();
   let size =
     rect && e.clientX > rect.right - 20 && e.clientY > rect.bottom - 20;
@@ -4776,15 +4627,11 @@ document.addEventListener("pointerdown", (e) => {
   )
     return;
   if (hero && e.target.closest(".portrait")) e.preventDefault();
-  const type =
-    grip?.dataset.drag ||
-    (hero ? "hero" : win.matches(".floating") ? "pane" : "path");
+  const type = grip?.dataset.drag || (hero ? "hero" : "pane");
   if (type === "pane" && ui.full) return;
-  if (type !== "hero")
-    win = document.querySelector(type === "pane" ? ".map-pane" : ".trail-head");
+  if (type !== "hero") win = document.querySelector(".map-pane");
   let r = win?.getBoundingClientRect();
   drag = {
-    wasResized: ui.pathBox?.resized,
     id: e.pointerId,
     x: e.clientX,
     y: e.clientY,
@@ -4793,8 +4640,8 @@ document.addEventListener("pointerdown", (e) => {
     size,
     win,
     init: r && {
-      x: type === "pane" ? r.left : win.offsetLeft,
-      y: type === "pane" ? r.top : win.offsetTop,
+      x: r.left,
+      y: r.top,
       width: r.width,
       height: r.height,
     },
@@ -4860,17 +4707,13 @@ document.addEventListener("pointermove", (e) => {
     d.drop?.classList.add("drop-here");
   } else {
     let a = d.init;
-    ui[d.type === "pane" ? "pane" : "pathBox"] = d.size
+    ui.pane = d.size
       ? {
           ...a,
           width: Math.max(245, a.width + x),
           height: Math.max(125, a.height + y),
         }
       : { ...a, x: a.x + x, y: a.y + y };
-    if (d.type === "path") {
-      ui.pathBox.resized = d.size || d.wasResized;
-      if (!ui.pathBox.resized) ui.pathBox.height = null;
-    }
     placeWindows();
   }
 });

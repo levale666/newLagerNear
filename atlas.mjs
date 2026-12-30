@@ -2037,32 +2037,6 @@ export function mountMap(canvas, g, events) {
         );
       }
     }
-    const path = events.path?.();
-    if (!inShadow && path?.length && phase > 0.72 && mode === "land") {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (phase - 0.72) / 0.28);
-      ctx.strokeStyle = "#ffeb9a";
-      ctx.lineWidth = clamp(z * 0.05, 2, 4);
-      ctx.shadowColor = "#422506";
-      ctx.shadowBlur = 4;
-      ctx.setLineDash([3, Math.max(4, z * 0.12)]);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(sx(p.x), sy(p.y));
-      for (const q of path) ctx.lineTo(sx(q.x), sy(q.y));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      const q = path.at(-1);
-      ring(
-        sx(q.x),
-        sy(q.y),
-        Math.max(6, z * 0.45),
-        "#ffe994",
-        "#ffbc4529",
-        0.93,
-      );
-      ctx.restore();
-    }
     // Group stationary parties on the same tile. A galloping rider keeps its
     // own marker until it actually reaches the other companies.
     const cells = new Map(),
@@ -2583,9 +2557,7 @@ export function mountMap(canvas, g, events) {
           continue;
         const occupied =
           siteAt(g, next) || (!inShadow && cells.get(idx(next.x, next.y, g))?.militia);
-        const hot =
-          (over && distance(over, next) === 0) ||
-          (path?.length && distance(path[0], next) === 0);
+        const hot = !!(over && distance(over, next) === 0);
         const ink = hc
           ? hot
             ? "#ffffff"

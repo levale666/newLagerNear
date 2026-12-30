@@ -28,12 +28,17 @@ import {
   xpForLevel,
 } from "./hero.mjs";
 
-const navs = () => [
-  ["map", "map", t("Карта", "Map")],
-  ["heroes", "people", t("Герои", "Heroes")],
-  ["magic", "portal", t("Пелена", "The Veil")],
-  ["kingdoms", "flagpost", t("Королевства", "Kingdoms")],
-];
+const navs = (g) => {
+  const list = [
+    ["map", "map", t("Карта", "Map")],
+    ["heroes", "people", t("Герои", "Heroes")],
+    ["magic", "portal", t("Пелена", "The Veil")],
+  ];
+  if (g && ((g.epoch ?? 0) >= 1 || g.finished || (g.kingdoms?.length > 0))) {
+    list.push(["kingdoms", "flagpost", t("Королевства", "Kingdoms")]);
+  }
+  return list;
+};
 const wordmark = () =>
   '<span class="wordmark">' +
   crest() +
@@ -83,7 +88,12 @@ export function home(g, opts = {}) {
     langs() +
     '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
     compassRose() +
-    '</div><h1 class="brand-title"><span>New</span> <em>Lager Near</em></h1><div class="launch-actions">' +
+    '</div><h1 class="brand-title"><span>New</span> <em>Lager Near</em></h1><p class="brand-subtitle">' +
+    t(
+      "Пошаговая стратегия о выживании, развитии поселений и борьбе с Пеленой",
+      "Turn-based strategy of survival, growing settlements, and pushing back the Veil",
+    ) +
+    '</p><div class="launch-actions">' +
     btn(
       "start",
       t("Продолжить", "Continue"),
@@ -141,7 +151,7 @@ export function shell(g, ui, body) {
     '</button><nav class="game-nav" aria-label="' +
     t("Разделы игры", "Game sections") +
     '">' +
-    navs()
+    navs(g)
       .map(([id, ic, title]) =>
         btn(
           "nav:" + id,
@@ -190,9 +200,6 @@ export function shell(g, ui, body) {
       );
     })() +
     '</nav><div class="game-tools">' +
-    (!battle && !g.tutorialWorld
-      ? ib("next", t("Что делать дальше?", "What should I do next?"), "compass")
-      : "") +
     ib("guide", t("Справочник", "Field guide"), "book") +
     (battle
       ? ib("log", t("Журнал экспедиции", "Expedition log"), "journal")
@@ -236,7 +243,7 @@ export function shell(g, ui, body) {
     g.gold +
     "</span>" +
     (!battle
-      ? (!g.finished
+      ? (!g.finished && (g.stage > 0 || g.closed > 0)
           ? '<span class="seal-score">' +
             icon("portal", 16) +
             (g.stage === 2
@@ -262,6 +269,13 @@ export function shell(g, ui, body) {
       const nextH = army
         ? Math.min(...W.armyParties(g, army).map((q) => W.tomorrowHours(q)))
         : W.tomorrowHours(p);
+      const nextRaw = shownMove + 24;
+      const nextShort =
+        nextH > 0
+          ? t("Завтра · ", "Tomorrow · ") + nextH + " " + t("ч", "h")
+          : nextRaw < 0
+            ? t("Завтра · −", "Tomorrow · −") + Math.abs(nextRaw) + " " + t("ч", "h")
+            : t("Завтра · 0 ч", "Tomorrow · 0 h");
       const dayTip =
         nextH > 0
           ? t("Завтра у отряда: ", "Tomorrow for this company: ") +
@@ -273,13 +287,22 @@ export function shell(g, ui, body) {
             " + 24 − " +
             shownFatigue +
             t(" уст., макс. 32)", " fat., max 32)")
-          : t(
-              "Завтра: 0 ч — усталость или долг времени ещё списываются",
-              "Tomorrow: 0 h — fatigue or time debt still clearing",
-            );
+          : nextRaw < 0
+            ? t(
+                "Завтра: долг −" + Math.abs(nextRaw) + " ч — время ещё погашается",
+                "Tomorrow: debt −" + Math.abs(nextRaw) + " h — time debt still clearing",
+              )
+            : t(
+                "Завтра: 0 ч — усталость ещё списывается",
+                "Tomorrow: 0 h — fatigue still clearing",
+              );
       return btn(
         "world:end",
-        t("Завершить день", "End day") +
+        '<span class="day-btn-copy"><b>' +
+          t("Завершить день", "End day") +
+          "</b><small>" +
+          nextShort +
+          "</small></span>" +
           (unused
             ? ' <span class="unused-count" title="' +
               t("Другие отряды с часами", "Other companies with time left") +
@@ -415,18 +438,6 @@ export const cityAt = (g) => {
   return c?.type === "city" && !(c.factionId > 0) ? c : null;
 };
 export const partySelector = T.companies;
-export function tutorial(g) {
-  return g.journey?.off || g.tutorialWorld
-    ? ""
-    : '<div class="way-link">' +
-        btn(
-          "next",
-          t("Что делать дальше?", "What should I do next?"),
-          "compass",
-          "text-btn gold-text",
-        ) +
-        "</div>";
-}
 function cityOverview(g, c) {
   const def = W.cityDefenceBreakdown(g, c);
   const detail = t(
@@ -447,14 +458,9 @@ function cityOverview(g, c) {
     esc(detail) +
     '">' +
     icon("shield", 16) +
+    t("Оборона ", "Defence ") +
     def.total +
-    " (" +
-    def.troops +
-    " + " +
-    def.governors +
-    " + " +
-    def.walls +
-    ")</button></div>" +
+    "</button></div>" +
     J.development(g, c) +
     (reason ? '<div class="risk">' + reason + "</div>" : "")
   );
@@ -1180,7 +1186,7 @@ function field(g, ui) {
       : "")
   );
 }
-export function mapView(g, ui, overlay = "", plan) {
+export function mapView(g, ui, overlay = "") {
   const playerArmy = W.activeArmy(g),
     armyList = playerArmy ? W.armyParties(g, playerArmy) : null,
     p = playerArmy ? armyList[0] : W.party(g),
@@ -1242,7 +1248,6 @@ export function mapView(g, ui, overlay = "", plan) {
       "World map. Arrow keys move, scroll to zoom.",
     ) +
     '"></canvas><div class="map-readout" hidden></div>' +
-    J.mission(g, ui, plan) +
     '<div class="map-compass"><span>N</span>' +
     compassRose() +
     '</div><div class="mini-dock"><button type="button" class="mini-bar" data-act="openWorldMap" title="' +
@@ -2010,11 +2015,15 @@ export function townView(g, ui) {
     cost = W.buildCost(g),
     rec = recruitmentCost(g.heroes, p.id),
     rawTab = ui.townTab,
+    hasRoutesTab = list.length >= 2,
     hasEmpireTab = (g.epoch ?? 0) >= 1 || !!g.finished,
     tab =
       rawTab === "resources" && isLocal
         ? "resources"
-        : rawTab === "develop" || rawTab === "routes" || rawTab === "governors" || (rawTab === "empire" && hasEmpireTab)
+        : rawTab === "develop" ||
+            (rawTab === "routes" && hasRoutesTab) ||
+            rawTab === "governors" ||
+            (rawTab === "empire" && hasEmpireTab)
           ? rawTab
           : "manage";
   const routeBadge = s?.route?.targets?.length
@@ -2053,12 +2062,14 @@ export function townView(g, ui) {
           '"',
     ) +
     btn("townTab:develop", t("Развитие", "Development"), "hammer", tab === "develop" ? "primary" : "soft") +
-    btn(
-      "townTab:routes",
-      t("Маршруты", "Routes") + routeBadge,
-      "map",
-      tab === "routes" ? "primary" : "soft",
-    ) +
+    (hasRoutesTab
+      ? btn(
+          "townTab:routes",
+          t("Маршруты", "Routes") + routeBadge,
+          "map",
+          tab === "routes" ? "primary" : "soft",
+        )
+      : "") +
     btn(
       "townTab:governors",
       t("Управленцы", "Governors") + govBadge,
@@ -2566,20 +2577,17 @@ export function cityDetail(g, c) {
     labelLine(t("Уровень поселения", "Settlement level"), W.townLevel(c)) +
     labelLine(t("Жители", "Inhabitants"), c.humans) +
     '<div class="line"><span>' +
-    t("Оборона (отряды + упр. + стены)", "Defence (co. + gov. + walls)") +
+    t("Оборона", "Defence") +
     '</span><button type="button" class="def-pill-btn" data-act="cityDefense:' +
     c.id +
     '" title="' +
     esc(t("Нажмите для подробного расчёта обороны", "Click for full defence breakdown")) +
-    '"><b>' +
+    '">' +
+    icon("shield", 15) +
+    "<b>" +
+    t("Оборона ", "Defence ") +
     def.total +
-    " (" +
-    def.troops +
-    " + " +
-    def.governors +
-    " + " +
-    def.walls +
-    ")</b></button></div>" +
+    "</b></button></div>" +
     (govs.length
       ? labelLine(
           t("Управленцы", "Governors"),
@@ -2943,8 +2951,8 @@ export function magicView(g, ui = {}) {
       t("Битва против Пелены · Подготовка", "Battle against the Veil · Preparation") +
       "</h3></div><p>" +
       t(
-        "Нажатие «Начать битву с Пеленой» безопасно и ещё не запускает осаду: сначала откроется Этап 1 — нужно победить любую армию за кровь монстров и самому выбрать город-очаг. Три волны (1, 2 и 3 портала со Стражем) начнутся только после окропления выбранного города.",
-        "Clicking «Begin Veil battle» is safe and does not start any siege yet: it opens Stage 1 where you win any battle for monster blood and choose your anchor city. The three waves (1, 2, and 3 portals with Guardians) begin only after you anoint that city.",
+        "Нажатие «Начать битву с Пеленой» безопасно и ещё не запускает осаду: сначала откроется Этап 1 — нужно победить любую армию за кровь монстров и выбрать город-очаг (минимум 100 жителей). Три волны (1, 2 и 3 портала со Стражем) начнутся только после окропления выбранного города.",
+        "Clicking «Begin Veil battle» is safe and does not start any siege yet: it opens Stage 1 where you win any battle for monster blood and choose an anchor city (at least 100 inhabitants). The three waves (1, 2, and 3 portals with Guardians) begin only after you anoint that city.",
       ) +
       '</p><div class="veil-warn">' +
       t(
@@ -2977,8 +2985,8 @@ export function magicView(g, ui = {}) {
       (bloodCarriers.length ? "now" : "") +
       '">' +
       t(
-        "Приведите отряд с кровью в выбранный город и окропите его. После этого кровь у остальных отрядов пропадёт, и начнётся Волна 1/3.",
-        "Bring a blood-bearing company into your chosen city and anoint it. All other companies lose their blood and Wave 1/3 begins.",
+        "Приведите отряд с кровью в выбранный город (минимум 100 жителей) и окропите его. После этого кровь у остальных отрядов пропадёт, и начнётся Волна 1/3.",
+        "Bring a blood-bearing company into your chosen city (at least 100 inhabitants) and anoint it. All other companies lose their blood and Wave 1/3 begins.",
       ) +
       "</li></ol>" +
       labelLine(t("Отряды с кровью монстров", "Companies with blood"), carriersText) +
@@ -3502,8 +3510,28 @@ export function magicView(g, ui = {}) {
       : 0;
     const hegPop = g.hegemonId ? W.factionPop(g, g.hegemonId) : 0;
 
-    const portalClosed = Math.min(6, (g.stage || 0) * 2 + (g.closed || 0));
-    const waveNum = Math.min(3, (g.stage || 0) + 1);
+    const sealedWaves = Math.max(0, Math.min(3, g.closed || 0));
+    const closedPrevWaves = (sealedWaves * (sealedWaves + 1)) / 2;
+    const waveSize = Math.min(3, sealedWaves + 1);
+    const closedInWave =
+      g.stage === 2 && !g.finished
+        ? Math.max(0, waveSize - W.activeSpawners(g).length)
+        : 0;
+    const portalClosed = g.finished
+      ? 6
+      : g.stage === 2
+        ? Math.min(6, closedPrevWaves + closedInWave)
+        : 0;
+    const waveNum = Math.min(3, sealedWaves + 1);
+    const invasionLabel =
+      g.stage === 2
+        ? t("Волна ", "Wave ") +
+          waveNum +
+          "/3 · " +
+          t("Порталы ", "Portals ") +
+          portalClosed +
+          "/6"
+        : t("Подготовка · Порталы ", "Preparation · Portals ") + "0/6";
 
     const specs = [
       {
@@ -3525,7 +3553,7 @@ export function magicView(g, ui = {}) {
             t("Прогресс вторжения", "Invasion progress") +
             "</b><span>" +
             (isCurrent
-              ? t("Волна ", "Wave ") + waveNum + "/3 · " + t("Порталы ", "Portals ") + portalClosed + "/6"
+              ? invasionLabel
               : t("Все 3 волны запечатаны ✓", "All 3 waves sealed ✓")) +
             "</span></div>" +
             '<div class="ep-bar"><i style="width:' +
@@ -4842,23 +4870,79 @@ export function guide(page = "basics") {
     ["capture", t("Плен", "Capture")],
   ];
   const txt = (a, b) => "<p>" + t(a, b) + "</p>";
+  const summary = (items) =>
+    '<div class="guide-summary"><b>' +
+    t("Главное", "Key points") +
+    "</b><ul>" +
+    items.map(([ru, en]) => "<li>" + t(ru, en) + "</li>").join("") +
+    "</ul></div>";
+  const more = (ru, en, inner) =>
+    '<details class="prospects"><summary>' +
+    t(ru, en) +
+    "</summary>" +
+    inner +
+    "</details>";
   let body = "";
   if (page === "basics")
     body =
+      summary([
+        [
+          "Всадник ведёт всех 10 героев: четверо бьются, пятый командует, пятеро в резерве; все вместе собирают и несут груз.",
+          "One rider leads all 10 heroes: four fight, the fifth commands, five stay in reserve; everyone gathers and carries cargo.",
+        ],
+        [
+          "На рассвете добавляется +24 ч (лимит 32 ч). Часы сначала гасят долг времени, затем 1 к 1 снимают усталость.",
+          "Each dawn adds +24 h (cap 32 h). Hours pay off time debt first, then clear fatigue 1:1.",
+        ],
+        [
+          "Если усталость превышает 23, отряд не может двигаться, собирать и строить до рассвета; крупная стройка или бой могут увести часы в минус (долг).",
+          "Above 23 fatigue, a company cannot move, gather, or build until dawn; heavy building or combat can push hours below zero (time debt).",
+        ],
+        [
+          "Автолечение на рассвете работает за счёт часов, ушедших на снятие усталости, плюс излишка сверх лимита 32 ч. В городах с травами лечение в разы быстрее.",
+          "Dawn auto-healing runs on the hours spent clearing fatigue plus any surplus above the 32 h cap. Towns with herbs heal several times faster.",
+        ],
+      ]) +
       txt(
-        "Всадник ведёт всех десятерых. Четверо сражаются, пятый командует. Ещё пятеро в резерве. Все собирают и несут груз. Нажмите соседнюю клетку с ценой хода. Щелчок по соседнему врагу начинает столкновение, по соседнему союзнику — позволяет перейти на клетку или выбрать его отряд. Для прогноза нажмите правой кнопкой.",
-        "One rider moves all ten heroes. Four fight, one leads and five stay in reserve. Everyone gathers and carries supplies. Click an adjacent tile with a move cost. Click an adjacent enemy to engage or an adjacent ally to move there or select their company. Right-click for a forecast.",
+        "Нажмите соседнюю клетку с ценой хода, чтобы переместиться. Щелчок по соседнему врагу начинает столкновение, по соседнему союзнику — позволяет перейти на клетку или выбрать его отряд. Правый щелчок показывает клетку и прогноз боя.",
+        "Click an adjacent tile with a move cost to travel. Click an adjacent enemy to engage or an adjacent ally to move there or select their company. Right-click inspects a tile and shows combat forecasts.",
       ) +
       txt(
-        "Колесо мыши меняет масштаб под курсором. Тяните карту, чтобы осмотреться. Правый щелчок показывает клетку. На сенсорном экране используйте два пальца для масштаба. Нажмите на отряд в списке, чтобы увидеть его на карте. На большом экране нажмите на мини-карту, чтобы перенести обзор, не расходуя время.",
-        "Scroll to zoom around the cursor, drag to pan, and right-click to inspect. On touchscreens pinch with two fingers. Select a company in the list to center the map on it. On larger screens, click the minimap to look around without spending hours.",
+        "Управление: стрелки или WASD двигают отряд, цифры 1–9 выбирают отряд по списку, колесо мыши меняет масштаб, перетаскивание двигает карту, клик по мини-карте переносит обзор без траты часов. Флажок у «Завершить день» показывает число других отрядов с часами.",
+        "Controls: Arrow keys or WASD move the company, 1–9 select companies in list order, scroll zooms, drag pans, and clicking the minimap moves the camera without spending hours. The flag on End Day counts other companies with hours left.",
       ) +
-      txt(
-        "Стрелки или WASD двигают отряд. Цифры 1–9 выбирают отряд по порядку в списке. Перетащите отряд, чтобы изменить порядок. Зелёные часы отмечают тех, кто ещё не действовал. Флажок у завершения дня показывает число других отрядов с часами. Каждое действие сохраняется в этом браузере. В меню игры можно вернуться к предыдущему дню или начать заново.",
-        "Arrow keys or WASD move the company. Use 1–9 to select a company by list position. Drag companies to reorder them. Green hours mark idle companies. The flag counts other companies with time left. Each action is saved in this browser. The game menu lets you return to the previous day or start over.",
+      more(
+        "Подробные правила времени, усталости, лечения и сохранений",
+        "Detailed rules: hours, fatigue, healing & saves",
+        txt(
+          "Расчёт рассвета: к текущим часам отряда прибавляется +24 ч. Если часы были в минусе (долг), они сначала приближаются к нулю. Из оставшихся положительных часов списывается усталость: h = min(часы, усталость), затем итоговые часы ограничиваются лимитом 32 ч, а избыток сверх 32 ч даёт излишек (surplus = max(0, часы − 32)).",
+          "Dawn calculation: +24 h is added to the company's hours. Negative hours (time debt) clear toward zero first. Fatigue is then cleared 1:1 from remaining positive hours: h = min(hours, fatigue), hours cap at 32 h, and anything above 32 h becomes surplus (surplus = max(0, hours − 32)).",
+        ) +
+          txt(
+            "Восстановление здоровья на рассвете получает (h + surplus) часов отдыха: сначала погашаются красные ранения, затем возвращаются основные и бонусные HP. Если у отряда 0 усталости и 5 часов, утром станет 29 часов без автолечения — для лечения без усталости держите запас выше 8 часов к рассвету (чтобы возник избыток сверх 32 ч). В своём свободном поселении этот же избыток сверх 32 ч автоматически собирает местный ресурс прямо на склад.",
+            "Dawn healing runs on (h + surplus) recovery hours: red wounds heal first, then base and bonus HP. With 0 fatigue and 5 hours left, dawn yields 29 h with no auto-healing — to heal with zero fatigue, end the day with over 8 hours so a surplus above 32 h occurs. In your own unbesieged town, that surplus above 32 h also auto-harvests the local resource into storage.",
+          ) +
+          txt(
+            "Каждое действие сохраняется в браузере, а на каждом рассвете создаётся автосохранение (хранятся до 5 последних рассветов в меню игры). На сенсорном экране используйте два пальца для масштаба; перетащите отряд в списке, чтобы изменить порядок.",
+            "Every action is saved in this browser, and each dawn records an autosave checkpoint (up to 5 recent dawns available in the game menu). On touchscreens pinch with two fingers to zoom; drag companies in the list to reorder them.",
+          ),
       );
   if (page === "terrain")
     body =
+      summary([
+        [
+          "Цена шага = стоимость клетки выхода + стоимость клетки входа (например, равнина → равнина: 1 + 1 = 2 ч).",
+          "Move cost = exit tile cost + entry tile cost (e.g. plains → plains = 1 + 1 = 2 h).",
+        ],
+        [
+          "Поселения и проложенные дороги вдвое снижают стоимость своей клетки (минимум до 1 ч).",
+          "Settlements and paved roads halve their tile cost (minimum 1 h).",
+        ],
+        [
+          "Переход между двумя речными клетками возможен, только если хотя бы на одной стоит поселение.",
+          "Moving directly between two river tiles requires a settlement on at least one of them.",
+        ],
+      ]) +
       '<div class="biomes">' +
       W.RES.map(
         (k, i) =>
@@ -4874,36 +4958,77 @@ export function guide(page = "basics") {
       ).join("") +
       "</div>" +
       txt(
-        "Цена перехода между соседними клетками равна сумме стоимости клетки выхода и клетки входа (например, равнина → равнина: 1 + 1 = 2 ч). Поселения и проложенные дороги вдвое снижают стоимость своих клеток, минимум до часа. Для перехода между двумя речными клетками хотя бы на одной из них нужно поселение.",
-        "Moving between adjacent tiles costs the sum of both tiles (e.g. plains → plains = 1 + 1 = 2 h). Settlements and paved roads halve their tile cost, with a one-hour minimum. To move between two river tiles, at least one of them must have a town.",
+        "Богатство клетки (от ×0,2 до ×2,0) определяет ежедневную добычу основанного на ней поселения. Кнопка глаза на карте подсвечивает самые богатые земли ×1,8–2,0 золотом.",
+        "Tile yield (×0.2 to ×2.0) determines the daily output of a settlement founded there. The eye button on the map highlights the richest ×1.8–2.0 tiles in gold.",
       );
   if (page === "squad")
     body =
+      summary([
+        [
+          "В строю 4 бойца атакуют (меч 1–2, лук 2–3, посох 3–4), 5-й Лидер усиливает HP и урон, перевязывает раны и меняется местами.",
+          "4 fighters attack (sword 1–2, bow 2–3, staff 3–4); the 5th Leader boosts HP & damage, bandages wounds, and swaps slots.",
+        ],
+        [
+          "Треугольник оружия (▲): Меч > Лук > Посох > Меч. Подходящая броня резко усиливает урон: Меч+Латы (+50%), Лук+Кожа (+50%), Посох+Роба (+100% урона и +15% меткости).",
+          "Weapon triangle (▲): Sword > Bow > Staff > Sword. Matching armour boosts damage sharply: Sword+Plate (+50%), Bow+Leather (+50%), Staff+Robe (+100% dmg & +15% hit).",
+        ],
+        [
+          "Перевязка даёт временные HP на время боя; реальные раны и красные ранения лечатся на рассвете (за часы снятия усталости + избыток сверх 32 ч, быстрее с травами).",
+          "Bandages grant temporary HP for the battle only; real & red wounds heal at dawn (from fatigue-clearing hours + surplus over 32 h, faster with herbs).",
+        ],
+        [
+          "Флаг показывает сумму уровней героев, мечи — силу врага; цвет риска на карте учитывает текущий строй одного отряда.",
+          "Flags show total hero levels, swords show enemy strength; map risk colours evaluate the single selected company's lineup.",
+        ],
+      ]) +
       txt(
-        "В строю от одного до пяти героев. Первые четыре бойца атакуют, а пятый командует, перевязывает раны и меняется местами с союзником. Урон сначала расходует бонусы доспехов, лидерства и талантов. Перевязка даёт временные HP. Когда они остаются единственным запасом, дальнейшие потери становятся красными ранениями. Восстановление идёт автоматически на рассвете за счёт свободных часов: сначала снимается усталость (после долгого перехода первый день может уйти только на неё), затем погашаются ранения и возвращаются основные и бонусные HP — в городах с травами лечение быстрее. Рядом с целью видны шанс попадания и ожидаемый урон.",
-        "One to five heroes can fight. The first four attack. The fifth commands, bandages wounds and swaps places with an ally. Damage uses armour, leadership and talent bonuses first. Bandages grant temporary HP. Once real HP run out, further losses become red wounds. Recovery happens automatically at dawn from leftover hours: fatigue clears first (after a long march the first day may go solely to resting), then wounds heal and base and bonus HP return — towns with herbs heal faster. Hit chance and expected damage appear by the target.",
+        "Урон сначала снимает бонусные HP доспехов, лидерства и талантов, затем основное здоровье. Когда реальные HP кончаются, потери становятся красными ранениями (боец продолжает драться, пока его держит перевязка). Рядом с целью в бою сразу видны шанс попадания и ожидаемый урон.",
+        "Damage drains armour, leadership, and talent bonus HP first, then base health. Once real HP run out, further losses become red wounds (the fighter stays up as long as bandages hold). Hit chance and expected damage appear beside each target.",
       ) +
       txt(
-        "Знак ▲ показывает преимущество оружия. Меч сильнее лука, лук сильнее посоха, посох сильнее меча. Подходящий доспех усиливает итоговый урон: меч с латами и лук с кожей дают +50% к урону, а посох с робой — +100% к урону и +15% к меткости. Сравните сочетания на манекене в разделе героев. Очки навыков зависят от успеха и неудачи. Уровень добавляет единицу инициативы. Таланты выдаются на уровнях 1, 5, 10, 15 и далее через пять. Флаг показывает сумму уровней всех героев, мечи — силу монстров. Цвет учитывает текущий строй.",
-        "▲ marks a weapon advantage. Swords beat bows, bows beat staves and staves beat swords. Matching armour boosts final damage: sword with plate and bow with leather add +50% damage, while staff with robe adds +100% damage and +15% accuracy. Try combinations on the training dummy in Heroes. Skills learn from success and failure. Each level adds one initiative. Talents arrive at level 1 and multiples of five. Flags show total hero levels, swords show monster strength. Colours reflect this line.",
+        "Навыки качаются прямо от успешных и неудачных атак, каждый уровень даёт +1 инициативы, а таланты открываются на 1, 5, 10, 15 и далее через каждые 5 уровней. Сравнить сочетания оружия и брони можно на тренировочном манекене в разделе «Герои».",
+        "Skills grow directly from hits and misses, each level adds +1 initiative, and talents unlock at level 1 and every multiple of 5. Test weapon and armour pairings on the training dummy in Heroes.",
       ) +
-      txt(
-        "Групповые бои и армии: если на клетке врага стоят несколько ваших отрядов (или объединённая армия), открывается окно группового боя, где силу врага можно разделить ползунками между отрядами. Цвет и прогноз на карте всегда рассчитаны на один выбранный отряд — при групповом штурме доли и риск игрок оценивает сам. Отряды вступают в бой снизу вверх (от младшего к старшему), а победы отдельных долей предварительные, пока не повержена вся вражеская стая целиком.",
-        "Group battles & armies: when multiple companies (or a merged army) stand on an enemy tile, the Group Assault window opens so you can split the enemy's strength across companies with sliders. Map colours and forecasts always evaluate a single selected company — in group assaults you judge splits and risks yourself. Companies fight bottom-up (weakest first), and individual slice victories remain provisional until the entire enemy pack falls.",
-      ) +
-      txt(
-        "Королевский турнир: открывается в Столице (город ур. 200+, нужно минимум 2 отряда). В случайную сетку на выбывание попадают все отряды похода, а их боевые пятёрки фиксируются до вылета или финала (порядок 1–5, классы и снаряжение менять можно). Для матча оба отряда должны быть в Столице, с полностью восстановленной пятёркой и не менее 24 часами. Бои проходят в режиме наблюдения по равному ИИ лидера без золота, Душ, крови и исцеления Каннибала, но с реальными ранами, усталостью, опытом и пассивками. При затянутом бое с 10-го раунда можно завершить матч принудительно (по числу выживших или вничью — при ничьей оба отряда проходят дальше, включая финал).",
-        "Royal Tournament: hosted from any Capital (town Lv. 200+, requires at least 2 companies). All companies enter a random elimination bracket with their active lineups locked until eliminated or finished (slot order 1–5, classes, and gear may still change). Both companies must be in the Capital at full active HP with at least 24 hours. Matches run in pure spectator mode with symmetric leader AI — no gold, Souls, monster blood, or Cannibal healing, while real wounds, fatigue, XP, and skill-ups apply. From Round 10 onward you may force-finish a prolonged match (by surviving fighters, or a draw where both advance, including the Final).",
-      ) +
-      txt(
-        "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",
-        "Family lets you pair heroes from different companies in town. Choose a man and woman of the same generation who are not close relatives. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
-      ) + randomTalents();
+      more(
+        "Подробные правила: групповые бои, Семья, Кузня и Турнир",
+        "Detailed rules: group battles, Family, Smithy & Tournament",
+        txt(
+          "Групповые бои и армии: если на клетке врага стоят несколько ваших отрядов (или объединённая армия), открывается окно группового боя, где силу врага можно разделить ползунками между отрядами. Цвет и прогноз на карте всегда рассчитаны на один выбранный отряд — при групповом штурме доли и риск игрок оценивает сам. Отряды вступают в бой снизу вверх (от младшего к старшему), а победы отдельных долей предварительные, пока не повержена вся вражеская стая целиком.",
+          "Group battles & armies: when multiple companies (or a merged army) stand on an enemy tile, the Group Assault window opens so you can split the enemy's strength across companies with sliders. Map colours and forecasts always evaluate a single selected company — in group assaults you judge splits and risks yourself. Companies fight bottom-up (weakest first), and individual slice victories remain provisional until the entire enemy pack falls.",
+        ) +
+          txt(
+            "Королевский турнир: открывается в Столице (город ур. 200+, нужно минимум 2 отряда). В случайную сетку на выбывание попадают все отряды похода, а их боевые пятёрки фиксируются до вылета или финала (порядок 1–5, классы и снаряжение менять можно). Для матча оба отряда должны быть в Столице, с полностью восстановленной пятёркой и не менее 24 часами. Бои проходят в режиме наблюдения по равному ИИ лидера без золота, Душ, крови и исцеления Каннибала, но с реальными ранами, усталостью, опытом и пассивками. При затянутом бое с 10-го раунда можно завершить матч принудительно (по числу выживших или вничью — при ничьей оба отряда проходят дальше, включая финал).",
+            "Royal Tournament: hosted from any Capital (town Lv. 200+, requires at least 2 companies). All companies enter a random elimination bracket with their active lineups locked until eliminated or finished (slot order 1–5, classes, and gear may still change). Both companies must be in the Capital at full active HP with at least 24 hours. Matches run in pure spectator mode with symmetric leader AI — no gold, Souls, monster blood, or Cannibal healing, while real wounds, fatigue, XP, and skill-ups apply. From Round 10 onward you may force-finish a prolonged match (by surviving fighters, or a draw where both advance, including the Final).",
+          ) +
+          txt(
+            "В «Семье» можно выбрать героев из разных отрядов в одном городе. Нужны мужчина и женщина одного поколения без близкого родства. Рождение занимает 12 часов без усталости. Каждый родитель отдаёт одно очко плодовитости. Для смены снаряжения войдите в своё поселение. У предметов нет уровней — их база растёт вместе с уровнем героя и тиром. Три лучшие свободные кузницы королевства куют до 1 предмета в день, а дальнейший их рост повышает редкость и силу свойств. В Мастерской можно бесплатно повысить тир (3 → 1) или бесплатно объединить нужные свойства (2 → 1, предмет-донор исчезнет). Врата переносят хранилище и надетые вещи, но вещи в самой кузне и прогресс ковки теряются.",
+            "Family lets you pair heroes from different companies in town. Choose a man and woman of the same generation who are not close relatives. Birth takes 12 hours with no fatigue. Each parent spends one fertility point. Change equipment in one of your own towns. Items have no item-level — base stats scale with hero level plus tier weight. The kingdom’s top 3 unbesieged smithies forge up to 1 item daily; higher levels boost rarity and stat rolls. In the Workshop you can promote tiers (3 → 1) or merge desired stats (2 → 1, donor consumed) for free. Equipped and stored items cross the gate, while uncollected smithy items and forge progress are lost.",
+          ) +
+          randomTalents(),
+      );
   if (page === "settle")
     body =
+      summary([
+        [
+          "Доставка и погрузка ресурсов стоят 3 ч; постройки улучшаются автоматически на рассвете.",
+          "Delivering and loading cargo costs 3 h; town facilities upgrade automatically at dawn.",
+        ],
+        [
+          "Пассивная оборона = укрепления + сумма уровней героев и управленцев внутри (герои 0-го ур. дают 0, но могут перехватить врага).",
+          "Passive defence = walls + total levels of heroes & governors inside (Lv. 0 heroes add 0 passive defence but can still intercept foes).",
+        ],
+        [
+          "Камень развивает Логистику и соединяет поселения; Руда строит Кузницу (Топ-3 кузницы куют до 1 предмета в день).",
+          "Stone develops Logistics to connect towns; Ore builds a Smithy (your top 3 smithies forge up to 1 item/day).",
+        ],
+        [
+          "Вне города через «Стройку» можно поставить Дозорную башню или проложить дорогу из камня (вдвое ускоряет шаг).",
+          "Outside towns, Build lets you erect a Watchtower or pave a stone road (halving move cost).",
+        ],
+      ]) +
       txt(
-        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» на карте. Доставка стоит 3 ч. На вкладке «Ресурсы» выберите груз для вывоза ползунками. Погрузка занимает 3 ч. Постройки улучшаются утром. Пассивную оборону города дают укрепления и сумма уровней живых героев внутри — герои 0-го уровня дают 0 к обороне, но могут перехватить врага в бою. Если в городе нет героев, кузница выставляет ополчение на свободную от отрядов клетку навстречу врагам в двух шагах. Каждые 100 жителей дают до 1 единицы силы. Общая сила ограничена уровнем кузницы. За каждую единицу уходят 10 жителей, выжившие возвращаются. При осаде новый отряд не выходит. Чем меньше героев в отряде, тем меньше груза он носит и тем больше часов занимает основание поселения. Через «Стройку» вне города можно возвести дозорную башню (ур. 1–2, враги её не ломают, но ослепляют, наступив на клетку) или проложить дорогу за камень, ускорив переход вдвое.",
-        "Bring cargo to a town and choose Deliver supplies on the map for 3 h. Use the Resources tab to load supplies with the sliders for 3 h. Facilities upgrade at dawn. Passive town defence equals fortifications plus the sum of living hero levels inside — level 0 heroes add 0 passive defence, though they can still intercept foes in combat. Without heroes in town, militia deploy onto an unoccupied tile against enemies two steps away. Each point requires one smithy level and 100 residents. Ten leave per point and survivors return. No deployment under siege. Smaller companies carry less cargo and require more hours to found a settlement. Open Build outside towns to erect a Watchtower (Lv. 1–2; enemies never destroy it, but blind it while standing on it) or pave a road with stone to halve movement cost.",
+        "Когда отряд с грузом стоит в поселении, нажмите «Передать ресурсы» (3 ч). На вкладке «Ресурсы» можно загрузить запасы ползунками (3 ч). Чем меньше героев в отряде, тем меньше груза он носит и тем больше часов стоит основание поселения. При отсутствии героев внутри кузница выставляет ополчение (до 1 силы за каждые 100 жителей и 1 ур. кузницы, по 10 жителей за единицу силы; выжившие возвращаются; в осаде не выходит).",
+        "Bring cargo to a town and choose Deliver supplies (3 h). Use the Resources tab to load cargo with sliders (3 h). Smaller companies carry less cargo and spend more hours founding towns. Without heroes inside, the smithy deploys militia (up to 1 strength per 100 residents and per smithy level, 10 people per point; survivors return; no deployment under siege).",
       ) +
       '<details class="prospects" open><summary>' +
       t("Все шесть ресурсов и их польза", "All six resources and their uses") +
@@ -4921,98 +5046,170 @@ export function guide(page = "basics") {
           "</small></span></div>",
       ).join("") +
       "</details>" +
-      '<details class="prospects"><summary>' +
-      t("Как соединить города (логистика)", "Connecting towns (logistics)") +
-      "</summary>" +
+      more(
+        "Подробные правила: логистика, перенаправление, автосбор, Столица, Руины и Управленцы",
+        "Detailed rules: logistics, redirection, auto-harvest, Capital, Ruins & Governors",
+        txt(
+          "Логистика: если до соседа три клетки вправо и две вверх, достаточно логистики уровня 5 в любом из двух городов (для соседних клеток нужен минимум уровень 2; одинаковые уровни тоже подходят). Золотые линии в режиме карты «Логистика и снабжение» показывают маршруты обмена; в обычном режиме города делят запасы каждое утро.",
+          "Logistics: three tiles right and two up require level 5 logistics in either town (even adjacent towns need at least level 2; equal levels work too). Gold lines in «Logistics and supplies» map mode show exchange links; normally linked towns share stocks each morning.",
+        ) +
+          txt(
+            "Перенаправление ресурсов: со вторым городом открывается «Сеть поселений». Склад копит припасы без улучшений. Режим «Перенаправить ресурсы» (Центр снабжения) ставит развитие остальных городов на паузу: выбранный город забирает все материалы и три четверти еды с равнин по прямым связям логистики. Удобно включать точечно для быстрого рывка одного города и потом отключать.",
+            "Redirecting supplies: the second town unlocks the settlement network. Hubs stockpile goods without upgrading. «Redirect supplies» (Supply focus) pauses upgrades in other towns while pulling all materials and three quarters of food from plains along direct logistics links. Best used selectively to boost one town, then turned off.",
+          ) +
+          txt(
+            "Автосбор излишка часов: если отряд заканчивает день в вашем свободном поселении и на рассвете его запас часов превышает лимит 32 ч, весь избыток сверх 32 ч автоматически собирает местный ресурс напрямую на склад поселения, не трогая 32 ч отряда и его груз.",
+            "Surplus-hours auto-harvest: when a company ends the day in one of your unbesieged settlements and dawn recovery exceeds the 32 h cap, every hour above 32 h automatically gathers the local resource straight into the town’s stockpile without touching the 32 h cap or existing cargo.",
+          ) +
+          txt(
+            "Маршруты (продвинутая логистика): во вкладке «Маршруты» любого поселения (доступна от 2 городов) можно выбрать один ресурс и направить его в одно или несколько связанных поселений (например, всю руду в кузницы). Город-отправитель не тратит этот ресурс на собственные улучшения, а общая сеть не распыляет его обратно.",
+            "Routes (advanced logistics): in any settlement’s «Routes» tab (unlocked at 2+ towns) you can pick one resource and send it directly to one or more linked towns (e.g. all ore straight to your smithies). The sender skips local upgrades for that resource and equal-share pooling will not redistribute it.",
+          ) +
+          txt(
+            "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток в пределах 2 шагов вокруг (до 13 клеток). Клетки, занятые другими городами, не учитываются.",
+            "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free tiles within 2 steps around it (up to 13 tiles). Tiles occupied by other towns are excluded.",
+          ) +
+          txt(
+            "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",
+            "Ancient & Grand ruins: new worlds spawn ruins on rich biome clusters (×3 and ×5). Standing on a ruins tile lets a company restore 3 (Lv. 8/6/6) or 5 (Lv. 20/16/12) linked settlements at once. Kingdoms settling on the tile overwrite the ruins.",
+          ) +
+          txt(
+            "Управленцы: в поселение можно назначить героев из стоящего в нём отряда (1 слот до 100 ур. города, 2 слота до 200 ур., 3 слота от 200 ур.). Уровень управленцев прибавляется к ключевой постройке биома (не повышая базовый уровень города и цены улучшений), к приросту населения и к обороне города. При каждом повышении уровня города каждый управленец получает ⌊уровень города / 10⌋ опыта. После повышения уровня управленца остаток сгорает, а опыт за улучшения снова начисляется со следующего дня. Снаряжение отправляется на склад. Срок службы равен уровню при назначении, минимум 10 дней. Управленцы остаются в своём мире при переходах, а при падении города не погибают, а собираются в отряд (или попадают в плен, если город разрушен врагом).",
+            "Governors: heroes from a company standing in your settlement can be assigned as governors (1 slot below town Lv. 100, 2 slots below 200, 3 slots at 200+). Their levels add to the town’s key biome facility (without raising base town level or upgrade costs), population growth, and city defence. Each time the town gains a level, every governor earns ⌊town level / 10⌋ XP. On leveling up, the governor loses any excess XP and earns no more town XP until the next day. Gear moves to Storage. The term in days equals the hero’s level at assignment, with a minimum of 10 days. Governors stay in their world on jumps and never die when a town falls — they form a company on the ruins (or are captured if razed by foes).",
+          ),
+      );
+  if (page === "realms")
+    body =
+      summary([
+        [
+          "Королевства появляются после победы над 3 волнами Пелены. Кнопка «Границы» на карте показывает 5-клеточную зону каждого королевства.",
+          "Kingdoms emerge after sealing all 3 Veil waves. The Borders button shows each realm's 5-tile zone.",
+        ],
+        [
+          "Строительство внутри чужих границ снижает репутацию на 25% и может вызвать войну; при репутации +100% королевство не объявляет пограничных войн.",
+          "Founding inside foreign borders drops standing by 25% and risks war; at +100% standing a realm will not start border wars.",
+        ],
+        [
+          "Приказы на монстров и дары повышают репутацию и снижают мировое недоверие; при недоверии +100% все королевства воюют с вами.",
+          "Monster bounties and gifts raise standing and lower world distrust; at +100% distrust all realms stay at war with you.",
+        ],
+        [
+          "Если одна держава (или вы) контролирует >60% карты/населения, остальные крупные королевства объединяются в Коалицию.",
+          "When one empire (or you) exceeds 60% share, remaining major kingdoms unite in a Coalition.",
+        ],
+      ]) +
       txt(
-        "Если до соседа три клетки вправо и две вверх, достаточно логистики уровня 5 в любом из двух городов. Для соседних клеток нужен минимум уровень 2. Одинаковые уровни тоже подходят.",
-        "Three tiles right and two up require level 5 logistics in either town. Even adjacent towns need at least level 2. Equal levels work too.",
+        "Нажмите «Границы» на панели карты или у любого чужого города, чтобы увидеть границы всех королевств сразу. На политической карте красная штриховка отмечает фронт. Нажмите «Война» в верхней панели, чтобы перейти к ближайшим городам противников.",
+        "Press Borders on the map toolbar or on any foreign town to show every kingdom’s borders at once. Red hatching marks war fronts on the political map. Select War in the top bar to jump to the closest enemy towns.",
       ) +
       txt(
-        "Золотые линии в режиме карты «Логистика и снабжение» показывают маршруты обмена. В обычном режиме города делят запасы каждое утро.",
-        "Gold lines in the «Logistics and supplies» map mode show exchange routes. Normally towns share their stocks each morning.",
+        "Приказы действуют, пока монстр находится в пределах 8 клеток от города; выполнение даёт +20% репутации у заказчика. Перед заключением мира завершите бои всех отрядов и погасите долг репутации.",
+        "Bounties last while a monster stays within 8 tiles of a town and reward +20% standing with the issuer. Finish all battles and repay negative standing before making peace.",
       ) +
-      "</details>" +
-      '<details class="prospects"><summary>' +
-      t("Когда перенаправлять ресурсы", "When to redirect supplies") +
-      "</summary>" +
-      txt(
-        "Со вторым городом открывается «Сеть поселений». Склад копит припасы без улучшений. Режим «Перенаправить ресурсы» (Центр снабжения) ставит развитие остальных городов на паузу: выбранный город забирает все материалы и три четверти еды с равнин по прямым связям логистики. Удобно включать точечно для быстрого рывка одного города и потом отключать.",
-        "The second town unlocks the settlement network. Hubs stockpile goods without upgrading. «Redirect supplies» (Supply focus) pauses upgrades in other towns while pulling all materials and three quarters of food from plains along direct logistics links. Best used selectively to boost one town, then turned off.",
-      ) +
-      "</details>" +
-      '<details class="prospects"><summary>' +
-      t("Автосбор, Маршруты, Столица и Руины", "Auto-harvest, Routes, Capital & Ruins") +
-      "</summary>" +
-      txt(
-        "Автосбор излишка часов: если отряд заканчивает день в вашем свободном поселении и на рассвете его запас часов превышает лимит 32 ч, весь избыток сверх 32 ч автоматически собирает местный ресурс напрямую на склад поселения, не трогая 32 ч отряда и его груз.",
-        "Surplus-hours auto-harvest: when a company ends the day in one of your unbesieged settlements and dawn recovery exceeds the 32 h cap, every hour above 32 h automatically gathers the local resource straight into the town’s stockpile without touching the 32 h cap or existing cargo.",
-      ) +
-      txt(
-        "Маршруты (продвинутая логистика): во вкладке «Маршруты» любого поселения можно выбрать один ресурс и направить его в одно или несколько связанных поселений (например, всю руду в кузницы). Город-отправитель не тратит этот ресурс на собственные улучшения, а общая сеть не распыляет его обратно.",
-        "Routes (advanced logistics): in any settlement’s «Routes» tab you can pick one resource and send it directly to one or more linked towns (e.g. all ore straight to your smithies). The sender skips local upgrades for that resource and equal-share pooling will not redistribute it.",
-      ) +
-      txt(
-        "Столица: поселение 200+ уровня можно провозгласить Столицей (одна на мир). Она добывает все ресурсы со всех свободных клеток в пределах 2 шагов вокруг (до 13 клеток). Клетки, занятые другими городами, не учитываются.",
-        "Capital: a settlement at level 200+ can be proclaimed Capital (one per world). It harvests every resource from all free tiles within 2 steps around it (up to 13 tiles). Tiles occupied by other towns are excluded.",
-      ) +
-      txt(
-        "Древние и великие руины: в новых мирах на богатых узлах биомов встречаются руины (×3 и ×5). Отряд на клетке руин может восстановить их и сразу поднять 3 (ур. 8/6/6) или 5 (ур. 20/16/12) связанных поселений. Появление королевств на этой клетке затирает руины.",
-        "Ancient & Grand ruins: new worlds spawn ruins on rich biome clusters (×3 and ×5). Standing on a ruins tile lets a company restore 3 (Lv. 8/6/6) or 5 (Lv. 20/16/12) linked settlements at once. Kingdoms settling on the tile overwrite the ruins.",
-      ) +
-      txt(
-        "Управленцы: в поселение можно назначить героев из стоящего в нём отряда (1 слот до 100 ур. города, 2 слота до 200 ур., 3 слота от 200 ур.). Уровень управленцев прибавляется к ключевой постройке биома (не повышая базовый уровень города и цены улучшений), к приросту населения и к обороне города. При каждом повышении уровня города каждый управленец получает ⌊уровень города / 10⌋ опыта. После повышения уровня управленца остаток сгорает, а опыт за улучшения снова начисляется со следующего дня. Снаряжение отправляется на склад. Срок службы равен уровню при назначении, минимум 10 дней. Управленцы остаются в своём мире при переходах, а при падении города не погибают, а собираются в отряд (или попадают в плен, если город разрушен врагом).",
-        "Governors: heroes from a company standing in your settlement can be assigned as governors (1 slot below town Lv. 100, 2 slots below 200, 3 slots at 200+). Their levels add to the town’s key biome facility (without raising base town level or upgrade costs), population growth, and city defence. Each time the town gains a level, every governor earns ⌊town level / 10⌋ XP. On leveling up, the governor loses any excess XP and earns no more town XP until the next day. Gear moves to Storage. The term in days equals the hero’s level at assignment, with a minimum of 10 days. Governors stay in their world on jumps and never die when a town falls — they form a company on the ruins (or are captured if razed by foes).",
-      ) +
-      "</details>";
-  if (page === "realms") body =
-    txt("Нажмите «Границы» на панели карты или у любого чужого города, чтобы увидеть границы всех королевств сразу. Строительство внутри чужого контура может вызвать войну. Он охватывает клетки в пяти шагах и ближе от любого города королевства. Шаги по горизонтали и вертикали складываются. На политической карте красная штриховка отмечает фронт. Нажмите «Война» для перехода к ближайшим городам противников.",
-        "Press Borders on the map toolbar or on any foreign town to show every kingdom’s borders at once. Building inside a foreign outline can trigger war. It covers tiles within five steps of any town in that kingdom, counting horizontal and vertical steps together. Red hatching marks war fronts on the political map. Select War to find the closest enemy towns.") +
-    txt("Приказы действуют, пока монстр находится в пределах 8 клеток от города. Чем сильнее он превосходит лучшую армию, тем больше награда. Выполнение приказа даёт +20% репутации у заказчика. За разгром армии вы теряете 10%, за жителей и разрушение города штрафы складываются.",
-        "Orders last while a monster is within 8 tiles of a town. The larger its lead over the strongest army, the higher the reward. Completing an order grants +20% standing with the issuing kingdom. Defeating an army costs 10%. Penalties for civilian casualties and razing towns stack.") +
-    txt("При репутации от +100% королевство строит новые города дальше пяти шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание вашего города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
-        "At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess from the final gift carries over), while orders and pilgrimages can raise standing further.") +
-    txt("Перед заключением мира завершите бои всех отрядов и погасите долг репутации. Курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга. Вывод любого не-гегемонного королевства в +100% личной репутации одноразово даёт дополнительное снижение мирового недоверия (от 1% до 10% по весу голоса, минимум 1%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток идёт в развитие столицы. Гегемон даров не принимает.",
-        "Finish all battles and repay negative standing before making peace. The gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm) when debt-free. Reaching +100% personal standing with any non-Hegemon realm also grants a one-time world distrust reduction (1%–10% by voice weight, minimum 1%). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus invests into its capital’s economy. A Hegemon refuses all gifts.") +
-    txt("Шкала недоверия и Святости: при недоверии от +100% все королевства находятся в войне с вами (даже при +100% личной репутации) и Солидарность людей отключена, но их обычные войны, Коалиция и защита от монстров продолжаются без изменений. Недоверие может расти выше +200%; начиная с +200% вводится блокада дипломатии — дары больше не принимаются. Победа отрядов игрока над монстрами (на поверхности и за Пеленой) снижает мировое недоверие на 1% за каждые полные 100 силы (но не ниже 0%). Любая положительная Святость (выше 0%, достигается через Паломничество) открывает в «Кузне» вкладку «Святая кузня» — 1 случайная Священная вещь Т6 в день за 10 000 золота с поддержкой автопокупки.",
-        "Distrust & Sanctity scale: at +100% distrust all realms remain at war with you (even at +100% personal standing) and Human Solidarity turns off, while their normal wars, Coalitions, and monster defense continue unchanged. Distrust can accumulate past +200%; at +200% or higher a diplomatic blockade disables all gifts. Player company victories over monsters (on the surface or in the Shadow) reduce world distrust by 1% per full 100 strength (never below 0%). Any positive Sanctity (above 0%, gained via Pilgrimage) unlocks the «Holy Forge» tab in the Smithy — 1 random Sacred T6 item per day for 10,000 gold with optional auto-buy.") +
-    txt("Военная мобилизация и зонирование стройки: королевства с населением 1 500+ во время войны накапливают в резерве мобилизации ежедневный прирост всех своих городов и каждые 6–12 дней выпускают из столицы крупную ударную армию (с бонусом кузниц). Люди списываются с верхней трети городов по населению (остаток переходит на столицу, при этом в каждом городе всегда остаётся минимум 1 житель). Если суммарная сила армий королевства превышает его население, новый цикл мобилизации не запускается (и резерв не копится), пока население снова не догонит армию. Новые города нельзя строить в зоне боевых действий (в пределах 10 клеток от вражеских городов, армий и отрядов игрока), но спокойные тыловые регионы продолжают расширяться; монстры на строительство городов не влияют.",
-        "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). If a realm’s total army strength exceeds its population, no new mobilization cycle starts (and no reserve accumulates) until population catches up again. New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.") +
-    txt("Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, либо игрок владеет более 60% всех городов карты (от 10 городов), все остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля лидера не упадёт ниже 40%. Уничтожение любого королевства игроком или его призраками добавляет +10% мирового недоверия.",
-        "Protectorates & Anti-Hegemony Coalition: when a realm below 1,500 population capitulates to multiple strong claimants, its towns are partitioned by nearest claimant town. Whenever an AI Empire (10,000+) exceeds 60% of all AI realm population, or the player controls over 60% of all map towns (minimum 10 towns), all other kingdoms (1,500+) cease fighting one another — even across touching borders — and form a united Coalition at war with that hegemon while still absorbing minor settlements (< 1,500). The Coalition holds until the target’s share drops below 40%. Destroying any kingdom (by player assault or player ghosts) adds +10% world distrust.") +
-    txt("Блокиратор (вкладка поселения «Империя», Эпохи II–IV): направляет все ресурсы единой сети дорог игрока в выбранный город и сжигает их без улучшений (+1 день к прогрессу за ход; для уровня N нужно N дней с обнулением при росте). Блокиратор ур. 1+ запрещает ИИ-королевствам строить новые города и появляться Свободным поселениям в манхэттенском радиусе 5 + уровень. Стройку можно ставить на паузу; любая осада города снижает уровень Блокиратора на 1 (прогресс сохраняется), а гибель города уничтожает его эффект.",
-        "Blocker (settlement «Empire» tab, Ages II–IV): diverts and burns all supplies of your unified road network in the chosen town without upgrades (+1 day/turn; reaching level N requires N days, resetting on level-up). A Lv. 1+ Blocker forbids both AI kingdom colony expansion and new Free Settlement spawns within Manhattan radius 5 + level. Construction can be paused; any siege on the town lowers its Blocker by 1 level (keeping progress), and losing the town removes its effect.") +
-    txt("Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
-        "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.");
+      more(
+        "Подробные правила и формулы дипломатии, мобилизации, Коалиции и Блокиратора",
+        "Detailed rules & formulas: diplomacy, mobilization, Coalition & Blocker",
+        txt(
+          "Границы и репутация: контур охватывает клетки в 5 манхэттенских шагах от любого города королевства. За разгром армии вы теряете 10% репутации, штрафы за жителей и разрушение города складываются. При репутации от +100% королевство строит новые города дальше 5 шагов от ваших, не объявляет пограничную войну и готово к миру даже при смежных границах. Основание города внутри чужой 5-клеточной зоны снижает репутацию на 25%, а объявление войны обнуляет положительную репутацию и добавляет −30% долга. Дары доступны до +100% (избыток последнего дара сохраняется), а приказы и паломничество поднимают репутацию ещё выше.",
+          "Borders & standing: outlines cover tiles within 5 Manhattan steps of any town. Defeating an army costs 10% standing; civilian and razing penalties stack. At +100% standing or higher, that kingdom builds new towns more than five steps from yours, will not trigger 5-tile border wars, and accepts peace even across touching borders. Founding a town inside a kingdom’s 5-tile zone reduces standing by 25%, and declaring war wipes positive standing and adds −30% war debt. Gifts are available below +100% (excess carries over), while orders and pilgrimages raise standing further.",
+        ) +
+          txt(
+            "Дары и вес голоса: курс золота за 1% растёт с населением державы (от 20 золота у малых поселений до сотен у крупных империй). Одно королевство принимает не более 1 дара в день. Дары снижают мировое недоверие по «весу голоса» державы (от 1% при населении ≥ 1/100 от крупнейшего королевства по корневой шкале до 10% у лидера), пока у королевства нет долга. Вывод любого не-гегемонного королевства в +100% личной репутации одноразово даёт дополнительное снижение мирового недоверия (от 1% до 10% по весу голоса, минимум 1%). Вложенное золото усиливает армию королевства (до 50% его населения за дар), а остаток идёт в развитие столицы. Гегемон даров не принимает.",
+            "Gifts & voice weight: the gold rate per 1% scales with the realm’s population (from 20 gold for tiny settlements to hundreds for huge empires). Each kingdom accepts at most 1 gift per day. Gifts reduce world distrust by the realm’s voice weight (1% starting at 1/100 of the largest kingdom’s population on a square-root scale up to 10% for the top realm) when debt-free. Reaching +100% personal standing with any non-Hegemon realm also grants a one-time world distrust reduction (1%–10% by voice weight, minimum 1%). Gold strengthens the kingdom’s army (capped at 50% of its population per gift), and any surplus invests into its capital’s economy. A Hegemon refuses all gifts.",
+          ) +
+          txt(
+            "Шкала недоверия и Святости: при недоверии от +100% все королевства находятся в войне с вами (даже при +100% личной репутации) и Солидарность людей отключена, но их обычные войны, Коалиция и защита от монстров продолжаются без изменений. Недоверие может расти выше +200%; начиная с +200% вводится блокада дипломатии — дары больше не принимаются. Победа отрядов игрока над монстрами (на поверхности и за Пеленой) снижает мировое недоверие на 1% за каждые полные 100 силы (но не ниже 0%). Любая положительная Святость (выше 0%, достигается через Паломничество) открывает в «Кузне» вкладку «Святая кузня» — 1 случайная Священная вещь Т6 в день за 10 000 золота с поддержкой автопокупки.",
+            "Distrust & Sanctity scale: at +100% distrust all realms remain at war with you (even at +100% personal standing) and Human Solidarity turns off, while their normal wars, Coalitions, and monster defense continue unchanged. Distrust can accumulate past +200%; at +200% or higher a diplomatic blockade disables all gifts. Player company victories over monsters (on the surface or in the Shadow) reduce world distrust by 1% per full 100 strength (never below 0%). Any positive Sanctity (above 0%, gained via Pilgrimage) unlocks the «Holy Forge» tab in the Smithy — 1 random Sacred T6 item per day for 10,000 gold with optional auto-buy.",
+          ) +
+          txt(
+            "Военная мобилизация и зонирование стройки: королевства с населением 1 500+ во время войны накапливают в резерве мобилизации ежедневный прирост всех своих городов и каждые 6–12 дней выпускают из столицы крупную ударную армию (с бонусом кузниц). Люди списываются с верхней трети городов по населению (остаток переходит на столицу, при этом в каждом городе всегда остаётся минимум 1 житель). Если суммарная сила армий королевства превышает его население, новый цикл мобилизации не запускается (и резерв не копится), пока население снова не догонит армию. Новые города нельзя строить в зоне боевых действий (в пределах 10 клеток от вражеских городов, армий и отрядов игрока), но спокойные тыловые регионы продолжают расширяться; монстры на строительство городов не влияют.",
+            "Wartime mobilization & zoned expansion: realms with 1,500+ population at war accumulate the daily population growth of all their towns into a mobilization reserve and dispatch a major strike army from the capital every 6–12 days (with smithy bonus). Recruits are drawn from the top third of towns by population (any remainder falls on the capital, always leaving at least 1 inhabitant per town). If a realm’s total army strength exceeds its population, no new mobilization cycle starts (and no reserve accumulates) until population catches up again. New towns cannot be founded inside an active combat zone (within 10 tiles of hostile towns, armies, or player companies), while peaceful rear regions keep expanding; monsters do not halt settlement construction.",
+          ) +
+          txt(
+            "Протекторат и Коалиция против гегемонии: если держава с населением ниже 1 500 капитулирует перед несколькими сильными претендентами, её города делятся между ними по ближайшему городу. Когда одна Империя (10 000+) набирает более 60% населения всех ИИ-королевств, либо игрок владеет более 60% всех городов карты (от 10 городов), все остальные королевства (1 500+) прекращают междоусобицы между собой — даже на смежных границах — и единой Коалицией объявляют ей войну, продолжая поглощать мелкие поселения (< 1 500). Коалиция действует, пока доля лидера не упадёт ниже 40%. Уничтожение любого королевства игроком или его призраками добавляет +10% мирового недоверия.",
+            "Protectorates & Anti-Hegemony Coalition: when a realm below 1,500 population capitulates to multiple strong claimants, its towns are partitioned by nearest claimant town. Whenever an AI Empire (10,000+) exceeds 60% of all AI realm population, or the player controls over 60% of all map towns (minimum 10 towns), all other kingdoms (1,500+) cease fighting one another — even across touching borders — and form a united Coalition at war with that hegemon while still absorbing minor settlements (< 1,500). The Coalition holds until the target’s share drops below 40%. Destroying any kingdom (by player assault or player ghosts) adds +10% world distrust.",
+          ) +
+          txt(
+            "Блокиратор (вкладка поселения «Империя», Эпохи II–IV): направляет все ресурсы единой сети дорог игрока в выбранный город и сжигает их без улучшений (+1 день к прогрессу за ход; для уровня N нужно N дней с обнулением при росте). Блокиратор ур. 1+ запрещает ИИ-королевствам строить новые города и появляться Свободным поселениям в манхэттенском радиусе 5 + уровень. Стройку можно ставить на паузу; любая осада города снижает уровень Блокиратора на 1 (прогресс сохраняется), а гибель города уничтожает его эффект.",
+            "Blocker (settlement «Empire» tab, Ages II–IV): diverts and burns all supplies of your unified road network in the chosen town without upgrades (+1 day/turn; reaching level N requires N days, resetting on level-up). A Lv. 1+ Blocker forbids both AI kingdom colony expansion and new Free Settlement spawns within Manhattan radius 5 + level. Construction can be paused; any siege on the town lowers its Blocker by 1 level (keeping progress), and losing the town removes its effect.",
+          ) +
+          txt(
+            "Армия подбирает бойцов против ваших четырёх боевых позиций. Каждая победа даёт ей ещё одного кандидата сверх базовых восьми. Лидера выбирают последним.",
+            "Armies counter your four fighting positions. Each victory adds a candidate to the initial eight. Leaders are chosen last.",
+          ),
+      );
   if (page === "goal")
     body =
+      summary([
+        [
+          "«Начать битву с Пеленой» (4 ч) безопасно: сначала добудьте кровь с любой стаи и окропите выбранный город (минимум 100 жителей).",
+          "«Begin Veil battle» (4 h) is safe: first win monster blood from any pack and anoint a chosen town (at least 100 inhabitants).",
+        ],
+        [
+          "3 волны = 1, 2 и 3 портала (всего 6). Сначала победите Стража врат, затем уничтожьте порталы. Если город-очаг падёт, волны обнулятся.",
+          "3 waves = 1, 2, and 3 portals (6 total). Slay the Rift Guardian first, then destroy the portals. Losing the anchor town resets waves to 0/3.",
+        ],
+        [
+          "После 3 волн Пелена перестаёт расти, открывается Эпоха Королевств и Разрывы в Изнанку (в дни, кратные 10).",
+          "After 3 waves, Veil growth stops, unlocking the Age of Kingdoms and Tears into the Shadow World (on days divisible by 10).",
+        ],
+        [
+          "Врата исхода позволяют поставить мир на паузу и перейти в другой (до 8 миров).",
+          "The Waygate pauses the current world and lets you travel to another (up to 8 worlds).",
+        ],
+      ]) +
       txt(
-        "Откройте раздел «Пелена» и нажмите «Начать битву с Пеленой» (4 ч) — это безопасная подготовка. На Этапе 1 достаточно победить любую стаю монстров, чтобы отряд получил кровь монстров, затем привести его в выбранное поселение и окропить город.",
-        "Open The Veil and press «Begin Veil battle» (4 h) — this is a safe preparation step. In Stage 1, win any battle against monsters so the company obtains monster blood, then bring it to a chosen town and anoint it.",
+        "Откройте раздел «Пелена» и нажмите «Начать битву с Пеленой» (4 ч) — это безопасная подготовка. На Этапе 1 победите любую стаю монстров, чтобы отряд получил кровь монстров, затем приведите его в выбранное поселение (минимум 100 жителей) и окропите город.",
+        "Open The Veil and press «Begin Veil battle» (4 h) — this is a safe preparation step. In Stage 1, win any battle against monsters so the company obtains monster blood, then bring it to a chosen town (at least 100 inhabitants) and anoint it.",
       ) +
       txt(
         "Окроплённый город становится очагом на три волны подряд: 1, 2 и 3 портала-спаунера (всего 6 порталов). В каждой волне выходит Страж врат и идёт строго разрушить город-очаг. Пока Страж жив, порталы нельзя закрыть; после его гибели встаньте отрядом на каждый портал и уничтожьте его. Если город-очаг падёт, весь прогресс волн откатится к 0/3.",
         "The anointed town becomes the anchor for three consecutive waves: 1, 2, and 3 portal spawners (6 portals total). Each wave sends a Rift Guardian marching straight to destroy the anchor town. Portals cannot be destroyed while the Guardian lives; once it falls, move onto each portal and destroy it. If the anchor town falls, wave progress resets to 0/3.",
       ) +
-      txt(
-        "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку (любой шаг стоит 2 ч и очищает клетку, лечение и стройка недоступны), очищает миазмы и копит Тёмную Эссенцию (+1 за 1 000 силы; зачисляется при выходе из Разрыва живым и теряется при поражении).",
-        "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
-      ) +
-      txt(
-        "Гегемон объявляет вечную войну. Если у него останется не больше одного города, начнётся Хаос. Во II и III эпохах Хаос может вызвать и призыв призраков на Алтаре. В Эпоху Хаоса новые свободные поселения и королевства больше не возникают — люди выживают лишь в уцелевших державах. Дитя Пелены позволяет бесплатно уйти за Пелену из своего города.",
-        "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. During the Age of Chaos no new free settlements or kingdoms emerge — humanity survives only in its remaining realms. A Child of the Veil grants free passage into the Shadow from your town.",
-      ) +
-      txt(
-        "Закрытие Разрывов и спасение от Хаоса: если в Эпоху Хаоса начать битву с Пеленой (3 волны), все новые Разрывы получают таймер 1 000 ходов и остаются на карте даже после возвращения в Эпоху Королевств, а календарь продолжает идти вперёд с того дня, до которого успел откатиться. В любой эпохе стоящий на Разрыве на поверхности отряд со Священным оружием может «Разрушить разрыв» мгновенно (4 ч), а отряд с Дитя Пелены — «Закрыть портал» (4 ч), переведя его в 3-ходовое схлопывание.",
-        "Sealing Tears & halting Chaos: starting the 3-wave Veil battle during Chaos gives every new Tear a 1,000-turn timer; those Tears remain after returning to the Age of Kingdoms, and the calendar resumes forward from the reduced day reached during Chaos. In any age, a surface company or army standing on a Tear with a Sacred weapon can «Destroy Tear» instantly (4 h), while a Child of the Veil can «Seal Tear» (4 h) to start a 3-turn collapse.",
-      ) +
-      txt(
-        "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
-        "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
+      more(
+        "Подробные правила: Изнанка, Тёмная Эссенция, Хаос и Врата исхода",
+        "Detailed rules: Shadow World, Dark Essence, Chaos & Waygate",
+        txt(
+          "После закрытия всех 3 волн рост Пелены в этом мире останавливается, а на карте начинают возникать свободные поселения и королевства. В дни, кратные 10, на 8–12 ходов открывается Разрыв: шагнув в него, отряд попадает в Изнанку (любой шаг стоит 2 ч и очищает клетку, лечение и стройка недоступны), очищает миазмы и копит Тёмную Эссенцию (+1 за 1 000 силы; зачисляется при выходе из Разрыва живым и теряется при поражении).",
+          "Once all 3 waves are sealed, Veil growth stops in this world and free settlements and kingdoms begin to emerge. On days divisible by 10, a Tear opens for 8–12 turns: stepping inside enters the Shadow World (every step costs 2 h and cleanses the tile; healing and building are disabled) to cleanse miasma and gather Dark Essence (+1 per 1,000 strength; banked upon exiting a Tear alive and lost on defeat).",
+        ) +
+          txt(
+            "Гегемон объявляет вечную войну. Если у него останется не больше одного города, начнётся Хаос. Во II и III эпохах Хаос может вызвать и призыв призраков на Алтаре. В Эпоху Хаоса новые свободные поселения и королевства больше не возникают — люди выживают лишь в уцелевших державах. Дитя Пелены позволяет бесплатно уйти за Пелену из своего города.",
+            "The Hegemon declares eternal war. Chaos begins when it has at most one town left. In ages II and III summoning ghosts at the Altar can also trigger Chaos. During the Age of Chaos no new free settlements or kingdoms emerge — humanity survives only in its remaining realms. A Child of the Veil grants free passage into the Shadow from your town.",
+          ) +
+          txt(
+            "Закрытие Разрывов и спасение от Хаоса: если в Эпоху Хаоса начать битву с Пеленой (3 волны), все новые Разрывы получают таймер 1 000 ходов и остаются на карте даже после возвращения в Эпоху Королевств, а календарь продолжает идти вперёд с того дня, до которого успел откатиться. В любой эпохе стоящий на Разрыве на поверхности отряд со Священным оружием может «Разрушить разрыв» мгновенно (4 ч), а отряд с Дитя Пелены — «Закрыть портал» (4 ч), переведя его в 3-ходовое схлопывание.",
+            "Sealing Tears & halting Chaos: starting the 3-wave Veil battle during Chaos gives every new Tear a 1,000-turn timer; those Tears remain after returning to the Age of Kingdoms, and the calendar resumes forward from the reduced day reached during Chaos. In any age, a surface company or army standing on a Tear with a Sacred weapon can «Destroy Tear» instantly (4 h), while a Child of the Veil can «Seal Tear» (4 h) to start a 3-turn collapse.",
+          ) +
+          txt(
+            "Врата исхода позволяют поставить текущий мир на паузу и перейти в другой (до 8 миров). При возвращении в открытый мир все отряды выходят вместе у Врат, только если перед переходом все стояли на клетке Врат; иначе их разбросает случайно.",
+            "The Waygate pauses the current world and lets you travel to another (up to 8 worlds). Returning to a visited world lands everyone together at the Waygate only if every company gathered on the gate before crossing; otherwise they scatter randomly.",
+          ),
       );
-  if (page === "ghosts") body = ghostRules(true);
+  if (page === "ghosts")
+    body =
+      summary([
+        [
+          "Алтарь призраков открывается после добычи Душ и позволяет призывать дружественные армии призраков.",
+          "The Ghost Altar unlocks after gathering Souls and lets you summon allied ghost armies.",
+        ],
+        [
+          "Призыв призраков в Эпохах II–III несёт риск обрушить на мир Эпоху Хаоса.",
+          "Summoning ghosts in Ages II–III carries a chance of triggering the Age of Chaos.",
+        ],
+      ]) + ghostRules(true);
   if (page === "capture")
     body =
+      summary([
+        [
+          "Поражённый отряд не гибнет навсегда — враг удерживает его в плену на той же клетке.",
+          "A defeated company is not lost forever — the enemy holds them captive on the same tile.",
+        ],
+        [
+          "Освободить пленных можно, разбив врага другим отрядом (или здоровым резервом), либо перейдя в другой мир через Врата исхода.",
+          "Free captives by defeating the guard with another company (or healthy reserves), or by crossing into another world via the Waygate.",
+        ],
+      ]) +
       txt(
         "Если все бойцы отряда потеряли боеспособность в бою, враг остаётся на клетке и удерживает отряд в плену. Вернуть его можно двумя способами:",
         "If every fighter in a company falls in battle, the enemy stays on the tile and holds the company captive. You can free them in two ways:",

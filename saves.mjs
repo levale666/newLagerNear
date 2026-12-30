@@ -4,12 +4,15 @@ import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
 import { bestiary } from "./combat.mjs";
 const stem = "wayfarers.expedition.";
+export const HISTORY_LIMIT = 5;
+const HISTORY_SLOTS = Array.from({ length: HISTORY_LIMIT }, (_, i) => "hist" + i);
 export const keys = {
   now: stem + "current",
   previous: stem + "previous",
   tutorial: stem + "tutorial",
   onboarded: stem + "onboarded",
   lang: stem + "language",
+  ...Object.fromEntries(HISTORY_SLOTS.map((s) => [s, stem + s])),
 };
 const IDB_NAME = "wayfarers.saves";
 const IDB_VERSION = 1;
@@ -22,9 +25,39 @@ let idb = null;
 let storageMode = "local";
 let idbQueue = Promise.resolve();
 let lastStorageError = null;
-const cache = { now: null, previous: null, tutorial: null };
-const storedBytes = { now: 0, previous: 0, tutorial: 0 };
-const rawBytes = { now: 0, previous: 0, tutorial: 0 };
+const ALL_SLOTS = ["now", "previous", "tutorial", ...HISTORY_SLOTS];
+const cache = Object.fromEntries(ALL_SLOTS.map((s) => [s, null]));
+const storedBytes = Object.fromEntries(ALL_SLOTS.map((s) => [s, 0]));
+const rawBytes = Object.fromEntries(ALL_SLOTS.map((s) => [s, 0]));
+const metaCache = Object.fromEntries(ALL_SLOTS.map((s) => [s, null]));
+
+function extractMeta(raw, slot) {
+  if (!raw || typeof raw !== "object") return null;
+  const epoch = Number.isInteger(raw.epoch) ? raw.epoch : raw.finished ? 1 : 0;
+  const cities = Array.isArray(raw.sites)
+    ? raw.sites.filter((s) => s && s.type === "city" && !(s.factionId > 0)).length
+    : 0;
+  return {
+    slot,
+    day: raw.day ?? 0,
+    world: (raw.worldIndex ?? 0) + 1,
+    epoch,
+    chaosTotalDay: raw.chaosTotalDay ?? null,
+    cities,
+    heroes: Array.isArray(raw.heroes) ? raw.heroes.length : 0,
+  };
+}
+
+function parseMetaFromText(text, slot) {
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || parsed.tutorialWorld) return null;
+    return extractMeta(parsed, slot);
+  } catch {
+    return null;
+  }
+}
 
 function packSite(s) {
   if (!s || s.type !== "city") return s;
@@ -257,25 +290,17 @@ export async function initStorage() {
   }
   try {
     idb = await openIdb();
-    const [recNow, recPrev, recTut] = await Promise.all([
-      idbGet(idb, "now"),
-      idbGet(idb, "previous"),
-      idbGet(idb, "tutorial"),
-    ]);
-    const [uNow, uPrev, uTut] = await Promise.all([
-      decompressRecord(recNow),
-      decompressRecord(recPrev),
-      decompressRecord(recTut),
-    ]);
-    cache.now = uNow.text;
-    cache.previous = uPrev.text;
-    cache.tutorial = uTut.text;
-    storedBytes.now = uNow.bytes;
-    storedBytes.previous = uPrev.bytes;
-    storedBytes.tutorial = uTut.bytes;
-    rawBytes.now = uNow.raw;
-    rawBytes.previous = uPrev.raw;
-    rawBytes.tutorial = uTut.raw;
+    const recs = await Promise.all(ALL_SLOTS.map((s) => idbGet(idb, s)));
+    const unpacked = await Promise.all(recs.map((rec) => decompressRecord(rec)));
+    ALL_SLOTS.forEach((s, i) => {
+      cache[s] = unpacked[i].text;
+      storedBytes[s] = unpacked[i].bytes;
+      rawBytes[s] = unpacked[i].raw;
+      metaCache[s] =
+        s === "previous" || HISTORY_SLOTS.includes(s)
+          ? parseMetaFromText(unpacked[i].text, s)
+          : null;
+    });
     storageMode = "idb";
     return storageMode;
   } catch (err) {
@@ -301,10 +326,16 @@ function flushIdbNow() {
     .then(async () => {
       const records = [];
       for (const [slot, packedStr] of batch) {
-        const rec = await compressRecord(packedStr);
-        records.push([slot, { codec: rec.codec, data: rec.data }]);
-        storedBytes[slot] = rec.bytes;
-        rawBytes[slot] = rec.raw;
+        if (packedStr === null) {
+          records.push([slot, null]);
+          storedBytes[slot] = 0;
+          rawBytes[slot] = 0;
+        } else {
+          const rec = await compressRecord(packedStr);
+          records.push([slot, { codec: rec.codec, data: rec.data }]);
+          storedBytes[slot] = rec.bytes;
+          rawBytes[slot] = rec.raw;
+        }
       }
       await idbPutMany(idb, records);
       lastStorageError = null;
@@ -337,18 +368,19 @@ export function flushStorage() {
 }
 
 export function storageInfo() {
+  const mainSlots = ["now", "previous", ...HISTORY_SLOTS];
   if (storageMode === "idb") {
     return {
       mode: "idb",
       compressed: canGzip(),
-      bytes: storedBytes.now + storedBytes.previous,
-      rawBytes: rawBytes.now + rawBytes.previous,
+      bytes: mainSlots.reduce((n, s) => n + (storedBytes[s] || 0), 0),
+      rawBytes: mainSlots.reduce((n, s) => n + (rawBytes[s] || 0), 0),
       error: lastStorageError,
     };
   }
   let bytes = 0;
   try {
-    bytes = (localStorage.getItem(keys.now)?.length || 0) + (localStorage.getItem(keys.previous)?.length || 0);
+    for (const s of mainSlots) bytes += localStorage.getItem(keys[s])?.length || 0;
   } catch {}
   return { mode: "local", compressed: false, bytes, rawBytes: bytes, error: lastStorageError };
 }
@@ -647,15 +679,144 @@ export function writeSlot(g, slot = "now") {
     if (storageMode === "idb" && idb) {
       cache[slot] = packedStr;
       rawBytes[slot] = packedStr.length;
+      if (slot === "previous" || HISTORY_SLOTS.includes(slot)) {
+        metaCache[slot] = extractMeta(g, slot);
+      }
       pendingIdb.set(slot, packedStr);
       scheduleIdbFlush();
       return true;
     }
     localStorage.setItem(keys[slot], packedStr);
+    if (slot === "previous" || HISTORY_SLOTS.includes(slot)) {
+      metaCache[slot] = extractMeta(g, slot);
+    }
     return true;
   } catch {
     return false;
   }
+}
+
+function rawSlotText(slot) {
+  if (storageMode === "idb") return cache[slot] || null;
+  try {
+    return localStorage.getItem(keys[slot]) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function pushDawnCheckpoint(g) {
+  if (!g || g.tutorialWorld || captured(g)) return false;
+  try {
+    const packedStr = serializeSlot(g);
+    const meta = extractMeta(g, "hist0");
+    // Always preserve the legacy "previous" slot for backward compatibility and exports.
+    if (storageMode === "idb" && idb) {
+      cache.previous = packedStr;
+      rawBytes.previous = packedStr.length;
+      metaCache.previous = { ...meta, slot: "previous" };
+      pendingIdb.set("previous", packedStr);
+    } else {
+      localStorage.setItem(keys.previous, packedStr);
+      metaCache.previous = { ...meta, slot: "previous" };
+    }
+
+    // Build updated 5-dawn ring buffer (newest first), deduplicating same (world, day, epoch).
+    const existing = [];
+    for (const s of HISTORY_SLOTS) {
+      const txt = rawSlotText(s);
+      if (txt) {
+        const m = metaCache[s] || parseMetaFromText(txt, s);
+        if (m) existing.push({ txt, meta: m });
+      }
+    }
+    const nextList = existing.filter(
+      (item, idx) =>
+        !(
+          idx === 0 &&
+          item.meta.world === meta.world &&
+          item.meta.day === meta.day &&
+          item.meta.epoch === meta.epoch
+        ),
+    );
+    nextList.unshift({ txt: packedStr, meta });
+    if (nextList.length > HISTORY_LIMIT) nextList.length = HISTORY_LIMIT;
+
+    if (storageMode === "idb" && idb) {
+      for (let i = 0; i < HISTORY_LIMIT; i++) {
+        const s = HISTORY_SLOTS[i];
+        const entry = nextList[i] || null;
+        cache[s] = entry ? entry.txt : null;
+        rawBytes[s] = entry ? entry.txt.length : 0;
+        metaCache[s] = entry ? { ...entry.meta, slot: s } : null;
+        pendingIdb.set(s, entry ? entry.txt : null);
+      }
+      scheduleIdbFlush();
+      return true;
+    }
+
+    // LocalStorage fallback: write newest first; drop oldest on quota overflow so main save never breaks.
+    for (let i = 0; i < HISTORY_LIMIT; i++) {
+      const s = HISTORY_SLOTS[i];
+      const entry = nextList[i] || null;
+      if (!entry) {
+        try {
+          localStorage.removeItem(keys[s]);
+        } catch {}
+        metaCache[s] = null;
+        continue;
+      }
+      try {
+        localStorage.setItem(keys[s], entry.txt);
+        metaCache[s] = { ...entry.meta, slot: s };
+      } catch {
+        // Trim remaining older slots to reclaim space and keep the newest checkpoint intact.
+        for (let j = i; j < HISTORY_LIMIT; j++) {
+          const drop = HISTORY_SLOTS[j];
+          try {
+            localStorage.removeItem(keys[drop]);
+          } catch {}
+          metaCache[drop] = null;
+        }
+        break;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function listCheckpoints() {
+  const out = [];
+  for (const s of HISTORY_SLOTS) {
+    const txt = rawSlotText(s);
+    if (!txt) {
+      metaCache[s] = null;
+      continue;
+    }
+    const m = metaCache[s] || parseMetaFromText(txt, s);
+    if (m) {
+      metaCache[s] = { ...m, slot: s };
+      out.push(metaCache[s]);
+    }
+  }
+  if (!out.length) {
+    const prevTxt = rawSlotText("previous");
+    if (prevTxt) {
+      const m = metaCache.previous || parseMetaFromText(prevTxt, "previous");
+      if (m) {
+        metaCache.previous = { ...m, slot: "previous" };
+        out.push(metaCache.previous);
+      }
+    }
+  }
+  return out;
+}
+
+export function readCheckpoint(slot = "previous") {
+  if (slot !== "previous" && !HISTORY_SLOTS.includes(slot)) return null;
+  return readSlot(slot);
 }
 export function exportSave(g) {
   const prev = readSlot("previous");
@@ -690,22 +851,36 @@ export function installSave({current,previous}) {
       cache.previous = prevStr;
       rawBytes.now = curStr.length;
       rawBytes.previous = prevStr ? prevStr.length : 0;
+      metaCache.previous = previous ? extractMeta(previous, "previous") : null;
+      for (const s of HISTORY_SLOTS) {
+        const seed = s === "hist0" ? prevStr : null;
+        cache[s] = seed;
+        rawBytes[s] = seed ? seed.length : 0;
+        storedBytes[s] = 0;
+        metaCache[s] = seed && previous ? extractMeta(previous, s) : null;
+      }
       idbQueue = idbQueue
         .then(async () => {
           const curRec = await compressRecord(curStr);
           const prevRec = prevStr ? await compressRecord(prevStr) : null;
+          const prevWrapped = prevRec ? { codec: prevRec.codec, data: prevRec.data } : null;
           await idbPutMany(idb, [
             ["now", { codec: curRec.codec, data: curRec.data }],
-            ["previous", prevRec ? { codec: prevRec.codec, data: prevRec.data } : null],
+            ["previous", prevWrapped],
+            ["hist0", prevWrapped],
+            ...HISTORY_SLOTS.slice(1).map((s) => [s, null]),
           ]);
           storedBytes.now = curRec.bytes;
           storedBytes.previous = prevRec?.bytes || 0;
+          storedBytes.hist0 = prevRec?.bytes || 0;
           rawBytes.now = curRec.raw;
           rawBytes.previous = prevRec?.raw || 0;
+          rawBytes.hist0 = prevRec?.raw || 0;
           lastStorageError = null;
           try {
             localStorage.removeItem(keys.now);
             localStorage.removeItem(keys.previous);
+            for (const s of HISTORY_SLOTS) localStorage.removeItem(keys[s]);
           } catch {}
         })
         .catch((err) => {
@@ -716,8 +891,23 @@ export function installSave({current,previous}) {
     const old = localStorage.getItem(keys.now);
     localStorage.setItem(keys.now, curStr);
     try {
-      if (prevStr) localStorage.setItem(keys.previous, prevStr);
-      else localStorage.removeItem(keys.previous);
+      for (const s of HISTORY_SLOTS) {
+        try {
+          localStorage.removeItem(keys[s]);
+        } catch {}
+        metaCache[s] = null;
+      }
+      if (prevStr) {
+        localStorage.setItem(keys.previous, prevStr);
+        metaCache.previous = extractMeta(previous, "previous");
+        try {
+          localStorage.setItem(keys.hist0, prevStr);
+          metaCache.hist0 = extractMeta(previous, "hist0");
+        } catch {}
+      } else {
+        localStorage.removeItem(keys.previous);
+        metaCache.previous = null;
+      }
     } catch {
       if (old === null) localStorage.removeItem(keys.now);
       else localStorage.setItem(keys.now, old);
@@ -749,28 +939,27 @@ export function clearTutorialSlot() {
 }
 export function clearSlots() {
   try {
-    cache.now = null;
-    cache.previous = null;
-    storedBytes.now = 0;
-    storedBytes.previous = 0;
-    rawBytes.now = 0;
-    rawBytes.previous = 0;
+    const mainSlots = ["now", "previous", ...HISTORY_SLOTS];
+    for (const s of mainSlots) {
+      cache[s] = null;
+      storedBytes[s] = 0;
+      rawBytes[s] = 0;
+      metaCache[s] = null;
+    }
     if (storageMode === "idb" && idb) {
       if (idbFlushTimer) {
         clearTimeout(idbFlushTimer);
         idbFlushTimer = 0;
       }
-      pendingIdb.delete("now");
-      pendingIdb.delete("previous");
+      for (const s of mainSlots) pendingIdb.delete(s);
       idbQueue = idbQueue
-        .then(() => idbPutMany(idb, [["now", null], ["previous", null]]))
+        .then(() => idbPutMany(idb, mainSlots.map((s) => [s, null])))
         .catch((err) => {
           lastStorageError = String(err?.message || err);
         });
     }
     try {
-      localStorage.removeItem(keys.previous);
-      localStorage.removeItem(keys.now);
+      for (const s of mainSlots) localStorage.removeItem(keys[s]);
     } catch {}
     return true;
   } catch {
