@@ -2366,6 +2366,17 @@ function drawDialog() {
       });
     }
   }
+  if (m === "split" && Tut.isTutorial(g)) {
+    const splitWarn = Tut.blockTransferReason(g, ui.checked);
+    const summary = dialog.querySelector(".transfer-summary");
+    if (splitWarn && summary) {
+      const warnEl = document.createElement("p");
+      warnEl.className = "tut-db-warn tut-split-inline-warn";
+      warnEl.setAttribute("role", "alert");
+      warnEl.textContent = "⚠ " + splitWarn;
+      summary.before(warnEl);
+    }
+  }
   scheduleTutPaint();
 }
 // Guidance only changes the view and keyboard focus. It never executes the suggested order.

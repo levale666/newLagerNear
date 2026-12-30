@@ -638,12 +638,16 @@ function starterPlateItem(g) {
   );
 }
 
-function hasSelectedForgeItem(g, ui) {
+function selectedForgeItem(g, ui) {
   const sel = Number(ui?.inventory?.selected || 0);
-  if (!sel) return false;
+  if (!sel) return null;
   const pile = g?.forge?.pile || [];
   const store = g?.forge?.store || [];
-  return pile.some((q) => q.id === sel) || store.some((q) => q.id === sel);
+  return pile.find((q) => q.id === sel) || store.find((q) => q.id === sel) || null;
+}
+
+function hasSelectedForgeItem(g, ui) {
+  return !!selectedForgeItem(g, ui);
 }
 
 export function blockTransferReason(g, checkedIds) {
@@ -806,13 +810,32 @@ export const STEPS = [
     id: "ch1_return_plains",
     chapter: 0,
     mode: "action",
-    title: {
-      ru: "Возврат и порог усталости",
-      en: "Returning & the fatigue limit",
-    },
-    body: {
-      ru: "Вернитесь на богатую Равнину (11, 10) за 3 ч. Останется 4 ч и накопится 20 усталости — почти порог 23, после которого активные дела блокируются.",
-      en: "Step back onto the rich Plains (11, 10) for 3 h. You'll have 4 h left and 20 fatigue — close to the limit of 23 where active actions lock.",
+    title: (g) =>
+      ch1NeedsDawn(g, "ch1_return_plains")
+        ? {
+            ru: "Восстановите часы перед возвращением",
+            en: "Recover hours before returning",
+          }
+        : {
+            ru: "Возврат и порог усталости",
+            en: "Returning & the fatigue limit",
+          },
+    body: (g) => {
+      const p = W.party(g);
+      const next = nextStepToward(g, p, { x: 11, y: 10 }) || { x: 11, y: 10 };
+      const cost = W.moveCost(g, p, next);
+      if (ch1NeedsDawn(g, "ch1_return_plains")) {
+        return {
+          ru: `Для возвращения на равнину нужно ${cost} ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день».`,
+          en: `Returning to the plains needs ${cost} h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day».`,
+        };
+      }
+      const left = p.move - cost;
+      const fat = p.fatigue + cost;
+      return {
+        ru: `Вернитесь на богатую Равнину (11, 10) за ${cost} ч. После шага останется ${left} ч и накопится ${fat} усталости (порог блокировки активных дел — 23).`,
+        en: `Step back onto the rich Plains (11, 10) for ${cost} h. Afterward you'll have ${left} h left and ${fat} fatigue (active actions lock above 23).`,
+      };
     },
     why: {
       ru: "Когда усталость превышает 23, отряд не может идти, собирать или строить — нужен отдых или новый день.",
@@ -836,16 +859,23 @@ export const STEPS = [
       ru: "Завершите день: как усталость тратит утро",
       en: "End the day: how fatigue eats morning hours",
     },
-    body: {
-      ru: "Нажмите «Завершить день». Каждое утро даёт +24 ч, но сначала они 1 к 1 сжигают накопленную усталость! Из 4 + 24 − 20 утром останется всего 8 ч.",
-      en: "Click «End day». Each dawn adds +24 h, but first pays off fatigue 1-for-1! From 4 + 24 − 20, you will wake up with only 8 h.",
+    body: (g) => {
+      const p = W.party(g);
+      const tom = W.tomorrowHours(p);
+      return {
+        ru: `Нажмите «Завершить день». Каждое утро даёт +24 ч, но сначала они 1 к 1 сжигают накопленную усталость! Из ${p.move} + 24 − ${p.fatigue} утром останется ${tom} ч.`,
+        en: `Click «End day». Each dawn adds +24 h, but first pays off fatigue 1-for-1! From ${p.move} + 24 − ${p.fatigue}, you will wake up with ${tom} h.`,
+      };
     },
     why: {
       ru: "Неиспользованные часы переносятся на следующий день (максимум 32 ч), а усталость уменьшает завтрашний запас.",
       en: "Unused hours carry over (up to a 32 h cap), while fatigue reduces tomorrow's usable hours.",
     },
     target: () => ({ selector: '[data-act="world:end"]' }),
-    done: (g) => g.day >= 2,
+    done: (g) => {
+      const p = W.party(g);
+      return !p.acted && p.x === 11 && p.y === 10 && p.res.stones >= 100;
+    },
   },
 
   // =================== CHAPTER 2: VEIL, MONSTERS & FIRST BATTLE ===================
@@ -853,12 +883,28 @@ export const STEPS = [
     id: "ch2_scry",
     chapter: 1,
     mode: "action",
-    title: {
-      ru: "Пелена под картой: проверьте силу",
-      en: "The hidden Veil: read its strength",
+    title: (g) => {
+      const err = W.can(g, "scry");
+      return err === "time" || err === "fatigue"
+        ? {
+            ru: "Восстановите часы перед разведкой Пелены",
+            en: "Recover hours before reading the Veil",
+          }
+        : {
+            ru: "Пелена под картой: проверьте силу",
+            en: "The hidden Veil: read its strength",
+          };
     },
-    body: (g, ui) =>
-      ui.view !== "magic"
+    body: (g, ui) => {
+      const p = W.party(g);
+      const err = W.can(g, "scry");
+      if (err === "time" || err === "fatigue") {
+        return {
+          ru: `Для разведки Пелены нужно 2 ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день», чтобы восстановиться к утру.`,
+          en: `Reading the Veil needs 2 h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day» to recover overnight.`,
+        };
+      }
+      return ui.view !== "magic"
         ? {
             ru: "Откройте вкладку «Пелена» в верхнем меню — там находится разведка скрытой Пелены под картой.",
             en: "Open «The Veil» tab in the top menu to inspect the hidden Veil beneath the map.",
@@ -866,12 +912,15 @@ export const STEPS = [
         : {
             ru: "Нажмите «Заглянуть за Пелену» (2 ч), чтобы узнать, какую стаю монстров привлечёт постройка города на этой клетке.",
             en: "Click «Read the Veil» (2 h) to see what monster pack founding a town here will awaken today.",
-          },
+          };
+    },
     why: {
       ru: "Под картой лежит невидимая Пелена: каждый день на каждой клетке копится +1 силы, сгустки случайно перетекают и сливаются. Основание города всегда вытягивает стаю из-под клетки в радиусе 3 шагов!",
       en: "Beneath the map lies an invisible Veil: every tile gains +1 strength daily and pockets drift and merge. Founding a town always draws a pack from beneath that tile within 3 steps!",
     },
     target: (g, ui) => {
+      const err = W.can(g, "scry");
+      if (err === "time" || err === "fatigue") return { selector: '[data-act="world:end"]' };
       if (ui.view !== "magic") return { selector: '[data-act="nav:magic"]' };
       return { selector: '[data-act="world:scry"]' };
     },
@@ -885,47 +934,79 @@ export const STEPS = [
       ru: "Накопите часы к основанию города",
       en: "Gather hours to found a settlement",
     },
-    body: {
-      ru: "Вы узнали прогноз Пелены на сегодня. Сейчас у отряда 6 ч, а основание первого города отрядом из 10 героев стоит 12 ч. Завершите День 2 — утром будет 29 ч.",
-      en: "You read today's Veil forecast. You have 6 h left, while founding your first town with 10 heroes takes 12 h. End Day 2 — dawn will give 29 h.",
+    body: (g) => {
+      const p = W.party(g);
+      const cost = W.buildCost(g, p);
+      const tom = W.tomorrowHours(p);
+      return {
+        ru: `Вы узнали прогноз Пелены на сегодня. Сейчас у отряда ${p.move} ч (усталость ${p.fatigue}), а основание первого города стоит ${cost} ч. Завершите день — утром будет ${tom} ч.`,
+        en: `You read today's Veil forecast. You currently have ${p.move} h (fatigue ${p.fatigue}), while founding your first town takes ${cost} h. End the day — dawn will give ${tom} h.`,
+      };
     },
     why: {
       ru: "Каждый рассвет из случайной клетки карты также выходит одна дикая стая силой не выше текущего дня. Поэтому на ранних днях враги слабее!",
       en: "Each dawn also spawns a wild pack from a random tile with strength capped by the current day — so early days are safer!",
     },
     target: () => ({ selector: '[data-act="world:end"]' }),
-    done: (g) => g.day >= 3 || W.cities(g).length >= 1,
+    done: (g) => {
+      if (W.cities(g).length >= 1) return true;
+      const p = W.party(g);
+      return p.fatigue <= 23 && p.move >= Math.min(24, W.buildCost(g, p));
+    },
   },
   {
     id: "ch2_build_town1",
     chapter: 1,
     mode: "action",
-    title: {
-      ru: "Основать первое поселение",
-      en: "Found your first settlement",
-    },
-    body: (g, ui) =>
-      ui.view !== "map"
+    title: (g) => {
+      const p = W.party(g);
+      const err = p.x === 11 && p.y === 10 ? W.can(g, "build") : null;
+      return err === "time" || err === "fatigue"
         ? {
-            ru: "Вернитесь на вкладку «Карта» в верхнем меню, чтобы основать первое поселение.",
-            en: "Return to the «Map» tab in the top menu to found your first settlement.",
+            ru: "Восстановите часы перед постройкой города",
+            en: "Recover hours before founding the town",
           }
-        : !ui.buildMenu
-          ? {
-              ru: "Нажмите «Стройка» на панели справа, чтобы открыть список построек на этой клетке.",
-              en: "Click «Build» on the right panel to open construction options for this tile.",
-            }
-          : {
-              ru: "Нажмите «Основать поселение» (12 ч). Равнина ×2.0 даст Еду для быстрого роста населения. За ночь Пелена усилилась: вчера разведка показала силу 2, сегодня на 3-й день стая будет уже силы 3!",
-              en: "Click «Found settlement» (12 h). Rich ×2.0 Plains supply Food for fast population growth. Overnight the Veil grew stronger: yesterday's forecast showed 2, today on Day 3 the pack will be strength 3!",
-            },
+        : {
+            ru: "Основать первое поселение",
+            en: "Found your first settlement",
+          };
+    },
+    body: (g, ui) => {
+      const p = W.party(g);
+      const cost = W.buildCost(g, p);
+      const err = p.x === 11 && p.y === 10 ? W.can(g, "build") : null;
+      if (err === "time" || err === "fatigue") {
+        return {
+          ru: `Для основания поселения нужно ${cost} ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день».`,
+          en: `Founding a settlement needs ${cost} h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day».`,
+        };
+      }
+      if (ui.view !== "map") {
+        return {
+          ru: "Вернитесь на вкладку «Карта» в верхнем меню, чтобы основать первое поселение.",
+          en: "Return to the «Map» tab in the top menu to found your first settlement.",
+        };
+      }
+      if (!ui.buildMenu) {
+        return {
+          ru: "Нажмите «Стройка» на панели справа, чтобы открыть список построек на этой клетке.",
+          en: "Click «Build» on the right panel to open construction options for this tile.",
+        };
+      }
+      return {
+        ru: `Нажмите «Основать поселение» (${cost} ч). Равнина ×2.0 даст Еду для быстрого роста населения. За ночь Пелена усилилась — сегодня стая будет уже силы 3!`,
+        en: `Click «Found settlement» (${cost} h). Rich ×2.0 Plains supply Food for fast population growth. Overnight the Veil grew stronger — today's pack will be strength 3!`,
+      };
+    },
     why: {
       ru: "Средняя добыча города ≈ половина жителей × плодородие клетки. Чем богаче клетка (×1.8–2.0), тем мощнее город!",
       en: "Average daily town harvest ≈ half its population × tile richness. Richer tiles (×1.8–2.0) grow much faster!",
     },
     target: (g, ui) => {
-      if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
       const p = W.party(g);
+      const err = p.x === 11 && p.y === 10 ? W.can(g, "build") : null;
+      if (err === "time" || err === "fatigue") return { selector: '[data-act="world:end"]' };
+      if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
       if (p.x !== 11 || p.y !== 10) {
         return { tile: nextStepToward(g, p, { x: 11, y: 10 }) || { x: 11, y: 10 } };
       }
@@ -938,19 +1019,39 @@ export const STEPS = [
     id: "ch2_deliver",
     chapter: 1,
     mode: "action",
-    title: {
-      ru: "Передайте собранный камень городу",
-      en: "Deliver your stone to the town",
+    title: (g) => {
+      const err = W.can(g, "deliver");
+      return err === "time" || err === "fatigue"
+        ? {
+            ru: "Восстановите часы перед передачей груза",
+            en: "Recover hours before delivering cargo",
+          }
+        : {
+            ru: "Передайте собранный камень городу",
+            en: "Deliver your stone to the town",
+          };
     },
-    body: {
-      ru: "Пока мы в городе, нажмите «Передать ресурсы» (3 ч), чтобы сдать 100 камня на склад. Завтра утром город сам улучшит Логистику!",
-      en: "While in town, click «Deliver supplies» (3 h) to unload 100 stone into the stockpile. Tomorrow morning the town will upgrade Logistics automatically!",
+    body: (g) => {
+      const p = W.party(g);
+      const err = W.can(g, "deliver");
+      if (err === "time" || err === "fatigue") {
+        return {
+          ru: `Для передачи ресурсов нужно 3 ч (сейчас ${p.move} ч, усталость ${p.fatigue}). Нажмите «Завершить день», чтобы восстановиться к утру.`,
+          en: `Delivering supplies needs 3 h (currently ${p.move} h, fatigue ${p.fatigue}). Click «End day» to recover overnight.`,
+        };
+      }
+      return {
+        ru: "Пока мы в городе, нажмите «Передать ресурсы» (3 ч), чтобы сдать 100 камня на склад. Завтра утром город сам улучшит Логистику!",
+        en: "While in town, click «Deliver supplies» (3 h) to unload 100 stone into the stockpile. Tomorrow morning the town will upgrade Logistics automatically!",
+      };
     },
     why: {
       ru: "Поселения тратят накопленные ресурсы на улучшения сами каждый рассвет — ручная доставка ускоряет старт в разы.",
       en: "Settlements automatically spend stockpiles on upgrades each dawn — manual deliveries jumpstart early growth.",
     },
     target: (g, ui) => {
+      const err = W.can(g, "deliver");
+      if (err === "time" || err === "fatigue") return { selector: '[data-act="world:end"]' };
       if (ui.view !== "map") return { selector: '[data-act="nav:map"]' };
       const c = town1(g), p = W.party(g);
       if (c && (p.x !== c.x || p.y !== c.y)) {
@@ -1732,21 +1833,30 @@ export const STEPS = [
             ru: "Кузница и снаряжение",
             en: "The Smithy & equipment",
           },
-    body: (g, ui) =>
-      ui.modal === "forge"
-        ? hasSelectedForgeItem(g, ui)
-          ? {
-              ru: "Посмотрите на сравнение характеристик сверху: Латы дают воину огромный запас HP и бонус комплекта (+50% урона с Мечом!). Нажмите подсвеченную кнопку «Надеть», чтобы выдать снаряжение.",
-              en: "Check the stat comparison above: Plate gives your Warrior huge HP and the matching set bonus (+50% damage with a Sword!). Click the highlighted «Equip» button.",
-            }
-          : {
-              ru: "Перед вами Кузня! Сначала нажмите на подсвеченные Латы (Тир 2) в списке ниже — откроется сравнение характеристик и кнопка «Надеть».",
-              en: "Welcome to the Smithy! First click the highlighted Plate armour (Tier 2) in the list below — this opens the stat comparison and the «Equip» button.",
-            }
-        : {
-            ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещи можно, когда отряд стоит в своём поселении.",
-            en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip gear whenever a company is in town.",
-          },
+    body: (g, ui) => {
+      if (ui.modal === "forge") {
+        const sel = selectedForgeItem(g, ui);
+        if (sel) {
+          return sel.slot === "armour"
+            ? {
+                ru: "Посмотрите на сравнение характеристик сверху: Латы дают воину огромный запас HP и бонус комплекта (+50% урона с Мечом!). Нажмите подсвеченную кнопку «Надеть», чтобы выдать снаряжение.",
+                en: "Check the stat comparison above: Plate gives your Warrior huge HP and the matching set bonus (+50% damage with a Sword!). Click the highlighted «Equip» button.",
+              }
+            : {
+                ru: "Посмотрите на сравнение характеристик сверху: выбранное оружие усиливает базовую атаку героя! Нажмите подсвеченную кнопку «Надеть», чтобы выдать предмет (а позже в кузне можно надеть и Латы для бонуса комплекта +50%).",
+                en: "Check the stat comparison above: the selected weapon boosts your hero's base attack! Click the highlighted «Equip» button (you can also equip Plate later for the +50% matching set bonus).",
+              };
+        }
+        return {
+          ru: "Перед вами Кузня! Сначала нажмите на подсвеченные Латы (Тир 2) в списке ниже — откроется сравнение характеристик и кнопка «Надеть».",
+          en: "Welcome to the Smithy! First click the highlighted Plate armour (Tier 2) in the list below — this opens the stat comparison and the «Equip» button.",
+        };
+      }
+      return {
+        ru: "Нажмите «Кузня» в верхней панели! Три лучшие свободные кузницы королевства куют до 1 предмета в день, а надеть вещи можно, когда отряд стоит в своём поселении.",
+        en: "Click «Smithy» in the top bar! Your top 3 unbesieged smithies forge up to 1 item daily, and you can equip gear whenever a company is in town.",
+      };
+    },
     why: {
       ru: "Подходящий доспех резко усиливает урон: Меч + Латы (+50%), Лук + Кожа (+50%), Посох + Роба (+100% урона и +15% меткости)!",
       en: "Matching armour massively boosts damage: Sword + Plate (+50%), Bow + Leather (+50%), Staff + Robe (+100% damage & +15% hit chance)!",
@@ -1830,8 +1940,13 @@ export function syncTutorialWorld(g, ui, event = "") {
     g.veil[W.idx(11, 10, g)] = 3;
   }
 
-  // 2) Right after founding Town #1: ensure scripted tutorial pack sits visibly at (14,10) with strength 3
-  if (event === "build" && W.cities(g).length === 1 && s0 && s0.chapter <= 1) {
+  // 2) Right after founding Town #1 (or while still delivering stone before battle):
+  //    keep our scripted strength-3 pack safely at (14,10) so an extra dawn doesn't besiege Town #1.
+  if (
+    W.cities(g).length === 1 &&
+    !hasBattleVictory(g) &&
+    ((event === "build" && s0 && s0.chapter <= 1) || (event === "end" && s0 && s0.id === "ch2_deliver"))
+  ) {
     g.enemies = [
       {
         id: g.nextEnemy++,
