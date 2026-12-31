@@ -72,16 +72,19 @@ export function isStaleTab() {
   return false;
 }
 
+function commitRev(next) {
+  knownRev = Math.max(knownRev, next);
+  try {
+    localStorage.setItem(keys.rev, String(knownRev));
+  } catch {}
+  try {
+    syncChannel?.postMessage({ type: "rev", tab: TAB_ID, rev: knownRev });
+  } catch {}
+  return knownRev;
+}
+
 function bumpRev() {
-  const next = Math.max(knownRev, readStoredRev()) + 1;
-  knownRev = next;
-  try {
-    localStorage.setItem(keys.rev, String(next));
-  } catch {}
-  try {
-    syncChannel?.postMessage({ type: "rev", tab: TAB_ID, rev: next });
-  } catch {}
-  return next;
+  return commitRev(Math.max(knownRev, readStoredRev()) + 1);
 }
 
 if (typeof BroadcastChannel !== "undefined") {
@@ -351,6 +354,41 @@ function idbPutMany(db, entries) {
   });
 }
 
+// Atomically verify "now".rev <= expectedKnownRev and apply entries inside a
+// single readwrite IndexedDB transaction (compression must happen beforehand).
+function idbPutCheckedNow(db, expectedKnownRev, entries) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    const store = tx.objectStore(IDB_STORE);
+    let committedRev = expectedKnownRev;
+    let conflict = false;
+    const req = store.get("now");
+    req.onsuccess = () => {
+      const existing = req.result;
+      const existingRev = Number.isSafeInteger(existing?.rev) ? existing.rev : 0;
+      if (existingRev > expectedKnownRev) {
+        conflict = true;
+        try {
+          tx.abort();
+        } catch {}
+        return;
+      }
+      committedRev = Math.max(expectedKnownRev, existingRev) + 1;
+      for (const [k, v] of entries) {
+        if (v === null) store.delete(k);
+        else if (k === "now") store.put({ ...v, rev: committedRev }, k);
+        else store.put(v, k);
+      }
+    };
+    req.onerror = () => reject(req.error || new Error("IDB read failed"));
+    tx.oncomplete = () => resolve({ ok: true, rev: committedRev });
+    tx.onerror = () =>
+      reject(conflict ? { tabConflict: true } : tx.error || new Error("IDB write failed"));
+    tx.onabort = () =>
+      reject(conflict ? { tabConflict: true } : tx.error || new Error("IDB write aborted"));
+  });
+}
+
 function idbClear(db) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, "readwrite");
@@ -457,32 +495,35 @@ function flushIdbNow() {
   idbQueue = idbQueue.then(async () => {
     for (const [slot, entry] of batch) {
       const packedStr = typeof entry === "object" && entry !== null ? entry.text : entry;
-      const writeRev = typeof entry === "object" && entry !== null ? entry.rev : knownRev;
       if (slot !== "tutorial" && isStaleTab()) continue;
       try {
-        if (slot === "now" && packedStr !== null) {
-          const existing = await idbGet(idb, "now").catch(() => null);
-          if (Number.isSafeInteger(existing?.rev) && existing.rev > writeRev) {
-            markStaleTab();
-            continue;
-          }
-        }
         if (packedStr === null) {
-          await idbPutMany(idb, [[slot, null]]);
+          if (slot === "now") {
+            const res = await idbPutCheckedNow(idb, knownRev, [["now", null]]);
+            commitRev(res.rev);
+          } else {
+            await idbPutMany(idb, [[slot, null]]);
+          }
           storedBytes[slot] = 0;
           rawBytes[slot] = 0;
         } else {
           const rec = await compressRecord(packedStr);
-          const payload =
-            slot === "now"
-              ? { codec: rec.codec, data: rec.data, rev: writeRev }
-              : { codec: rec.codec, data: rec.data };
-          await idbPutMany(idb, [[slot, payload]]);
+          const payload = { codec: rec.codec, data: rec.data };
+          if (slot === "now") {
+            const res = await idbPutCheckedNow(idb, knownRev, [["now", payload]]);
+            commitRev(res.rev);
+          } else {
+            await idbPutMany(idb, [[slot, payload]]);
+          }
           storedBytes[slot] = rec.bytes;
           rawBytes[slot] = rec.raw;
         }
         if (slot === "now") lastStorageError = null;
       } catch (err) {
+        if (err?.tabConflict) {
+          markStaleTab();
+          continue;
+        }
         if (slot === "previous") {
           cache.previous = null;
           storedBytes.previous = 0;
@@ -660,6 +701,32 @@ export function decode(text, external = false) {
       }
     }
     g.size ??= SIZE;
+    if (!external) {
+      const cleanName = (s, max = 36) =>
+        String(s || "")
+          .replace(/[<>\x00-\x1f\x7f]/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, max);
+      for (const h of g.heroes || []) {
+        if (typeof h.name === "string" && /[<>\x00-\x1f\x7f]/.test(h.name)) {
+          h.name = cleanName(h.name, 32) || "Hero";
+        }
+        if (typeof h.surname === "string" && /[<>\x00-\x1f\x7f]/.test(h.surname)) {
+          h.surname = cleanName(h.surname, 32) || "Wayfarer";
+        }
+      }
+      for (const p of g.parties || []) {
+        if (typeof p.name === "string" && /[<>\x00-\x1f\x7f]/.test(p.name)) {
+          p.name = cleanName(p.name, 28);
+        }
+      }
+      for (const a of g.playerArmies || []) {
+        if (typeof a.name === "string" && /[<>\x00-\x1f\x7f]/.test(a.name)) {
+          a.name = cleanName(a.name, 36);
+        }
+      }
+    }
     g.schemaVersion = SCHEMA;
     g.version = VERSION;
     return g;
@@ -855,15 +922,15 @@ export function writeSlot(g, slot = "now") {
     if (slot === "previous" && captured(g)) return false;
     if (slot !== "tutorial" && isStaleTab()) return false;
     const packedStr = serializeSlot(g);
-    const rev = slot === "now" ? bumpRev() : knownRev;
     if (storageMode === "idb" && idb) {
       cache[slot] = packedStr;
       rawBytes[slot] = packedStr.length;
-      pendingIdb.set(slot, { text: packedStr, rev });
+      pendingIdb.set(slot, packedStr);
       scheduleIdbFlush();
       return true;
     }
     localStorage.setItem(keys[slot], packedStr);
+    if (slot === "now") bumpRev();
     return true;
   } catch (err) {
     if (slot === "previous") {
@@ -909,13 +976,13 @@ export async function rewindToPrevious(currentGame = null) {
   const prevStr = serializeSlot(prev);
   if (storageMode === "idb" && idb) {
     const op = idbQueue.then(async () => {
-      if (isStaleTab()) throw new Error("Tab conflict");
+      if (isStaleTab()) throw { tabConflict: true };
       const rec = await compressRecord(prevStr);
-      const nextRev = bumpRev();
-      await idbPutMany(idb, [
-        ["now", { codec: rec.codec, data: rec.data, rev: nextRev }],
+      const res = await idbPutCheckedNow(idb, knownRev, [
+        ["now", { codec: rec.codec, data: rec.data }],
         ["previous", null],
       ]);
+      commitRev(res.rev);
       cache.now = prevStr;
       cache.previous = null;
       storedBytes.now = rec.bytes;
@@ -935,16 +1002,17 @@ export async function rewindToPrevious(currentGame = null) {
     try {
       return await op;
     } catch (err) {
-      if (!staleTab) reportStorageError("now", err);
+      if (err?.tabConflict) markStaleTab();
+      else if (!staleTab) reportStorageError("now", err);
       return null;
     }
   }
   const oldNow = localStorage.getItem(keys.now);
   const oldPrev = localStorage.getItem(keys.previous);
   try {
-    bumpRev();
     localStorage.setItem(keys.now, prevStr);
     localStorage.removeItem(keys.previous);
+    bumpRev();
     return prev;
   } catch (err) {
     try {
@@ -991,14 +1059,14 @@ export async function installSave({ current, previous }) {
       await flushStorage();
       if (isStaleTab()) return false;
       const op = idbQueue.then(async () => {
-        if (isStaleTab()) throw new Error("Tab conflict");
+        if (isStaleTab()) throw { tabConflict: true };
         const curRec = await compressRecord(curStr);
         const prevRec = prevStr ? await compressRecord(prevStr) : null;
-        const nextRev = bumpRev();
-        await idbPutMany(idb, [
-          ["now", { codec: curRec.codec, data: curRec.data, rev: nextRev }],
+        const res = await idbPutCheckedNow(idb, knownRev, [
+          ["now", { codec: curRec.codec, data: curRec.data }],
           ["previous", prevRec ? { codec: prevRec.codec, data: prevRec.data } : null],
         ]);
+        commitRev(res.rev);
         cache.now = curStr;
         cache.previous = prevStr;
         storedBytes.now = curRec.bytes;
@@ -1021,17 +1089,18 @@ export async function installSave({ current, previous }) {
       try {
         return await op;
       } catch (err) {
-        if (!staleTab) reportStorageError("now", err);
+        if (err?.tabConflict) markStaleTab();
+        else if (!staleTab) reportStorageError("now", err);
         return false;
       }
     }
     const oldNow = localStorage.getItem(keys.now);
     const oldPrev = localStorage.getItem(keys.previous);
     try {
-      bumpRev();
       localStorage.setItem(keys.now, curStr);
       if (prevStr) localStorage.setItem(keys.previous, prevStr);
       else localStorage.removeItem(keys.previous);
+      bumpRev();
       purgeLegacyHistoryLocal();
       return true;
     } catch (err) {
@@ -1073,7 +1142,6 @@ export function clearTutorialSlot() {
 export function clearSlots() {
   try {
     if (isStaleTab()) return false;
-    bumpRev();
     cache.now = null;
     cache.previous = null;
     storedBytes.now = 0;
@@ -1090,15 +1158,24 @@ export function clearSlots() {
       if (pendingIdb.size) scheduleIdbFlush();
       idbQueue = idbQueue
         .then(async () => {
-          await idbPutMany(idb, [["now", null], ["previous", null]]);
+          const res = await idbPutCheckedNow(idb, knownRev, [
+            ["now", null],
+            ["previous", null],
+          ]);
+          commitRev(res.rev);
           await purgeLegacyHistoryIdb(idb);
         })
-        .catch((err) => reportStorageError("now", err));
+        .catch((err) => {
+          if (err?.tabConflict) markStaleTab();
+          else reportStorageError("now", err);
+        });
+    } else {
+      try {
+        localStorage.removeItem(keys.previous);
+        localStorage.removeItem(keys.now);
+      } catch {}
+      bumpRev();
     }
-    try {
-      localStorage.removeItem(keys.previous);
-      localStorage.removeItem(keys.now);
-    } catch {}
     purgeLegacyHistoryLocal();
     return true;
   } catch {

@@ -2797,6 +2797,34 @@ export function ghostRules(guide = false, showRisk = true) {
   );
   return '<ul class="ghost-rules">' + items.map(item => '<li>' + item + '</li>').join("") + '</ul>';
 }
+export function waveOneForecastBox(g, atCity) {
+  if (!g || !atCity) return "";
+  const p = W.party(g);
+  const guardPow = W.crisisDay(g);
+  const cityDef = W.defence(g, atCity);
+  const bossDef = Math.floor(cityDef / 2);
+  const est = T.estimate(g, { level: guardPow, blood: true });
+  const riskCols = ["#73ce9f", "#ebc976", "#f09a64", "#ee7272", "#9fb1c4"];
+  const rCol = riskCols[est.n] || riskCols[4];
+  const estSummary =
+    est.invalid || guardPow > 2000
+      ? T.riskName(est.n)
+      : T.riskName(est.n) + " (" + est.wins + "/10)";
+  return (
+    '<div class="veil-guard-preview">' +
+    '<div class="vgp-head"><b>' +
+    t("Прогноз первой волны сегодня", "Wave 1 forecast today") +
+    "</b><small>" +
+    esc(W.partyName(p, lang)) +
+    "</small></div>" +
+    '<div class="vgp-grid">' +
+    "<div><small>" + t("Сила Стража", "Guardian strength") + "</small><b>" + guardPow + "</b></div>" +
+    "<div><small>" + t("Оборона города", "City defence") + "</small><b>" + cityDef + " (" + t("Стражу: ", "vs Guardian: ") + bossDef + ")</b></div>" +
+    "<div><small>" + t("Порталов", "Portals") + "</small><b>1</b></div>" +
+    '<div><small>' + t("Прогноз отряда", "Company forecast") + '</small><b style="color:' + rCol + '">' + esc(estSummary) + "</b></div>" +
+    "</div></div>"
+  );
+}
 export function magicView(g, ui = {}) {
   const p = W.party(g),
     phase = g.stage,
@@ -3011,44 +3039,20 @@ export function magicView(g, ui = {}) {
       ) +
       "</div>" +
       (p.blood && atCity
-        ? (() => {
-            const guardPow = W.crisisDay(g);
-            const cityDef = W.defence(g, atCity);
-            const est = T.estimate(g, { level: guardPow, blood: true });
-            const riskCols = ["#73ce9f", "#ebc976", "#f09a64", "#ee7272", "#9fb1c4"];
-            const rCol = riskCols[est.n] || riskCols[4];
-            const estSummary =
-              est.invalid || guardPow > 2000
-                ? T.riskName(est.n)
-                : T.riskName(est.n) + " (" + est.wins + "/10)";
-            return (
-              '<div class="veil-guard-preview">' +
-              '<div class="vgp-head"><b>' +
-              t("Прогноз первой волны сегодня", "Wave 1 forecast today") +
-              "</b><small>" +
-              esc(W.partyName(p, lang)) +
-              "</small></div>" +
-              '<div class="vgp-grid">' +
-              "<div><small>" + t("Сила Стража", "Guardian strength") + "</small><b>" + guardPow + "</b></div>" +
-              "<div><small>" + t("Оборона города", "City defence") + "</small><b>" + cityDef + "</b></div>" +
-              "<div><small>" + t("Порталов", "Portals") + "</small><b>1</b></div>" +
-              '<div><small>' + t("Прогноз отряда", "Company forecast") + '</small><b style="color:' + rCol + '">' + esc(estSummary) + "</b></div>" +
-              "</div></div>" +
-              action(
-                g,
-                "offer",
-                t("Окропить кровью монстра · ", "Anoint with monster blood · ") +
-                  esc(W.siteName(atCity, lang)),
-                "heart",
-                t(
-                  "Запустит Волну 1/3: 1 портал-спаунер и Страж врат пойдут на этот город.",
-                  "Launches Wave 1/3: 1 portal spawner and the Rift Guardian will target this city.",
-                ),
-                hr(4),
-                "priority",
-              )
-            );
-          })()
+        ? waveOneForecastBox(g, atCity) +
+          action(
+            g,
+            "offer",
+            t("Окропить кровью монстра · ", "Anoint with monster blood · ") +
+              esc(W.siteName(atCity, lang)),
+            "heart",
+            t(
+              "Запустит Волну 1/3: 1 портал-спаунер и Страж врат пойдут на этот город.",
+              "Launches Wave 1/3: 1 portal spawner and the Rift Guardian will target this city.",
+            ),
+            hr(4),
+            "priority",
+          )
         : "");
   } else {
     const waveNum = g.closed + 1;

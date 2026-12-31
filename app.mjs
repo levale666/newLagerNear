@@ -29,6 +29,7 @@ import {
   kingdomDossierDialog, warTable, bulkPeaceDialog, bribeButton, bribeListDialog,
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
   altarCost, ghostRules, blockerRules, epochEventDialog, worldMapDialog,
+  waveOneForecastBox,
   guide,
   cityAt,
   cityDetail,
@@ -862,6 +863,10 @@ function act(key, confirmed = false) {
     modal("confirmConsecrate");
     return;
   }
+  if (key === "offer" && !confirmed && ui.view === "map") {
+    modal("confirmOffer");
+    return;
+  }
   if (key === "exit" && !confirmed && W.siteAt(g)?.type === "exit") {
     modal("leaveWorld");
     return;
@@ -1067,7 +1072,7 @@ function finishBattle() {
     ui.tourForceConfirm = false;
     ui.auto = false;
     ui.view = "map";
-    persist();
+    persist(true);
     render();
     modal("result");
     return;
@@ -2112,6 +2117,31 @@ function drawDialog() {
         "</div>";
       break;
     }
+    case "confirmOffer": {
+      const c = cityAt(g);
+      if (!c) {
+        close();
+        return;
+      }
+      title = t("Запустить Волну 1/3?", "Launch Wave 1/3?");
+      body =
+        waveOneForecastBox(g, c) +
+        '<p class="muted">' +
+        t(
+          "Город «" +
+            esc(W.siteName(c, lang)) +
+            "» станет очагом разрыва: Страж врат пойдёт прямо на него, а портал будет выпускать стаи. Если город падёт, прогресс волн откатится к 0/3.",
+          'City "' +
+            esc(W.siteName(c, lang)) +
+            '" becomes the rift anchor: the Rift Guardian marches straight for it and the portal spawns packs. If the city falls, wave progress resets to 0/3.',
+        ) +
+        "</p>" +
+        '<div class="dialog-actions confirm-actions">' +
+        btn("confirmOffer", t("Окропить кровью монстра · 4 ч", "Anoint with monster blood · 4 h"), "heart", "primary") +
+        btn("close", t("Отмена", "Cancel"), "", "soft") +
+        "</div>";
+      break;
+    }
     case "confirmAbandonCity": {
       const c = W.cities(g).find((s) => s.id === ui.abandonCityId);
       if (!c) {
@@ -2995,6 +3025,10 @@ function action(value) {
       ui.consecrateCells = null;
       close();
       act("consecrate", true);
+      return;
+    case "confirmOffer":
+      close();
+      act("offer", true);
       return;
     case "abandonCity":
       ui.abandonCityId = Number(arg);
@@ -4236,7 +4270,7 @@ function action(value) {
     case "tourFast": {
       const r = W.runTournamentFastMatch(g, Number(arg));
       if (!showResult(r)) return;
-      persist();
+      persist(true);
       if (r.settled) {
         ui.result = r.report;
         ui.reopenTournament = true;
