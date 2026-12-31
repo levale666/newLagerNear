@@ -2707,6 +2707,46 @@
   font-size: 0.92em;
   line-height: 1.45;
 }
+.veil-guard-preview {
+  margin: 12px 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(16, 28, 46, 0.84);
+  border: 1px solid rgba(226, 188, 118, 0.42);
+}
+.vgp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.vgp-head b {
+  color: #ffe09e;
+  font-size: calc(0.95rem * var(--type, 1));
+}
+.vgp-head small {
+  color: #9cb4cc;
+  font-size: calc(0.84rem * var(--type, 1));
+}
+.vgp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px 12px;
+}
+.vgp-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vgp-grid small {
+  color: #9cb4cc;
+  font-size: calc(0.8rem * var(--type, 1));
+}
+.vgp-grid b {
+  color: #f4f7fb;
+  font-size: calc(0.96rem * var(--type, 1));
+}
 .veil-ok {
   margin: 12px 0;
   padding: 10px 14px;

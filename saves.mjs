@@ -12,6 +12,7 @@ export const keys = {
   tutorial: stem + "tutorial",
   onboarded: stem + "onboarded",
   lang: stem + "language",
+  rev: stem + "rev",
 };
 const IDB_NAME = "wayfarers.saves";
 const IDB_VERSION = 1;
@@ -25,12 +26,85 @@ let storageMode = "local";
 let idbQueue = Promise.resolve();
 let lastStorageError = null;
 let storageErrorHandler = null;
+let tabConflictHandler = null;
+let knownRev = 0;
+let staleTab = false;
+const TAB_ID = Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
+let syncChannel = null;
 const cache = Object.fromEntries(ACTIVE_SLOTS.map((s) => [s, null]));
 const storedBytes = Object.fromEntries(ACTIVE_SLOTS.map((s) => [s, 0]));
 const rawBytes = Object.fromEntries(ACTIVE_SLOTS.map((s) => [s, 0]));
 
 export function onStorageError(fn) {
   storageErrorHandler = typeof fn === "function" ? fn : null;
+}
+
+export function onTabConflict(fn) {
+  tabConflictHandler = typeof fn === "function" ? fn : null;
+}
+
+function readStoredRev() {
+  try {
+    const n = Number(localStorage.getItem(keys.rev));
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markStaleTab() {
+  const was = staleTab;
+  staleTab = true;
+  if (!was && tabConflictHandler) {
+    try {
+      tabConflictHandler();
+    } catch {}
+  }
+}
+
+export function isStaleTab() {
+  if (staleTab) return true;
+  const externalRev = readStoredRev();
+  if (externalRev > knownRev) {
+    markStaleTab();
+    return true;
+  }
+  return false;
+}
+
+function bumpRev() {
+  const next = Math.max(knownRev, readStoredRev()) + 1;
+  knownRev = next;
+  try {
+    localStorage.setItem(keys.rev, String(next));
+  } catch {}
+  try {
+    syncChannel?.postMessage({ type: "rev", tab: TAB_ID, rev: next });
+  } catch {}
+  return next;
+}
+
+if (typeof BroadcastChannel !== "undefined") {
+  try {
+    syncChannel = new BroadcastChannel("wayfarers.saves.sync");
+    syncChannel.unref?.();
+    syncChannel.onmessage = (ev) => {
+      const d = ev?.data;
+      if (d?.type === "rev" && d.tab !== TAB_ID && d.rev > knownRev) {
+        markStaleTab();
+      }
+    };
+  } catch {}
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === keys.rev) {
+      const next = Number(ev.newValue);
+      if (Number.isSafeInteger(next) && next > knownRev) {
+        markStaleTab();
+      }
+    }
+  });
 }
 
 function reportStorageError(slot, err) {
@@ -289,6 +363,8 @@ function idbClear(db) {
 
 export async function initStorage() {
   lastStorageError = null;
+  staleTab = false;
+  knownRev = readStoredRev();
   if (typeof indexedDB === "undefined") {
     storageMode = "local";
     purgeLegacyHistoryLocal();
@@ -323,6 +399,9 @@ export async function initStorage() {
     ACTIVE_SLOTS.map(async (s) => {
       try {
         const rec = await idbGet(idb, s);
+        if (s === "now" && Number.isSafeInteger(rec?.rev) && rec.rev > knownRev) {
+          knownRev = rec.rev;
+        }
         const unpacked = await decompressRecord(rec);
         cache[s] = unpacked.text;
         storedBytes[s] = unpacked.bytes;
@@ -376,15 +455,29 @@ function flushIdbNow() {
   // Write each slot in its own transaction so a failure on previous/tutorial
   // never aborts saving the active expedition ("now").
   idbQueue = idbQueue.then(async () => {
-    for (const [slot, packedStr] of batch) {
+    for (const [slot, entry] of batch) {
+      const packedStr = typeof entry === "object" && entry !== null ? entry.text : entry;
+      const writeRev = typeof entry === "object" && entry !== null ? entry.rev : knownRev;
+      if (slot !== "tutorial" && isStaleTab()) continue;
       try {
+        if (slot === "now" && packedStr !== null) {
+          const existing = await idbGet(idb, "now").catch(() => null);
+          if (Number.isSafeInteger(existing?.rev) && existing.rev > writeRev) {
+            markStaleTab();
+            continue;
+          }
+        }
         if (packedStr === null) {
           await idbPutMany(idb, [[slot, null]]);
           storedBytes[slot] = 0;
           rawBytes[slot] = 0;
         } else {
           const rec = await compressRecord(packedStr);
-          await idbPutMany(idb, [[slot, { codec: rec.codec, data: rec.data }]]);
+          const payload =
+            slot === "now"
+              ? { codec: rec.codec, data: rec.data, rev: writeRev }
+              : { codec: rec.codec, data: rec.data };
+          await idbPutMany(idb, [[slot, payload]]);
           storedBytes[slot] = rec.bytes;
           rawBytes[slot] = rec.raw;
         }
@@ -760,11 +853,13 @@ export function writeSlot(g, slot = "now") {
   try {
     if (!ACTIVE_SLOTS.includes(slot)) return false;
     if (slot === "previous" && captured(g)) return false;
+    if (slot !== "tutorial" && isStaleTab()) return false;
     const packedStr = serializeSlot(g);
+    const rev = slot === "now" ? bumpRev() : knownRev;
     if (storageMode === "idb" && idb) {
       cache[slot] = packedStr;
       rawBytes[slot] = packedStr.length;
-      pendingIdb.set(slot, packedStr);
+      pendingIdb.set(slot, { text: packedStr, rev });
       scheduleIdbFlush();
       return true;
     }
@@ -783,6 +878,7 @@ export function writeSlot(g, slot = "now") {
 
 export function clearPreviousSlot() {
   try {
+    if (isStaleTab()) return false;
     cache.previous = null;
     storedBytes.previous = 0;
     rawBytes.previous = 0;
@@ -802,18 +898,22 @@ export function clearPreviousSlot() {
 }
 
 export async function rewindToPrevious(currentGame = null) {
+  if (isStaleTab()) return null;
   if (storageMode === "idb" && idb) {
     await flushStorage();
   }
+  if (isStaleTab()) return null;
   const prev = readSlot("previous");
   if (!prev) return null;
   if (currentGame && !isValidPrevious(currentGame, prev)) return null;
   const prevStr = serializeSlot(prev);
   if (storageMode === "idb" && idb) {
     const op = idbQueue.then(async () => {
+      if (isStaleTab()) throw new Error("Tab conflict");
       const rec = await compressRecord(prevStr);
+      const nextRev = bumpRev();
       await idbPutMany(idb, [
-        ["now", { codec: rec.codec, data: rec.data }],
+        ["now", { codec: rec.codec, data: rec.data, rev: nextRev }],
         ["previous", null],
       ]);
       cache.now = prevStr;
@@ -835,13 +935,14 @@ export async function rewindToPrevious(currentGame = null) {
     try {
       return await op;
     } catch (err) {
-      reportStorageError("now", err);
+      if (!staleTab) reportStorageError("now", err);
       return null;
     }
   }
   const oldNow = localStorage.getItem(keys.now);
   const oldPrev = localStorage.getItem(keys.previous);
   try {
+    bumpRev();
     localStorage.setItem(keys.now, prevStr);
     localStorage.removeItem(keys.previous);
     return prev;
@@ -882,16 +983,20 @@ export function importSave(text) {
 }
 export async function installSave({ current, previous }) {
   try {
+    if (isStaleTab()) return false;
     const validPrev = previous && isValidPrevious(current, previous) ? previous : null;
     const curStr = serializeSlot(current);
     const prevStr = validPrev ? serializeSlot(validPrev) : null;
     if (storageMode === "idb" && idb) {
       await flushStorage();
+      if (isStaleTab()) return false;
       const op = idbQueue.then(async () => {
+        if (isStaleTab()) throw new Error("Tab conflict");
         const curRec = await compressRecord(curStr);
         const prevRec = prevStr ? await compressRecord(prevStr) : null;
+        const nextRev = bumpRev();
         await idbPutMany(idb, [
-          ["now", { codec: curRec.codec, data: curRec.data }],
+          ["now", { codec: curRec.codec, data: curRec.data, rev: nextRev }],
           ["previous", prevRec ? { codec: prevRec.codec, data: prevRec.data } : null],
         ]);
         cache.now = curStr;
@@ -916,13 +1021,14 @@ export async function installSave({ current, previous }) {
       try {
         return await op;
       } catch (err) {
-        reportStorageError("now", err);
+        if (!staleTab) reportStorageError("now", err);
         return false;
       }
     }
     const oldNow = localStorage.getItem(keys.now);
     const oldPrev = localStorage.getItem(keys.previous);
     try {
+      bumpRev();
       localStorage.setItem(keys.now, curStr);
       if (prevStr) localStorage.setItem(keys.previous, prevStr);
       else localStorage.removeItem(keys.previous);
@@ -966,6 +1072,8 @@ export function clearTutorialSlot() {
 }
 export function clearSlots() {
   try {
+    if (isStaleTab()) return false;
+    bumpRev();
     cache.now = null;
     cache.previous = null;
     storedBytes.now = 0;

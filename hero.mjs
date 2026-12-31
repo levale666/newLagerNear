@@ -279,9 +279,17 @@ export function createHero(options = {}, rng = Math.random) {
 
 export function renameHero(hero, name, surname) {
   if (!hero) return { ok: false, reason: "selectHero" };
-  if (!name?.trim() || !surname?.trim()) return { ok: false, reason: "noName" };
-  hero.name = name.trim();
-  hero.surname = surname.trim();
+  const clean = (v) =>
+    String(v || "")
+      .replace(/[<>\x00-\x1f\x7f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32);
+  const nextName = clean(name);
+  const nextSurname = clean(surname);
+  if (!nextName || !nextSurname) return { ok: false, reason: "noName" };
+  hero.name = nextName;
+  hero.surname = nextSurname;
   delete hero.nameEn;
   delete hero.nameRu;
   return { ok: true };

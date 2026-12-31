@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18c";
+export const VERSION = "0.18d";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -556,7 +556,11 @@ export function disbandArmy(g, armyId) {
 }
 export function renameArmy(g, armyId, name) {
   const army = armyById(g, armyId);
-  const clean = String(name || "").trim().slice(0, 36);
+  const clean = String(name || "")
+    .replace(/[<>\x00-\x1f\x7f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 36);
   if (!army || !clean) return false;
   army.name = clean;
   return true;
@@ -3490,6 +3494,7 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
     }
   }
   if (!alreadySpent) spend(p, 4);
+  if (g.tournament) g.tournament = null;
   g.worldSnapshots ??= [];
   g.worldSnapshots[curIdx] = snapshotCurrentWorld(g);
   g.worlds[curIdx] = {
@@ -5100,6 +5105,20 @@ export function assignGovernor(g, cityId, heroId) {
   } else {
     fillRanks(g, hp.id);
     syncHealth(crew(g, hp.id));
+    const cap = crew(g, hp.id).length * 100;
+    let overflow = sum(hp.res) - cap;
+    if (overflow > 0) {
+      for (const k of RES) {
+        if (overflow <= 0) break;
+        const amt = hp.res?.[k] || 0;
+        if (amt <= 0) continue;
+        const drop = Math.min(amt, overflow);
+        hp.res[k] -= drop;
+        c.resourseCurrent[k] = (c.resourseCurrent[k] || 0) + drop;
+        recordSupply(g, c, k, drop, "delivery");
+        overflow -= drop;
+      }
+    }
   }
   revealHumanSeen(g);
   return done(
@@ -6491,6 +6510,7 @@ function endDay(g) {
       pTowns.length > 0 &&
       (g.kingdoms || []).length === 0 &&
       veilTotal(g) === 0 &&
+      monsterTotal(g) === 0 &&
       shadowMonsterTotal(g) === 0
     ) {
       g.playerDominionDays = (g.playerDominionDays || 0) + 1;
@@ -8147,6 +8167,7 @@ function collapseCurrentWorld(g) {
   delete g.exitPing;
   clearGroupBattle(g);
   g.battle = null;
+  if (g.tournament) g.tournament = null;
 
   const used = new Set(savedWorldIndices(g));
   let freeIdx = -1;

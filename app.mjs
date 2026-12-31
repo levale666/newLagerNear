@@ -95,6 +95,11 @@ S.onStorageError(() => {
     ),
   );
 });
+S.onTabConflict(() => {
+  if (ui.view !== "home" && !Tut.isTutorial(g) && ui.modal !== "tabConflict") {
+    modal("tabConflict");
+  }
+});
 let g = S.readSlot() || S.readSlot("previous");
 const speedKey = "wayfarers.expedition.speed";
 const heroSectionsKey = "wayfarers.expedition.heroSections";
@@ -312,9 +317,10 @@ function exitTutorialToHome() {
   ui.view = "home";
   render();
 }
-function persist() {
+function persist(immediate = false) {
   if (Tut.isTutorial(g)) {
     S.writeSlot(g, "tutorial");
+    if (immediate) S.flushStorage();
     return;
   }
   const p = g && W.party(g);
@@ -333,13 +339,22 @@ function persist() {
       if (!ui.modal && g && !g.battle && ui.view === "map") modal("exitFound");
     });
   }
-  if (g && !S.writeSlot(g))
-    msg(
-      t(
-        "Не удалось сохранить прогресс в браузер. Сохраните поход в файл через «Меню → Сохранить в файл».",
-        "Could not save progress in this browser. Export your expedition via Menu → Save to file.",
-      ),
-    );
+  if (g) {
+    if (S.isStaleTab()) {
+      if (ui.modal !== "tabConflict") modal("tabConflict");
+      return;
+    }
+    if (!S.writeSlot(g)) {
+      msg(
+        t(
+          "Не удалось сохранить прогресс в браузер. Сохраните поход в файл через «Меню → Сохранить в файл».",
+          "Could not save progress in this browser. Export your expedition via Menu → Save to file.",
+        ),
+      );
+    } else if (immediate) {
+      S.flushStorage();
+    }
+  }
 }
 function close() {
   gbAutoBalanceRunId++;
@@ -895,7 +910,7 @@ function act(key, confirmed = false) {
   }
   if (r.firstPathChoice) g.pathChoiceSeen = true;
   if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, key);
-  persist();
+  persist(key === "end" || !!r.jump || !!r.collapsed);
   if (r.jump || r.collapsed || ui.view === "magic") render();
   else updateMap(key);
   worldFeedback(screen, key, r.jump);
@@ -1141,7 +1156,7 @@ function finishBattle() {
   ui.view = "map";
   setCell(p, true);
   if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "battle");
-  persist();
+  persist(true);
   render();
   modal("result");
 }
@@ -1399,6 +1414,19 @@ function drawDialog() {
         (importNote ? '<p class="reason" role="alert">' + esc(importNote) + "</p>" : "");
       break;
     }
+    case "tabConflict":
+      title = t("Сохранение изменено в другой вкладке", "Save updated in another tab");
+      body =
+        "<p>" +
+        t(
+          "Экспедиция была продолжена в другой вкладке браузера. Автосохранение в этой вкладке остановлено, чтобы не перезаписать ваш прогресс.",
+          "This expedition was updated in another browser tab. Saving in this tab has been paused so your newer progress is not overwritten.",
+        ) +
+        '</p><div class="dialog-actions confirm-actions">' +
+        btn("reloadPage", t("Обновить вкладку", "Reload tab"), "undo", "primary") +
+        btn("close", t("Закрыть", "Close"), "", "soft") +
+        "</div>";
+      break;
     case "reset":
       title = t("Начать заново?", "Start over?");
       body =
@@ -2473,7 +2501,31 @@ function action(value) {
     }
     return;
   }
+  if (key === "reloadPage") {
+    location.reload();
+    return;
+  }
   if (key === "start") {
+    if (S.isStaleTab()) {
+      if (saveBusy) return;
+      saveBusy = true;
+      S.initStorage().then(() => {
+        saveBusy = false;
+        g = S.readSlot() || S.readSlot("previous");
+        if (!g) {
+          g = W.newGame();
+          persist(true);
+        }
+        S.markOnboarded();
+        ui.full = false;
+        ui.pane = null;
+        ui.rates = false;
+        ui.cell = null;
+        ui.auto = false;
+        navigation(g.battle ? "battle" : "map");
+      });
+      return;
+    }
     S.markOnboarded();
     ui.full = false;
     ui.pane = null;
@@ -2483,7 +2535,7 @@ function action(value) {
     }
     if (!g) {
       g = W.newGame();
-      persist();
+      persist(true);
     } else if (!S.writeSlot(g)) {
       msg(t("Не удалось сохранить изменения.", "Could not save changes."));
     }
@@ -2984,7 +3036,7 @@ function action(value) {
       delete g.lastDelivery;
       g.tutorial = 0;
       delete g.dawn;
-      persist();
+      persist(true);
       render();
       worldFeedback(screen, "exit", true);
       modal("arrival");
@@ -3571,13 +3623,20 @@ function action(value) {
       return;
     }
     case "nameParty": {
-      const name = document.querySelector("#party-name").value.trim();
+      const name = document
+        .querySelector("#party-name")
+        .value.replace(/[<>\x00-\x1f\x7f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 36);
       if (name) {
-        g.parties.find((q) => q.id === ui.renameParty).name = name.slice(0, 36);
+        g.parties.find((q) => q.id === ui.renameParty).name = name;
         close();
         persist();
         render();
         msg(t("Название сохранено.", "Company renamed."));
+      } else {
+        msg(t("Введите корректное название (без символа <).", "Enter a valid name (without <)."));
       }
       return;
     }
@@ -3742,7 +3801,7 @@ function action(value) {
         ui.rbAlloc = { str: 0, dex: 0, mag: 0, chr: 0 };
         close();
         W.fillRanks(g, g.selected);
-        persist();
+        persist(true);
         if (ui.view === "map" && ui.heroesOpen) updateMap();
         else render();
         const gained = Object.entries(res.bonuses || {})
@@ -3875,7 +3934,7 @@ function action(value) {
           "An heir joined the family" +
             (r.hero.demonBlood > 0 ? " (demon blood " + r.hero.demonBlood + "%)." : "."),
         );
-        persist();
+        persist(true);
         navigation("heroes");
         msg(H.heroName(r.hero, lang));
       }
