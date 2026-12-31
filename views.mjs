@@ -18,6 +18,7 @@ import { randomTalents } from "./family.mjs";
 import * as T from "./tactics.mjs";
 import * as I from "./gear.mjs";
 import * as W from "./world.mjs";
+import * as A from "./audio.mjs";
 import {
   heroName,
   missingHp,
@@ -85,6 +86,17 @@ export function home(g, opts = {}) {
     '</div><div class="splash-frame"><header class="launch-head"><span class="version">v' +
     W.VERSION +
     '</span><div class="launch-tools">' +
+    '<button type="button" class="launch-music-btn' +
+    (A.musicOn() ? "" : " is-muted") +
+    '" data-act="toggleMusic" aria-pressed="' +
+    A.musicOn() +
+    '" title="' +
+    esc(A.musicOn() ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music")) +
+    '">' +
+    icon(A.musicOn() ? "music" : "soundOff", 16) +
+    "<span>" +
+    t("Музыка", "Music") +
+    "</span></button>" +
     langs() +
     '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
     compassRose() +
@@ -200,6 +212,12 @@ export function shell(g, ui, body) {
       );
     })() +
     '</nav><div class="game-tools">' +
+    ib(
+      "toggleMusic",
+      A.musicOn() ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music"),
+      A.musicOn() ? "music" : "soundOff",
+      "icon-btn" + (A.musicOn() ? "" : " is-muted"),
+    ) +
     ib("guide", t("Справочник", "Field guide"), "book") +
     (battle
       ? ib("log", t("Журнал экспедиции", "Expedition log"), "journal")

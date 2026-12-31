@@ -8,6 +8,7 @@ import { openForge, forgeDialog, forgeCompanies, handleForge, updateForgeSelecti
 import * as W from "./world.mjs";
 import * as H from "./hero.mjs";
 import * as B from "./combat.mjs";
+import * as A from "./audio.mjs";
 import {
   t,
   lang,
@@ -535,6 +536,13 @@ function updateMap(key, resetHeroesScroll = false) {
   placeWindows();
   refreshMap(key);
   syncTutorial(key || "");
+  A.syncMusicMode(musicModeForState());
+}
+function musicModeForState() {
+  if (ui.view !== "home" && g && !Tut.isTutorial(g) && W.ensureEpochState(g) === 3) {
+    return "chaos";
+  }
+  return "main";
 }
 let previousView = "";
 function render() {
@@ -542,6 +550,7 @@ function render() {
   disposeMap();
   clearTimeout(combatTimer);
   document.title = "New Lager Near";
+  A.syncMusicMode(musicModeForState());
   if (ui.view === "home") {
     const mainG = Tut.isTutorial(g) ? S.readSlot() || S.readSlot("previous") : g;
     const tutSave = S.readSlot("tutorial");
@@ -801,6 +810,7 @@ function walk(c) {
   flash.classList.remove("shown");
   const r = W.move(g, c.x, c.y);
   if (r.ok) {
+    A.playSfx(r.assault ? "hit" : "step");
     ui.buildMenu = false;
     if (r.assault) {
       setCell(r.fell ? W.party(g) : c);
@@ -809,7 +819,10 @@ function walk(c) {
     }
     if (Tut.isTutorial(g)) Tut.syncTutorialWorld(g, ui, "move");
     persist();
-  } else setCell(c);
+  } else {
+    A.playSfx("error");
+    setCell(c);
+  }
   if (r[lang]) msg(r[lang]);
   updateMap(r.ok ? (r.assault ? "assault" : "move") : null);
 }
@@ -824,11 +837,13 @@ function act(key, confirmed = false) {
   if (!g) return;
   const tutBlock = Tut.blockActionReason(g, key);
   if (tutBlock) {
+    A.playSfx("error");
     msg(tutBlock);
     return;
   }
   const err = W.can(g, key);
   if (err) {
+    A.playSfx("error");
     msg(W.refusal(err)[lang]);
     if (err === "lockDay") {
       const p = W.blockedParty(g);
@@ -882,7 +897,16 @@ function act(key, confirmed = false) {
     prevWorld = g.jumps,
     delivered = key === "deliver" ? W.RES.filter((k) => W.party(g).res[k]) : [];
   const r = W.act(g, key);
-  if (!showResult(r)) return;
+  if (!showResult(r)) {
+    A.playSfx("error");
+    return;
+  }
+  if (key === "end") A.playSfx("day");
+  else if (key === "gather") A.playSfx("gather");
+  else if (key === "deliver") A.playSfx("deliver");
+  else if (["build", "restoreRuins", "tower", "upgradeTower", "pave"].includes(key)) A.playSfx("build");
+  else if (["scry", "seal", "offer", "rift", "enterVeil", "leaveVeil", "closeTear", "consecrate", "exit"].includes(key) || r.jump || r.collapsed || r.planeSwitch) A.playSfx("veil");
+  else A.playSfx("click");
   if (key === "build" || key === "restoreRuins") ui.cityId = W.siteAt(g)?.id;
   if (["build", "restoreRuins", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
   if (r.jump || r.collapsed) {
@@ -1072,6 +1096,7 @@ function finishBattle() {
     ui.tourForceConfirm = false;
     ui.auto = false;
     ui.view = "map";
+    A.playSfx("victory");
     persist(true);
     render();
     modal("result");
@@ -1122,6 +1147,7 @@ function finishBattle() {
     }
   }
   const won = r.status === "victory";
+  A.playSfx(won ? "victory" : "defeat");
   if (!won && W.isSouls(g, p)) {
     const lostEss = W.wipeShadowLoot(g, p);
     W.note(
@@ -1200,7 +1226,8 @@ function drawDialog() {
         '</div>' +
         (tab === "type"
           ? D.displayControls(true)
-          : D.displayControls() +
+          : A.audioControls() +
+            D.displayControls() +
             `<div class="land-warning"><label class="pause-option"><input type="checkbox" data-change="warnLand" ${landWarning.enabled ? "checked" : ""}>
             ${t("Предупреждать при основании поселения, если ресурс ниже", "Warn before founding a town when yield is below")}
             <output>${(landWarning.threshold / 5).toFixed(1)}</output></label>
@@ -2386,6 +2413,9 @@ function changeAltarStrength(step) {
 
 function action(value) {
   const [key, arg, extra, extra2] = value.split(":");
+  if (["nav", "settings", "settingsDone", "lang", "guide", "pause", "veilTab", "kingdomTab", "start", "tutorial", "openTown", "close"].includes(key)) {
+    A.playSfx("click");
+  }
   if (key === "exportSave" && g) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
@@ -2421,7 +2451,15 @@ function action(value) {
     });
     return;
   }
+  if (key === "toggleMusic") {
+    A.toggleMusic();
+    A.playSfx("click");
+    if (ui.modal === "settings") drawDialog();
+    render();
+    return;
+  }
   if (key === "settingsTab") {
+    A.playSfx("click");
     ui.settingsTab = arg === "type" ? "type" : "main";
     drawDialog();
     dialog.querySelector(".dialog-body").scrollTop=0;
@@ -3982,6 +4020,7 @@ function action(value) {
       const saved = [".ig-faces",".ig-strip",".ig-donors"].map(s=>[s,dialog.querySelector(s)?.scrollLeft||0]);
       const changed=handleForge(g,ui,arg,extra);
       if (changed) {
+        A.playSfx("forge");
         if (Tut.isTutorial(g)) {
           Tut.syncTutorialWorld(g, ui, "forge:" + arg);
           if (Tut.currentStep(g)?.mode === "finish" && ui.modal === "forge") close();
@@ -4398,6 +4437,15 @@ document.addEventListener("input", (e) => {
     screen.querySelector("[data-altar-cost]").innerHTML = altarCost(g, cityId, ui.altarAmount);
     return;
   }
+  if (input.dataset.audioVol) {
+    const channel = input.dataset.audioVol;
+    const prefKey = channel === "music" ? "musicVolume" : "sfxVolume";
+    A.setAudioPref(prefKey, input.value);
+    const out = input.parentElement?.querySelector("output");
+    if (out) out.textContent = input.value + "%";
+    if (channel === "sfx") A.playSfx("click");
+    return;
+  }
   if (input.hasAttribute("data-land-threshold")) {
     landWarning.threshold = Math.round(input.value * 5);
     input.parentElement.querySelector("output").textContent = Number(input.value).toFixed(1);
@@ -4465,6 +4513,18 @@ document.addEventListener("change", (e) => {
     c.value = "";
     return;
   }
+  if (k === "musicEnabled" || k === "sfxEnabled") {
+    A.setAudioPref(k, c.checked);
+    const volType = k === "musicEnabled" ? "music" : "sfx";
+    const slider = dialog.querySelector('[data-audio-vol="' + volType + '"]');
+    if (slider) slider.disabled = !c.checked;
+    if (k === "sfxEnabled" && c.checked) A.playSfx("click");
+    if (k === "musicEnabled") {
+      render();
+      if (ui.modal === "settings") drawDialog();
+    }
+    return;
+  }
   if (k === "townGlint") {
     D.setDisplay("glint",c.checked);
     refreshMap();
@@ -4481,6 +4541,7 @@ document.addEventListener("change", (e) => {
     try {
       localStorage.setItem(pauseKey, String(pauseHidden));
     } catch {}
+    A.setMusicSuspended(document.hidden && pauseHidden);
     return;
   }
   if (k === "plannerOffSlot" && ui.planner) {
@@ -4600,6 +4661,7 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) animating?.abort();
+  A.setMusicSuspended(document.hidden && pauseHidden);
   scheduleCombat();
 });
 render();

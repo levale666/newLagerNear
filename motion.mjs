@@ -1,6 +1,7 @@
 import { reduced } from "./travel.mjs";
 import { t } from "./ui.mjs";
 import { woundBar } from "./tactics.mjs";
+import { playSfx } from "./audio.mjs";
 const ease = "cubic-bezier(.22,.72,.22,1)";
 function animate(el, frames, duration, delay = 0, easing = ease) {
   if (!el || reduced.matches) return;
@@ -321,6 +322,7 @@ export async function playCombat(
     await play(impact);
     if (signal.aborted) return;
     if (event.code === "miss") {
+      playSfx("miss");
       animate(
         target,
         [
@@ -331,13 +333,16 @@ export async function playCombat(
         duration * 0.28,
       );
       delta(target, t("Промах", "Miss"), "miss", 0, duration * 0.42);
-    } else
+    } else {
+      playSfx(event.code === "crit" ? "crit" : "hit", { kind });
       hit(
         battle.units.find((q) => q.id === event.target),
         target,
       );
+    }
     await play(back, swing);
   } else if (event.code === "bandage" && actor) {
+    playSfx("heal");
     hit(
       battle.units.find((q) => q.id === event.actor),
       actor,
@@ -354,6 +359,7 @@ export async function playCombat(
       animate(actor, [{ opacity: 0.62 }, { opacity: 1 }], duration * 0.3),
     );
   if (signal.aborted || !move) return;
+  playSfx("swap");
   // The reinforcement enters an empty position after the attacker has returned.
   const runs = [];
   for (const [id, dest] of [

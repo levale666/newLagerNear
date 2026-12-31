@@ -7138,3 +7138,65 @@
   .altar-stepper button { font-size: .85em; padding: 6px 4px; }
   .altar-towns { gap: 5px; }
 }
+.launch-music-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 198, 128, 0.34);
+  background: rgba(18, 22, 31, 0.68);
+  color: var(--ink, #f2e8d4);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+.launch-music-btn:hover {
+  background: rgba(34, 41, 56, 0.85);
+  border-color: rgba(230, 198, 128, 0.6);
+}
+.launch-music-btn.is-muted,
+.icon-btn.is-muted {
+  opacity: 0.56;
+}
+.audio-settings {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(230, 198, 128, 0.22);
+  background: rgba(14, 18, 26, 0.45);
+}
+.audio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.audio-row .pause-option {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 140px;
+}
+.audio-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 160px;
+  justify-content: flex-end;
+}
+.audio-vol-wrap output {
+  min-width: 38px;
+  text-align: right;
+  font-size: 0.88em;
+  color: var(--muted, #b5bcc9);
+}
+.audio-vol-wrap input[type="range"] {
+  width: 140px;
+  max-width: 100%;
+}
