@@ -719,29 +719,23 @@ function validImport(g) {
     ["active","victory","defeat","draw"].includes(b.status) && (b.status !== "active" || !!b.order[b.cursor]));
 }
 
+function totalElapsedDays(g) {
+  const curIdx = g.worldIndex ?? 0;
+  let total = elapsedWorldDay(g);
+  if (Array.isArray(g.worldSnapshots)) {
+    for (let i = 0; i < g.worldSnapshots.length; i++) {
+      if (i === curIdx || !g.worldSnapshots[i]) continue;
+      total += elapsedWorldDay(g.worldSnapshots[i]);
+    }
+  }
+  return total;
+}
+
 export function isValidPrevious(now, prev) {
   if (!now || !prev || now.tutorialWorld || prev.tutorialWorld || captured(prev)) return false;
   if (now.worldSeed !== prev.worldSeed) return false;
   if ((now.jumps ?? 0) < (prev.jumps ?? 0)) return false;
-  const nowIdx = now.worldIndex ?? 0;
-  const prevIdx = prev.worldIndex ?? 0;
-  const prevElapsed = elapsedWorldDay(prev);
-  if (nowIdx === prevIdx) {
-    return elapsedWorldDay(now) === prevElapsed + 1;
-  }
-  if (
-    prev.epoch === 3 &&
-    prev.day <= 1 &&
-    Array.isArray(now.destroyedWorlds) &&
-    now.destroyedWorlds.includes(prevIdx)
-  ) {
-    return true;
-  }
-  const snap = now.worldSnapshots?.[prevIdx];
-  if (snap) {
-    return elapsedWorldDay(snap) === prevElapsed + 1;
-  }
-  return false;
+  return totalElapsedDays(now) - totalElapsedDays(prev) === 1;
 }
 
 function readRawSlot(slot = "now") {
@@ -808,18 +802,14 @@ export function clearPreviousSlot() {
 }
 
 export async function rewindToPrevious(currentGame = null) {
+  if (storageMode === "idb" && idb) {
+    await flushStorage();
+  }
   const prev = readSlot("previous");
   if (!prev) return null;
   if (currentGame && !isValidPrevious(currentGame, prev)) return null;
   const prevStr = serializeSlot(prev);
   if (storageMode === "idb" && idb) {
-    if (idbFlushTimer) {
-      clearTimeout(idbFlushTimer);
-      idbFlushTimer = 0;
-    }
-    pendingIdb.delete("now");
-    pendingIdb.delete("previous");
-    if (pendingIdb.size) scheduleIdbFlush();
     const op = idbQueue.then(async () => {
       const rec = await compressRecord(prevStr);
       await idbPutMany(idb, [
@@ -896,13 +886,7 @@ export async function installSave({ current, previous }) {
     const curStr = serializeSlot(current);
     const prevStr = validPrev ? serializeSlot(validPrev) : null;
     if (storageMode === "idb" && idb) {
-      if (idbFlushTimer) {
-        clearTimeout(idbFlushTimer);
-        idbFlushTimer = 0;
-      }
-      pendingIdb.delete("now");
-      pendingIdb.delete("previous");
-      if (pendingIdb.size) scheduleIdbFlush();
+      await flushStorage();
       const op = idbQueue.then(async () => {
         const curRec = await compressRecord(curStr);
         const prevRec = prevStr ? await compressRecord(prevStr) : null;
