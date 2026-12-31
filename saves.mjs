@@ -1,4 +1,4 @@
-import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureEpochState, ensureKingdomState, rebalanceKingdomColors, packRle, unpackRle, pruneArmies } from "./world.mjs";
+import { VERSION, SCHEMA, SIZE, RES, valid, crew, battleTarget, cityPolicy, captured, ensureExit, revealHumanSeen, ensureDarkState, ensureEpochState, ensureKingdomState, rebalanceKingdomColors, elapsedWorldDay, packRle, unpackRle, pruneArmies } from "./world.mjs";
 import { syncHealth, SKILLS, ATTRIBUTES } from "./hero.mjs";
 import * as Gear from "./gear.mjs";
 import { restorePortraits } from "./portraits.mjs";
@@ -212,9 +212,11 @@ async function compressRecord(text) {
   if (!canGzip()) return { codec: "json", data: text, bytes: utf8.byteLength, raw: utf8.byteLength };
   const cs = new CompressionStream("gzip");
   const writer = cs.writable.getWriter();
-  const done = writer.write(utf8).then(() => writer.close());
-  const buf = await new Response(cs.readable).arrayBuffer();
-  await done;
+  const readPromise = new Response(cs.readable).arrayBuffer();
+  const writePromise = writer.write(utf8).then(() => writer.close());
+  readPromise.catch(() => {});
+  writePromise.catch(() => {});
+  const [buf] = await Promise.all([readPromise, writePromise]);
   const data = new Uint8Array(buf);
   return { codec: "gzip", data, bytes: data.byteLength, raw: utf8.byteLength };
 }
@@ -230,9 +232,11 @@ async function decompressRecord(rec) {
     if (!canGzip()) return { text: null, bytes: bytes.byteLength, raw: 0 };
     const ds = new DecompressionStream("gzip");
     const writer = ds.writable.getWriter();
-    const done = writer.write(bytes).then(() => writer.close());
-    const text = await new Response(ds.readable).text();
-    await done;
+    const readPromise = new Response(ds.readable).text();
+    const writePromise = writer.write(bytes).then(() => writer.close());
+    readPromise.catch(() => {});
+    writePromise.catch(() => {});
+    const [text] = await Promise.all([readPromise, writePromise]);
     return { text, bytes: bytes.byteLength, raw: text.length };
   }
   return { text: null, bytes: 0, raw: 0 };
@@ -288,6 +292,13 @@ export async function initStorage() {
   if (typeof indexedDB === "undefined") {
     storageMode = "local";
     purgeLegacyHistoryLocal();
+    const cur = readRawSlot("now"),
+      prev = readRawSlot("previous");
+    if (cur && prev && !isValidPrevious(cur, prev)) {
+      try {
+        localStorage.removeItem(keys.previous);
+      } catch {}
+    }
     return storageMode;
   }
   try {
@@ -297,6 +308,13 @@ export async function initStorage() {
     idb = null;
     storageMode = "local";
     purgeLegacyHistoryLocal();
+    const cur = readRawSlot("now"),
+      prev = readRawSlot("previous");
+    if (cur && prev && !isValidPrevious(cur, prev)) {
+      try {
+        localStorage.removeItem(keys.previous);
+      } catch {}
+    }
     return storageMode;
   }
   // Read and decompress each slot independently so a corrupt auxiliary slot
@@ -319,7 +337,28 @@ export async function initStorage() {
   );
   storageMode = "idb";
   purgeLegacyHistoryLocal();
-  idbQueue = idbQueue.then(() => purgeLegacyHistoryIdb(idb)).catch(() => {});
+  const cur = readRawSlot("now"),
+    prev = readRawSlot("previous");
+  let dropStalePrevious = false;
+  if (cur && prev && !isValidPrevious(cur, prev)) {
+    cache.previous = null;
+    storedBytes.previous = 0;
+    rawBytes.previous = 0;
+    dropStalePrevious = true;
+    try {
+      localStorage.removeItem(keys.previous);
+    } catch {}
+  }
+  idbQueue = idbQueue
+    .then(async () => {
+      if (dropStalePrevious) {
+        try {
+          await idbPutMany(idb, [["previous", null]]);
+        } catch {}
+      }
+      await purgeLegacyHistoryIdb(idb);
+    })
+    .catch(() => {});
   return storageMode;
 }
 
@@ -351,6 +390,11 @@ function flushIdbNow() {
         }
         if (slot === "now") lastStorageError = null;
       } catch (err) {
+        if (slot === "previous") {
+          cache.previous = null;
+          storedBytes.previous = 0;
+          rawBytes.previous = 0;
+        }
         reportStorageError(slot, err);
       }
     }
@@ -675,7 +719,32 @@ function validImport(g) {
     ["active","victory","defeat","draw"].includes(b.status) && (b.status !== "active" || !!b.order[b.cursor]));
 }
 
-export function readSlot(slot = "now") {
+export function isValidPrevious(now, prev) {
+  if (!now || !prev || now.tutorialWorld || prev.tutorialWorld || captured(prev)) return false;
+  if (now.worldSeed !== prev.worldSeed) return false;
+  if ((now.jumps ?? 0) < (prev.jumps ?? 0)) return false;
+  const nowIdx = now.worldIndex ?? 0;
+  const prevIdx = prev.worldIndex ?? 0;
+  const prevElapsed = elapsedWorldDay(prev);
+  if (nowIdx === prevIdx) {
+    return elapsedWorldDay(now) === prevElapsed + 1;
+  }
+  if (
+    prev.epoch === 3 &&
+    prev.day <= 1 &&
+    Array.isArray(now.destroyedWorlds) &&
+    now.destroyedWorlds.includes(prevIdx)
+  ) {
+    return true;
+  }
+  const snap = now.worldSnapshots?.[prevIdx];
+  if (snap) {
+    return elapsedWorldDay(snap) === prevElapsed + 1;
+  }
+  return false;
+}
+
+function readRawSlot(slot = "now") {
   try {
     if (storageMode === "idb") {
       return cache[slot] ? decode(cache[slot]) : null;
@@ -684,6 +753,14 @@ export function readSlot(slot = "now") {
   } catch {
     return null;
   }
+}
+
+export function readSlot(slot = "now") {
+  const loaded = readRawSlot(slot);
+  if (slot !== "previous" || !loaded) return loaded;
+  const cur = readRawSlot("now");
+  if (cur && !isValidPrevious(cur, loaded)) return null;
+  return loaded;
 }
 export function writeSlot(g, slot = "now") {
   try {
@@ -700,6 +777,11 @@ export function writeSlot(g, slot = "now") {
     localStorage.setItem(keys[slot], packedStr);
     return true;
   } catch (err) {
+    if (slot === "previous") {
+      cache.previous = null;
+      storedBytes.previous = 0;
+      rawBytes.previous = 0;
+    }
     reportStorageError(slot, err);
     return false;
   }
@@ -724,12 +806,74 @@ export function clearPreviousSlot() {
     return false;
   }
 }
+
+export async function rewindToPrevious(currentGame = null) {
+  const prev = readSlot("previous");
+  if (!prev) return null;
+  if (currentGame && !isValidPrevious(currentGame, prev)) return null;
+  const prevStr = serializeSlot(prev);
+  if (storageMode === "idb" && idb) {
+    if (idbFlushTimer) {
+      clearTimeout(idbFlushTimer);
+      idbFlushTimer = 0;
+    }
+    pendingIdb.delete("now");
+    pendingIdb.delete("previous");
+    if (pendingIdb.size) scheduleIdbFlush();
+    const op = idbQueue.then(async () => {
+      const rec = await compressRecord(prevStr);
+      await idbPutMany(idb, [
+        ["now", { codec: rec.codec, data: rec.data }],
+        ["previous", null],
+      ]);
+      cache.now = prevStr;
+      cache.previous = null;
+      storedBytes.now = rec.bytes;
+      rawBytes.now = rec.raw;
+      storedBytes.previous = 0;
+      rawBytes.previous = 0;
+      lastStorageError = null;
+      try {
+        localStorage.removeItem(keys.previous);
+      } catch {}
+      return prev;
+    });
+    idbQueue = op.then(
+      () => {},
+      () => {},
+    );
+    try {
+      return await op;
+    } catch (err) {
+      reportStorageError("now", err);
+      return null;
+    }
+  }
+  const oldNow = localStorage.getItem(keys.now);
+  const oldPrev = localStorage.getItem(keys.previous);
+  try {
+    localStorage.setItem(keys.now, prevStr);
+    localStorage.removeItem(keys.previous);
+    return prev;
+  } catch (err) {
+    try {
+      if (oldNow === null) localStorage.removeItem(keys.now);
+      else localStorage.setItem(keys.now, oldNow);
+      if (oldPrev === null) localStorage.removeItem(keys.previous);
+      else localStorage.setItem(keys.previous, oldPrev);
+    } catch {}
+    reportStorageError("now", err);
+    return null;
+  }
+}
+
 export function exportSave(g) {
   const prev = readSlot("previous");
+  const validPrev = prev && isValidPrevious(g, prev) ? prev : null;
   return JSON.stringify({
     format: "wayfarers",
     current: packGame(g),
-    previous: prev ? packGame(prev) : null,
+    previous: validPrev ? packGame(validPrev) : null,
   });
 }
 export function importSave(text) {
@@ -737,72 +881,83 @@ export function importSave(text) {
     if (text.length > 16 * 1024 * 1024) return null;
     const data = JSON.parse(text);
     const wrapped = data.format === "wayfarers";
-    const current = decode(wrapped ? JSON.stringify(data.current) : text,true);
-    const previous = wrapped && data.previous ? decode(JSON.stringify(data.previous),true) : null;
-    if (!current || (wrapped && data.previous && (!previous || captured(previous)))) return null;
-    return {current,previous};
-  } catch { return null; }
+    const current = decode(wrapped ? JSON.stringify(data.current) : text, true);
+    const rawPrev = wrapped && data.previous ? decode(JSON.stringify(data.previous), true) : null;
+    if (!current || (wrapped && data.previous && (!rawPrev || captured(rawPrev)))) return null;
+    const previous = rawPrev && isValidPrevious(current, rawPrev) ? rawPrev : null;
+    return { current, previous };
+  } catch {
+    return null;
+  }
 }
-export function installSave({current,previous}) {
+export async function installSave({ current, previous }) {
   try {
+    const validPrev = previous && isValidPrevious(current, previous) ? previous : null;
     const curStr = serializeSlot(current);
-    const prevStr = previous ? serializeSlot(previous) : null;
+    const prevStr = validPrev ? serializeSlot(validPrev) : null;
     if (storageMode === "idb" && idb) {
       if (idbFlushTimer) {
         clearTimeout(idbFlushTimer);
         idbFlushTimer = 0;
       }
-      pendingIdb.clear();
-      cache.now = curStr;
-      cache.previous = prevStr;
-      rawBytes.now = curStr.length;
-      rawBytes.previous = prevStr ? prevStr.length : 0;
-      idbQueue = idbQueue.then(async () => {
-        try {
-          const curRec = await compressRecord(curStr);
-          await idbPutMany(idb, [["now", { codec: curRec.codec, data: curRec.data }]]);
-          storedBytes.now = curRec.bytes;
-          rawBytes.now = curRec.raw;
-          lastStorageError = null;
-        } catch (err) {
-          reportStorageError("now", err);
-        }
-        try {
-          if (prevStr) {
-            const prevRec = await compressRecord(prevStr);
-            await idbPutMany(idb, [["previous", { codec: prevRec.codec, data: prevRec.data }]]);
-            storedBytes.previous = prevRec.bytes;
-            rawBytes.previous = prevRec.raw;
-          } else {
-            await idbPutMany(idb, [["previous", null]]);
-            storedBytes.previous = 0;
-            rawBytes.previous = 0;
-          }
-        } catch (err) {
-          reportStorageError("previous", err);
-        }
+      pendingIdb.delete("now");
+      pendingIdb.delete("previous");
+      if (pendingIdb.size) scheduleIdbFlush();
+      const op = idbQueue.then(async () => {
+        const curRec = await compressRecord(curStr);
+        const prevRec = prevStr ? await compressRecord(prevStr) : null;
+        await idbPutMany(idb, [
+          ["now", { codec: curRec.codec, data: curRec.data }],
+          ["previous", prevRec ? { codec: prevRec.codec, data: prevRec.data } : null],
+        ]);
+        cache.now = curStr;
+        cache.previous = prevStr;
+        storedBytes.now = curRec.bytes;
+        rawBytes.now = curRec.raw;
+        storedBytes.previous = prevRec?.bytes || 0;
+        rawBytes.previous = prevRec?.raw || 0;
+        lastStorageError = null;
         await purgeLegacyHistoryIdb(idb);
         try {
           localStorage.removeItem(keys.now);
           localStorage.removeItem(keys.previous);
         } catch {}
         purgeLegacyHistoryLocal();
+        return true;
       });
-      return true;
+      idbQueue = op.then(
+        () => {},
+        () => {},
+      );
+      try {
+        return await op;
+      } catch (err) {
+        reportStorageError("now", err);
+        return false;
+      }
     }
-    const old = localStorage.getItem(keys.now);
-    localStorage.setItem(keys.now, curStr);
+    const oldNow = localStorage.getItem(keys.now);
+    const oldPrev = localStorage.getItem(keys.previous);
     try {
-      purgeLegacyHistoryLocal();
+      localStorage.setItem(keys.now, curStr);
       if (prevStr) localStorage.setItem(keys.previous, prevStr);
       else localStorage.removeItem(keys.previous);
-    } catch {
-      if (old === null) localStorage.removeItem(keys.now);
-      else localStorage.setItem(keys.now, old);
+      purgeLegacyHistoryLocal();
+      return true;
+    } catch (err) {
+      try {
+        if (oldNow === null) localStorage.removeItem(keys.now);
+        else localStorage.setItem(keys.now, oldNow);
+        if (oldPrev === null) localStorage.removeItem(keys.previous);
+        else localStorage.setItem(keys.previous, oldPrev);
+      } catch {}
+      reportStorageError("now", err);
       return false;
     }
-    return true;
-  } catch { return false; }
+  } catch (err) {
+    reportStorageError("now", err);
+    return false;
+  }
 }
 export function clearTutorialSlot() {
   try {
@@ -840,6 +995,7 @@ export function clearSlots() {
       }
       pendingIdb.delete("now");
       pendingIdb.delete("previous");
+      if (pendingIdb.size) scheduleIdbFlush();
       idbQueue = idbQueue
         .then(async () => {
           await idbPutMany(idb, [["now", null], ["previous", null]]);

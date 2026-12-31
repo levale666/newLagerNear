@@ -4,13 +4,13 @@ body {
   font-size: calc(1rem * var(--type));
 }
 .map-readout { --type:var(--text-map,1); max-width:calc(100% - 16px); overflow-wrap:anywhere }
-.map-side,.map-hud,.map-caption { --type:var(--text-panels,1) }
+.map-side,.map-caption { --type:var(--text-panels,1) }
 .view-battle { --type:var(--text-combat,1) }
 #overlay { --type:var(--text-windows,1); overflow-wrap:anywhere }
-.map-side,.map-hud,.view-battle,#overlay {
+.map-side,.view-battle,#overlay {
   font-size:calc(1rem * var(--type));
 }
-.map-side,.trail-head,.tile-card,.company-entry,.dialog-body { overflow-wrap:anywhere }
+.map-side,.tile-card,.company-entry,.dialog-body { overflow-wrap:anywhere }
 #overlay:is([data-view="dawn"],[data-view="log"]) { width:min(960px,calc(100vw - 24px)) }
 #overlay[data-view="rebirth"] { width:min(760px,calc(100vw - 24px)) }
 #overlay[data-view="settings"] .tabs { flex-wrap:wrap }

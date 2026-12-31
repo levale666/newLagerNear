@@ -186,6 +186,7 @@ function msg(text) {
 let pendingSave = null;
 let importNote = "";
 let importOrigin = "settings";
+let saveBusy = false;
 function saveControls() {
   const st = S.storageInfo();
   const kb = st.bytes >= 1024 * 1024
@@ -2342,18 +2343,24 @@ function action(value) {
     return;
   }
   if (key === "installSave" && pendingSave) {
-    if (!S.installSave(pendingSave)) {
-      importNote = t("Не хватает места для сохранения.", "Not enough storage to import.");
+    if (saveBusy) return;
+    const bundle = pendingSave;
+    saveBusy = true;
+    S.installSave(bundle).then((ok) => {
+      saveBusy = false;
+      if (!ok) {
+        importNote = t("Не хватает места для сохранения.", "Not enough storage to import.");
+        pendingSave = null;
+        modal(importOrigin);
+        return;
+      }
+      g = bundle.current;
+      S.markOnboarded();
       pendingSave = null;
-      modal(importOrigin);
-      return;
-    }
-    g = pendingSave.current;
-    S.markOnboarded();
-    pendingSave = null;
-    close();
-    ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null,openArmies:new Set()};
-    navigation(g.battle ? "battle" : "map");
+      close();
+      ui = {view:"home",heroesOpen:false,heroSections:savedHeroSections(),guide:"basics",auto:false,speed:savedSpeed(),checked:[],cell:null,openArmies:new Set()};
+      navigation(g.battle ? "battle" : "map");
+    });
     return;
   }
   if (key === "settingsTab") {
@@ -2716,10 +2723,20 @@ function action(value) {
       syncHeroes();
       return;
     case "doRewind": {
-      const prev = S.readSlot("previous");
-      if (prev) {
-        // Clear previous after rollback so a player can never reload an undone future.
-        S.clearPreviousSlot();
+      if (saveBusy) return;
+      saveBusy = true;
+      S.rewindToPrevious(g).then((prev) => {
+        saveBusy = false;
+        if (!prev) {
+          close();
+          msg(
+            t(
+              "Не удалось сохранить откат в браузер. Предыдущий день не удалён — сохраните поход в файл.",
+              "Could not save rollback to browser storage. Your previous day was kept — consider exporting to a file.",
+            ),
+          );
+          return;
+        }
         // The mounted canvas still owns the later day's world and pending draws.
         disposeMap();
         g = prev;
@@ -2731,9 +2748,8 @@ function action(value) {
         ui.buildMenu = false;
         ui.heroId = null;
         ui.auto = false;
-        persist();
         navigation(g.battle ? "battle" : "map");
-      }
+      });
       return;
     }
     case "confirmBuild": {
