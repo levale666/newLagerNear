@@ -395,22 +395,12 @@ select {
   background: #091428f5;
   box-shadow: 0 5px 20px #0005;
 }
-.map-hud,
 .map-caption,
 .map-tools .icon-btn {
   background: #0b1628f2;
   color: #ffedce;
   border: 1px solid #d6b07273;
   box-shadow: 0 4px 12px #030e1b52;
-}
-.map-hud {
-  border-radius: 3px 18px 3px 18px;
-  left: 16px;
-  top: 16px;
-  padding: 10px 17px;
-}
-.map-hud h1 {
-  font-size: calc(1.72rem * var(--type, 1));
 }
 .atlas-goal {
   display: flex;
@@ -509,8 +499,7 @@ select {
   background: linear-gradient(90deg, #071121f5, #091529af 52%, #09132622);
   z-index: -1;
 }
-.tile-card .eyebrow,
-.map-hud .eyebrow {
+.tile-card .eyebrow {
   font-size: calc(0.76rem * var(--type, 1));
 }
 .tile-card small {
@@ -1160,15 +1149,6 @@ select {
   .gamehead,
   .statusbar {
     padding-inline: 10px;
-  }
-  .map-hud {
-    padding: 7px 10px;
-    top: 10px;
-    left: 10px;
-    border-radius: 3px 13px;
-  }
-  .map-hud h1 {
-    display: none;
   }
   .atlas-goal {
     font-size: calc(13px * var(--type, 1));

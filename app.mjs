@@ -83,6 +83,18 @@ const screen = document.querySelector("#screen"),
   flash = document.querySelector("#toast");
 setLang(S.readLanguage());
 await S.initStorage();
+let lastStorageWarnAt = 0;
+S.onStorageError(() => {
+  const now = Date.now();
+  if (now - lastStorageWarnAt < 15000) return;
+  lastStorageWarnAt = now;
+  msg(
+    t(
+      "Не удалось сохранить прогресс в браузер. Сохраните поход в файл через «Меню → Сохранить в файл».",
+      "Could not save progress in this browser. Export your expedition via Menu → Save to file.",
+    ),
+  );
+});
 let g = S.readSlot() || S.readSlot("previous");
 const speedKey = "wayfarers.expedition.speed";
 const heroSectionsKey = "wayfarers.expedition.heroSections";
@@ -323,8 +335,8 @@ function persist() {
   if (g && !S.writeSlot(g))
     msg(
       t(
-        "Память браузера недоступна. Прогресс сохранится только до закрытия игры.",
-        "Browser storage is unavailable. Progress lasts until this page is closed.",
+        "Не удалось сохранить прогресс в браузер. Сохраните поход в файл через «Меню → Сохранить в файл».",
+        "Could not save progress in this browser. Export your expedition via Menu → Save to file.",
       ),
     );
 }
@@ -838,9 +850,12 @@ function act(key, confirmed = false) {
     modal("leaveWorld");
     return;
   }
-  if (key === "end" && !Tut.isTutorial(g) && !S.pushDawnCheckpoint(g))
+  if (key === "end" && !Tut.isTutorial(g) && !S.writeSlot(g, "previous"))
     msg(
-      t("Не удалось записать копию дня.", "Could not save the day checkpoint."),
+      t(
+        "Не удалось записать копию предыдущего дня. Рекомендуется сохранить поход в файл.",
+        "Could not save the previous-day checkpoint. Consider saving your expedition to a file.",
+      ),
     );
   const previousStage = g.stage,
     prevWorld = g.jumps,
@@ -1347,8 +1362,7 @@ function drawDialog() {
         break;
       }
       title = t("Меню экспедиции", "Expedition menu");
-      const checkpoints = S.listCheckpoints();
-      const latestCp = checkpoints[0] || null;
+      const prev = S.readSlot("previous");
       body =
         '<div class="pause-info">' +
         icon("sun") +
@@ -1370,15 +1384,10 @@ function drawDialog() {
         btn(
           "rewind",
           t("Загрузить прошлый день", "Load previous day") +
-            (latestCp
-              ? " · " +
-                t("дн. ", "day ") +
-                latestCp.day +
-                (checkpoints.length > 1 ? " (" + checkpoints.length + ")" : "")
-              : ""),
+            (prev ? " · " + t("дн. ", "day ") + prev.day : ""),
           "undo",
           "soft",
-          !latestCp ? "disabled" : "",
+          !prev ? "disabled" : "",
         ) +
         btn("settings", t("Настройки", "Settings"), "gear", "soft") +
         btn("home", t("Главный экран", "Title screen"), "compass", "soft") +
@@ -1394,8 +1403,8 @@ function drawDialog() {
       body =
         "<p>" +
         t(
-          "Текущий поход и автосохранения рассветов будут удалены из этого браузера (сохранение туториала останется). Вы вернётесь к началу новой экспедиции.",
-          "Your expedition and its dawn autosave checkpoints will be removed from this browser (your tutorial save is preserved). You will return to start a new expedition.",
+          "Текущий поход и копия предыдущего дня будут удалены из этого браузера (сохранение туториала останется). Вы вернётесь к началу новой экспедиции.",
+          "Your expedition and previous-day checkpoint will be removed from this browser (your tutorial save is preserved). You will return to start a new expedition.",
         ) +
         '</p><div class="dialog-actions confirm-actions">' +
         btn("doReset", t("Сбросить игру", "Reset game"), "undo", "danger") +
@@ -1403,89 +1412,37 @@ function drawDialog() {
         "</div>";
       break;
     case "rewind": {
-      const epochLabel = (ep) =>
-        [
-          t("Эпоха Пелены", "Age of the Veil"),
-          t("Эпоха Королевств", "Age of Kingdoms"),
-          t("Эпоха Империи", "Age of Empire"),
-          t("Эпоха Хаоса", "Age of Chaos"),
-        ][ep] || t("Эпоха Пелены", "Age of the Veil");
-      const dayText = (c) =>
-        t("День ", "Day ") +
-        (c.epoch === 3 && c.chaosTotalDay != null
-          ? c.day + " (" + c.chaosTotalDay + ")"
-          : c.day);
-      const list = S.listCheckpoints();
-      const picked = ui.rewindSlot
-        ? list.find((c) => c.slot === ui.rewindSlot) || null
-        : null;
-      if (!list.length) {
-        title = t("История автосохранений", "Autosave history");
+      const prev = S.readSlot("previous");
+      if (!prev) {
+        title = t("Загрузить прошлый день", "Load previous day");
         body =
           "<p>" +
           t(
-            "Пока нет сохранённых рассветов. Завершите день, чтобы создать первую точку отката.",
-            "No dawn checkpoints saved yet. End a day to create your first rollback point.",
+            "Копия предыдущего дня недоступна. Она создаётся перед каждым завершением дня.",
+            "No previous-day checkpoint is available. One is saved right before each day ends.",
           ) +
           "</p>" +
           btn("close", t("Закрыть", "Close"), "", "soft");
-      } else if (picked) {
-        title = t("Вернуться к ", "Return to ") + dayText(picked) + "?";
+      } else {
+        title =
+          t("Вернуться к дню ", "Return to day ") + prev.day + "?";
         body =
-          '<div class="rewind-picked">' +
-          labelLine(t("День", "Day"), dayText(picked)) +
-          labelLine(t("Мир", "World"), "#" + picked.world) +
-          labelLine(t("Эпоха", "Epoch"), epochLabel(picked.epoch)) +
-          "</div><p>" +
+          "<p>" +
           t(
-            "Действия после этой точки сохранения будут отменены. Сохранение туториала не затрагивается.",
-            "Actions after this checkpoint will be undone. Your tutorial save is not affected.",
+            "Действия после этой точки сохранения будут отменены (Мир #" +
+              W.worldNumber(prev) +
+              "). Сохранение туториала не затрагивается.",
+            "Actions after this checkpoint will be undone (World #" +
+              W.worldNumber(prev) +
+              "). Your tutorial save is not affected.",
           ) +
           '</p><div class="dialog-actions confirm-actions">' +
           btn(
-            "doRewind:" + picked.slot,
+            "doRewind",
             t("Загрузить день", "Load checkpoint"),
             "undo",
             "primary",
           ) +
-          btn("rewind", t("Назад к списку", "Back to list"), "", "soft") +
-          "</div>";
-      } else {
-        title = t("История автосохранений", "Autosave history");
-        body =
-          '<p class="quiet">' +
-          t(
-            "Хранятся до 5 последних рассветов основной экспедиции. Выберите день для загрузки:",
-            "Up to 5 recent dawns of your main expedition are kept. Pick a day to load:",
-          ) +
-          '</p><div class="rewind-list">' +
-          list
-            .map(
-              (c, i) =>
-                '<div class="rewind-row"><div><b>' +
-                dayText(c) +
-                " · " +
-                t("Мир #", "World #") +
-                c.world +
-                (i === 0
-                  ? ' <span class="rewind-latest">' +
-                    t("Последний", "Latest") +
-                    "</span>"
-                  : "") +
-                "</b><small>" +
-                epochLabel(c.epoch) +
-                " · " +
-                t("городов ", "towns ") +
-                c.cities +
-                " · " +
-                t("героев ", "heroes ") +
-                c.heroes +
-                "</small></div>" +
-                btn("pickRewind:" + c.slot, t("Загрузить", "Load"), "undo", "soft") +
-                "</div>",
-            )
-            .join("") +
-          '</div><div class="dialog-actions">' +
           btn("close", t("Отмена", "Cancel"), "", "soft") +
           "</div>";
       }
@@ -2571,16 +2528,9 @@ function action(value) {
       return;
     case "log":
     case "cargo":
+    case "rewind":
     case "rename":
       modal(key);
-      return;
-    case "rewind":
-      ui.rewindSlot = null;
-      modal("rewind");
-      return;
-    case "pickRewind":
-      ui.rewindSlot = arg || null;
-      modal("rewind");
       return;
     case "prepare": {
       const e = W.engageableEnemy(g);
@@ -2766,10 +2716,10 @@ function action(value) {
       syncHeroes();
       return;
     case "doRewind": {
-      const targetSlot = arg || ui.rewindSlot || "previous";
-      const prev = S.readCheckpoint(targetSlot);
-      ui.rewindSlot = null;
+      const prev = S.readSlot("previous");
       if (prev) {
+        // Clear previous after rollback so a player can never reload an undone future.
+        S.clearPreviousSlot();
         // The mounted canvas still owns the later day's world and pending draws.
         disposeMap();
         g = prev;
@@ -3403,7 +3353,6 @@ function action(value) {
     case "company":
       selectParty(arg);
       return;
-    case "next":
     case "dawn":
       modal(key);
       return;

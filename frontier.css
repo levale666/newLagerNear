@@ -675,27 +675,6 @@
   bottom: 3%;
   z-index: 4;
 }
-.map-pane .map-hud.trail-head {
-  min-width: min(236px, 90%);
-  max-width: 100%;
-  width: min(335px, 45%);
-  max-height: 98%;
-  overflow: auto;
-  scrollbar-width: thin;
-  touch-action: pan-y;
-}
-.map-pane .trail-head.slim {
-  min-width: 0;
-  width: auto;
-  max-width: 80%;
-}
-.map-pane .quest-copy strong {
-  font-size: calc(1.36rem * var(--type, 1));
-}
-.map-pane .quest-copy p {
-  font-size: calc(1.07rem * var(--type, 1));
-}
-.trail-head:not(.slim):after,
 .map-pane.floating:after {
   content: "";
   position: absolute;
@@ -716,13 +695,6 @@
   z-index: 4;
 }
 @media (max-width: 730px) {
-  .map-pane .map-hud.trail-head:not(.slim) {
-    width: min(290px, 78%);
-    max-height: 47%;
-    padding: 8px;
-    top: 6px;
-    left: 6px;
-  }
   .map-pane .map-tools {
     right: 6px;
     gap: 3px;
@@ -730,12 +702,6 @@
   .map-pane .map-tools .icon-btn {
     height: 32px;
     width: 32px;
-  }
-  .map-pane .quest-copy strong {
-    font-size: calc(1.1rem * var(--type, 1));
-  }
-  .map-pane .quest-copy p {
-    font-size: calc(0.96rem * var(--type, 1));
   }
   .arena .sprite {
     width: 118%;
@@ -858,16 +824,7 @@
   height: 100%;
   width: 100%;
 }
-.map-pane:is(.expanded, .floating) .trail-head,
-.map-pane .trail-head.moved {
-  position: absolute;
-}
 @media (max-width: 700px) {
-  .map-pane:not(.floating, .expanded) .map-hud.trail-head:not(.moved) {
-    width: 100%;
-    top: 0;
-    left: 0;
-  }
   .map-pane .map-tools {
     max-height: 96%;
     bottom: 8px;
@@ -875,9 +832,6 @@
   .map-pane .map-tools .icon-btn {
     width: 30px;
     height: 30px;
-  }
-  .map-pane .trail-head.moved`#world-map {
-    height: 100%;
   }
 }
 

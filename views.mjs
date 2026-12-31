@@ -266,33 +266,48 @@ export function shell(g, ui, body) {
     '</div><div class="day-actions">' +
     ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
     (() => {
-      const nextH = army
-        ? Math.min(...W.armyParties(g, army).map((q) => W.tomorrowHours(q)))
-        : W.tomorrowHours(p);
-      const nextRaw = shownMove + 24;
+      const limiting = army
+        ? W.armyParties(g, army).reduce((best, q) => {
+            if (!best) return q;
+            const hQ = W.tomorrowHours(q),
+              hB = W.tomorrowHours(best);
+            if (hQ !== hB) return hQ < hB ? q : best;
+            const rQ = q.move + 24 - q.fatigue,
+              rB = best.move + 24 - best.fatigue;
+            return rQ < rB ? q : best;
+          }, null) || p
+        : p;
+      const nextH = W.tomorrowHours(limiting);
+      const nextRaw = limiting.move + 24;
       const nextShort =
         nextH > 0
           ? t("Завтра · ", "Tomorrow · ") + nextH + " " + t("ч", "h")
           : nextRaw < 0
             ? t("Завтра · −", "Tomorrow · −") + Math.abs(nextRaw) + " " + t("ч", "h")
             : t("Завтра · 0 ч", "Tomorrow · 0 h");
+      const limPrefix = army ? W.partyName(limiting, lang) + ": " : "";
       const dayTip =
         nextH > 0
-          ? t("Завтра у отряда: ", "Tomorrow for this company: ") +
+          ? (army
+              ? t("Завтра у армии: ", "Tomorrow for this army: ")
+              : t("Завтра у отряда: ", "Tomorrow for this company: ")) +
             nextH +
             " " +
             t("ч", "h") +
             " (" +
-            shownMove +
+            limPrefix +
+            limiting.move +
             " + 24 − " +
-            shownFatigue +
+            limiting.fatigue +
             t(" уст., макс. 32)", " fat., max 32)")
           : nextRaw < 0
-            ? t(
+            ? (army ? limPrefix : "") +
+              t(
                 "Завтра: долг −" + Math.abs(nextRaw) + " ч — время ещё погашается",
                 "Tomorrow: debt −" + Math.abs(nextRaw) + " h — time debt still clearing",
               )
-            : t(
+            : (army ? limPrefix : "") +
+              t(
                 "Завтра: 0 ч — усталость ещё списывается",
                 "Tomorrow: 0 h — fatigue still clearing",
               );
@@ -304,7 +319,7 @@ export function shell(g, ui, body) {
           nextShort +
           "</small></span>" +
           (unused
-            ? ' <span class="unused-count" title="' +
+            ? '<span class="unused-count" title="' +
               t("Другие отряды с часами", "Other companies with time left") +
               '">⚑ ' +
               unused +
@@ -2585,7 +2600,6 @@ export function cityDetail(g, c) {
     '">' +
     icon("shield", 15) +
     "<b>" +
-    t("Оборона ", "Defence ") +
     def.total +
     "</b></button></div>" +
     (govs.length
@@ -4923,8 +4937,8 @@ export function guide(page = "basics") {
             "Dawn healing runs on (h + surplus) recovery hours: red wounds heal first, then base and bonus HP. With 0 fatigue and 5 hours left, dawn yields 29 h with no auto-healing — to heal with zero fatigue, end the day with over 8 hours so a surplus above 32 h occurs. In your own unbesieged town, that surplus above 32 h also auto-harvests the local resource into storage.",
           ) +
           txt(
-            "Каждое действие сохраняется в браузере, а на каждом рассвете создаётся автосохранение (хранятся до 5 последних рассветов в меню игры). На сенсорном экране используйте два пальца для масштаба; перетащите отряд в списке, чтобы изменить порядок.",
-            "Every action is saved in this browser, and each dawn records an autosave checkpoint (up to 5 recent dawns available in the game menu). On touchscreens pinch with two fingers to zoom; drag companies in the list to reorder them.",
+            "Каждое действие сохраняется в браузере, а перед завершением дня создаётся копия предыдущего дня (доступна в меню игры; при желании поход можно сохранить в файл). На сенсорном экране используйте два пальца для масштаба; перетащите отряд в списке, чтобы изменить порядок.",
+            "Every action is saved in this browser, and a previous-day checkpoint is recorded before each day ends (available in the game menu; you can also export your expedition to a file). On touchscreens pinch with two fingers to zoom; drag companies in the list to reorder them.",
           ),
       );
   if (page === "terrain")

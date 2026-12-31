@@ -462,54 +462,6 @@
   color: #e4eef7;
   font-size: calc(0.95rem * var(--type, 1));
 }
-.rewind-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 14px;
-}
-.rewind-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(16, 28, 46, 0.78);
-  border: 1px solid rgba(196, 168, 120, 0.3);
-}
-.rewind-row > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.rewind-row b {
-  color: #fff2d6;
-  font-size: calc(0.98rem * var(--type, 1));
-}
-.rewind-row small {
-  color: #a9bed4;
-  font-size: calc(0.86rem * var(--type, 1));
-}
-.rewind-latest {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(244, 203, 135, 0.2);
-  border: 1px solid rgba(244, 203, 135, 0.55);
-  color: #ffe09e;
-  font-size: calc(0.76rem * var(--type, 1));
-  font-weight: 600;
-}
-.rewind-picked {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(16, 28, 46, 0.72);
-  border: 1px solid rgba(196, 168, 120, 0.3);
-}
 .prospects summary {
   padding: 12px 0;
   cursor: pointer;
