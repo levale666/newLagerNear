@@ -17,11 +17,34 @@ export const CHAOS_TRACKS = [
   "assets/audio/chaos-3.mp3",
 ];
 
+export const SFX_MAP = {
+  click: ["assets/sfx/ui_click.mp3"],
+  error: ["assets/sfx/ui_error.mp3"],
+  step: ["assets/sfx/map_step_1.mp3", "assets/sfx/map_step_2.mp3"],
+  gather: ["assets/sfx/map_gather.mp3"],
+  deliver: ["assets/sfx/map_deliver.mp3"],
+  build: ["assets/sfx/map_build.mp3"],
+  day: ["assets/sfx/day_end.mp3"],
+  sword: ["assets/sfx/combat_sword.mp3"],
+  bow: ["assets/sfx/combat_bow.mp3"],
+  magic: ["assets/sfx/combat_magic.mp3"],
+  crit: ["assets/sfx/combat_crit.mp3"],
+  miss: ["assets/sfx/combat_miss.mp3"],
+  heal: ["assets/sfx/combat_heal.mp3"],
+  swap: ["assets/sfx/combat_swap.mp3"],
+  victory: ["assets/sfx/battle_victory.mp3"],
+  defeat: ["assets/sfx/battle_defeat.mp3"],
+  forge: ["assets/sfx/forge_anvil.mp3"],
+  veil: ["assets/sfx/veil_ritual.mp3"],
+};
+
+export const SFX_FILES = Object.values(SFX_MAP).flat();
+
 const defaults = {
   musicEnabled: true,
-  musicVolume: 50,
+  musicVolume: 35,
   sfxEnabled: true,
-  sfxVolume: 70,
+  sfxVolume: 85,
 };
 
 const prefs = { ...defaults };
@@ -109,9 +132,9 @@ const hasBrowserAudio = () =>
 
 function targetMusicGain() {
   if (!prefs.musicEnabled || prefs.musicVolume <= 0 || suspended) return 0;
-  // Mild perceptual curve so 50% sounds like comfortable background level
+  // Keeps loudly mastered Suno tracks comfortable as background music while leaving headroom for SFX
   const x = prefs.musicVolume / 100;
-  return Math.max(0, Math.min(1, x * x * 0.72 + x * 0.28));
+  return Math.max(0, Math.min(1, (x * x * 0.72 + x * 0.28) * 0.75));
 }
 
 function clearTimers() {
@@ -184,6 +207,7 @@ function armGestureUnlock() {
     window.removeEventListener("pointerdown", unlock, true);
     window.removeEventListener("keydown", unlock, true);
     ensureSfxContext();
+    warmCommonSfx();
     if (autoplayBlocked && musicOn() && !suspended) {
       autoplayBlocked = false;
       if (activeAudio && activeAudio.paused && currentMode === desiredMode) {
@@ -311,7 +335,6 @@ export function syncMusicMode(mode = "main") {
     if (!gapTimer) startCurrentTrack(next, true);
     return;
   }
-  // Smoothly fade out old mode before switching to the new mode
   clearTimers();
   const prevEl = activeAudio;
   const seq = ++transitionSeq;
@@ -413,10 +436,13 @@ export function toggleSfx() {
   return sfxOn();
 }
 
-// ---------- Procedural Web Audio SFX Engine ----------
+// ---------- Sample-based SFX Engine (Web Audio AudioBuffer + HTMLAudio fallback) ----------
 
 let sfxCtx = null;
-let noiseBuf = null;
+let sfxBuffers = new Map();
+let sfxLoading = new Map();
+let sfxWarmed = false;
+let stepToggle = 0;
 let lastSfxAt = Object.create(null);
 
 function ensureSfxContext() {
@@ -432,161 +458,105 @@ function ensureSfxContext() {
   }
 }
 
-function getNoiseBuffer(ctx) {
-  if (noiseBuf && noiseBuf.sampleRate === ctx.sampleRate) return noiseBuf;
-  const len = Math.floor(ctx.sampleRate * 0.4);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-  noiseBuf = buf;
-  return buf;
-}
-
 function sfxGainValue() {
   if (!sfxOn()) return 0;
   const x = prefs.sfxVolume / 100;
-  return (x * x * 0.7 + x * 0.3) * 0.42;
+  return Math.max(0, Math.min(1, x * (0.45 + 0.55 * x)));
 }
 
-function tone(ctx, dest, { type = "sine", f0 = 220, f1 = f0, start = 0, dur = 0.12, gain = 0.3, attack = 0.006 }) {
-  const t0 = ctx.currentTime + start;
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(f0, t0);
-  if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), t0 + Math.min(attack, dur * 0.35));
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g);
-  g.connect(dest);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
+function resolveSfxKey(name, opts = {}) {
+  if (name === "hit") {
+    const kind = opts.kind || 1;
+    if (kind === 2) return "bow";
+    if (kind === 3) return "magic";
+    return "sword";
+  }
+  return name;
 }
 
-function noiseBurst(ctx, dest, { start = 0, dur = 0.09, freq = 900, q = 1.2, filter = "bandpass", gain = 0.25 }) {
-  const t0 = ctx.currentTime + start;
-  const src = ctx.createBufferSource();
-  src.buffer = getNoiseBuffer(ctx);
-  const flt = ctx.createBiquadFilter();
-  flt.type = filter;
-  flt.frequency.setValueAtTime(freq, t0);
-  flt.Q.setValueAtTime(q, t0);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), t0 + Math.min(0.008, dur * 0.25));
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(flt);
-  flt.connect(g);
-  g.connect(dest);
-  src.start(t0);
-  src.stop(t0 + dur + 0.02);
+function pickSfxSrc(key) {
+  const list = SFX_MAP[key];
+  if (!list || !list.length) return null;
+  if (list.length === 1) return list[0];
+  const idx = stepToggle % list.length;
+  stepToggle = (stepToggle + 1) % list.length;
+  return list[idx];
+}
+
+function loadSfxBuffer(src) {
+  if (!src || sfxBuffers.has(src) || sfxLoading.has(src)) return;
+  if (typeof fetch !== "function") return;
+  const ctx = ensureSfxContext();
+  if (!ctx) return;
+  const promise = fetch(src)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
+    .then((buf) => {
+      if (buf) sfxBuffers.set(src, buf);
+    })
+    .catch(() => {})
+    .finally(() => {
+      sfxLoading.delete(src);
+    });
+  sfxLoading.set(src, promise);
+}
+
+function warmCommonSfx() {
+  if (sfxWarmed || !sfxOn()) return;
+  sfxWarmed = true;
+  for (const src of SFX_FILES) loadSfxBuffer(src);
+}
+
+function playHtmlSfxFallback(src, vol) {
+  if (!hasBrowserAudio()) return false;
+  try {
+    const el = new Audio(src);
+    el.volume = Math.max(0, Math.min(1, vol));
+    const p = el.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function playSfx(name, opts = {}) {
-  const masterVol = sfxGainValue();
-  if (masterVol <= 0) return false;
+  const vol = sfxGainValue();
+  if (vol <= 0) return false;
+  const key = resolveSfxKey(name, opts);
+  const src = pickSfxSrc(key);
+  if (!src) return false;
+
   const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const cooldown = name === "click" ? 45 : name === "step" ? 60 : 35;
-  if (nowMs - (lastSfxAt[name] || 0) < cooldown) return false;
-  lastSfxAt[name] = nowMs;
+  const cooldown = key === "click" ? 40 : key === "step" ? 55 : 30;
+  if (nowMs - (lastSfxAt[key] || 0) < cooldown) return false;
+  lastSfxAt[key] = nowMs;
+
+  if (!hasBrowserAudio()) return false;
 
   const ctx = ensureSfxContext();
-  if (!ctx) return false;
+  const gainScale = key === "click" ? 0.72 : 1.0;
+  const finalVol = Math.max(0, Math.min(1, vol * gainScale));
 
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(masterVol, ctx.currentTime);
-  master.connect(ctx.destination);
-
-  const jitter = 0.94 + Math.random() * 0.12;
-
-  switch (name) {
-    case "click":
-      tone(ctx, master, { type: "triangle", f0: 520 * jitter, f1: 310 * jitter, dur: 0.045, gain: 0.18, attack: 0.003 });
-      break;
-    case "step":
-      noiseBurst(ctx, master, { dur: 0.065, freq: 340 * jitter, q: 0.9, filter: "lowpass", gain: 0.34 });
-      tone(ctx, master, { type: "sine", f0: 115 * jitter, f1: 68 * jitter, dur: 0.075, gain: 0.28, attack: 0.004 });
-      break;
-    case "gather":
-      noiseBurst(ctx, master, { dur: 0.08, freq: 720 * jitter, q: 1.5, gain: 0.26 });
-      tone(ctx, master, { type: "triangle", f0: 320 * jitter, f1: 420 * jitter, start: 0.04, dur: 0.11, gain: 0.22 });
-      break;
-    case "deliver":
-      tone(ctx, master, { type: "triangle", f0: 392, f1: 440, start: 0, dur: 0.1, gain: 0.22 });
-      tone(ctx, master, { type: "sine", f0: 587, f1: 659, start: 0.07, dur: 0.14, gain: 0.2 });
-      break;
-    case "build":
-      noiseBurst(ctx, master, { start: 0, dur: 0.08, freq: 460, q: 1.1, filter: "lowpass", gain: 0.38 });
-      tone(ctx, master, { type: "triangle", f0: 145, f1: 78, start: 0, dur: 0.11, gain: 0.32 });
-      noiseBurst(ctx, master, { start: 0.12, dur: 0.09, freq: 520, q: 1.2, filter: "lowpass", gain: 0.34 });
-      tone(ctx, master, { type: "triangle", f0: 175, f1: 96, start: 0.12, dur: 0.14, gain: 0.28 });
-      break;
-    case "day":
-      tone(ctx, master, { type: "sine", f0: 293.66, f1: 293.66, start: 0, dur: 0.46, gain: 0.22, attack: 0.015 });
-      tone(ctx, master, { type: "triangle", f0: 440, f1: 438, start: 0.04, dur: 0.42, gain: 0.16, attack: 0.02 });
-      tone(ctx, master, { type: "sine", f0: 587.33, f1: 585, start: 0.09, dur: 0.38, gain: 0.1, attack: 0.02 });
-      break;
-    case "hit": {
-      const kind = opts.kind || 1;
-      if (kind === 2) {
-        // Bow: crisp string snap + target thud
-        tone(ctx, master, { type: "triangle", f0: 680 * jitter, f1: 220 * jitter, dur: 0.075, gain: 0.24 });
-        noiseBurst(ctx, master, { start: 0.02, dur: 0.07, freq: 1100 * jitter, q: 1.4, gain: 0.26 });
-      } else if (kind === 3) {
-        // Magic: soft arcane pulse + shimmer
-        tone(ctx, master, { type: "sine", f0: 420 * jitter, f1: 240 * jitter, dur: 0.16, gain: 0.26 });
-        tone(ctx, master, { type: "triangle", f0: 840 * jitter, f1: 520 * jitter, start: 0.02, dur: 0.14, gain: 0.14 });
-      } else {
-        // Melee: weighty impact + metallic bite
-        noiseBurst(ctx, master, { dur: 0.085, freq: 860 * jitter, q: 1.0, gain: 0.36 });
-        tone(ctx, master, { type: "triangle", f0: 175 * jitter, f1: 72 * jitter, dur: 0.1, gain: 0.34 });
+  if (ctx && sfxBuffers.has(src)) {
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = sfxBuffers.get(src);
+      if (["step", "sword", "bow", "magic", "crit", "miss", "click"].includes(key)) {
+        source.playbackRate.value = 0.96 + Math.random() * 0.08;
       }
-      break;
-    }
-    case "crit":
-      noiseBurst(ctx, master, { dur: 0.11, freq: 1450 * jitter, q: 1.4, gain: 0.4 });
-      tone(ctx, master, { type: "triangle", f0: 240 * jitter, f1: 88 * jitter, dur: 0.13, gain: 0.36 });
-      tone(ctx, master, { type: "sine", f0: 880 * jitter, f1: 1180 * jitter, start: 0.02, dur: 0.18, gain: 0.22 });
-      break;
-    case "miss":
-      noiseBurst(ctx, master, { dur: 0.11, freq: 1350 * jitter, q: 2.2, filter: "bandpass", gain: 0.22 });
-      break;
-    case "heal":
-      tone(ctx, master, { type: "sine", f0: 440, f1: 523.25, start: 0, dur: 0.18, gain: 0.2, attack: 0.012 });
-      tone(ctx, master, { type: "sine", f0: 587.33, f1: 659.25, start: 0.08, dur: 0.24, gain: 0.18, attack: 0.012 });
-      break;
-    case "swap":
-      noiseBurst(ctx, master, { dur: 0.09, freq: 620, q: 1.1, filter: "bandpass", gain: 0.22 });
-      tone(ctx, master, { type: "sine", f0: 260, f1: 330, dur: 0.09, gain: 0.14 });
-      break;
-    case "victory":
-      tone(ctx, master, { type: "triangle", f0: 293.66, start: 0, dur: 0.22, gain: 0.22 });
-      tone(ctx, master, { type: "triangle", f0: 369.99, start: 0.12, dur: 0.22, gain: 0.24 });
-      tone(ctx, master, { type: "triangle", f0: 440, start: 0.24, dur: 0.36, gain: 0.26 });
-      tone(ctx, master, { type: "sine", f0: 587.33, start: 0.26, dur: 0.42, gain: 0.16 });
-      break;
-    case "defeat":
-      tone(ctx, master, { type: "triangle", f0: 293.66, f1: 277, start: 0, dur: 0.26, gain: 0.22 });
-      tone(ctx, master, { type: "triangle", f0: 246.94, f1: 220, start: 0.18, dur: 0.38, gain: 0.22 });
-      break;
-    case "forge":
-      tone(ctx, master, { type: "triangle", f0: 980 * jitter, f1: 920 * jitter, dur: 0.24, gain: 0.24, attack: 0.002 });
-      tone(ctx, master, { type: "sine", f0: 1960 * jitter, f1: 1880 * jitter, dur: 0.18, gain: 0.14, attack: 0.002 });
-      noiseBurst(ctx, master, { dur: 0.045, freq: 2400, q: 1.5, gain: 0.24 });
-      break;
-    case "veil":
-      tone(ctx, master, { type: "sine", f0: 130.81, f1: 98, start: 0, dur: 0.55, gain: 0.26, attack: 0.04 });
-      tone(ctx, master, { type: "triangle", f0: 311.13, f1: 233.08, start: 0.05, dur: 0.48, gain: 0.14, attack: 0.05 });
-      noiseBurst(ctx, master, { start: 0.03, dur: 0.35, freq: 520, q: 2.0, gain: 0.15 });
-      break;
-    case "error":
-      tone(ctx, master, { type: "sine", f0: 160, f1: 118, dur: 0.09, gain: 0.2 });
-      break;
-    default:
-      return false;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(finalVol, ctx.currentTime);
+      source.connect(g);
+      g.connect(ctx.destination);
+      source.start(0);
+      return true;
+    } catch {}
   }
-  return true;
+
+  // Trigger decode into AudioBuffer for instant 0ms playback on subsequent calls
+  loadSfxBuffer(src);
+  return playHtmlSfxFallback(src, finalVol);
 }
 
 // ---------- Settings UI block (RU/EN) ----------

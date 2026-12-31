@@ -2413,7 +2413,7 @@ function changeAltarStrength(step) {
 
 function action(value) {
   const [key, arg, extra, extra2] = value.split(":");
-  if (["nav", "settings", "settingsDone", "lang", "guide", "pause", "veilTab", "kingdomTab", "start", "tutorial", "openTown", "close"].includes(key)) {
+  if (!["world", "forge", "combat", "battleTarget", "toggleMusic", "settingsTab"].includes(key)) {
     A.playSfx("click");
   }
   if (key === "exportSave" && g) {
@@ -4027,7 +4027,10 @@ function action(value) {
         }
         persist();
         render();
-      } else if (Tut.isTutorial(g) || !updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
+      } else {
+        A.playSfx("click");
+        if (Tut.isTutorial(g) || !updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
+      }
       for (const [selector,left] of saved) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;

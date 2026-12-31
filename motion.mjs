@@ -194,15 +194,24 @@ export async function playCombat(
   speed,
   signal,
 ) {
-  if (reduced.matches || signal.aborted) return;
+  if (signal.aborted) return;
   const events = battle.log.filter((e) => e.sequence > sequence);
   const event = events[0];
   if (!event) return;
+  const move = events.find((e) => e.code === "swap" || e.code === "reinforce");
+  if (reduced.matches) {
+    const kind = battle.units.find((q) => q.id === event.actor)?.weapon?.equipmentClass || 1;
+    if (event.code === "miss") playSfx("miss");
+    else if (event.code === "crit") playSfx("crit");
+    else if (event.code === "hit") playSfx("hit", { kind });
+    else if (event.code === "bandage") playSfx("heal");
+    else if (move) playSfx("swap");
+    return;
+  }
   const actor = cardFor(event.actor),
     target = cardFor(event.target);
   const start = cards.get("battleTarget:" + event.actor),
     end = cards.get("battleTarget:" + event.target);
-  const move = events.find((e) => e.code === "swap" || e.code === "reinforce");
   const duration = { 1: 1390, 2: 920, 4: 625 }[speed] || 1390;
   const aborted = new Promise((resolve) =>
     signal.addEventListener("abort", resolve, { once: true }),
