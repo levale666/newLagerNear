@@ -1152,7 +1152,7 @@ export function prepareDialog(g, ui) {
       safe ? "primary quick-safe" : "soft",
       v.ok && e ? "" : "disabled",
     ) +
-    btn("nav:heroes", t("Изменить строй", "Edit formation"), "people", "soft") +
+    btn("openRoster", t("Изменить строй", "Edit formation"), "people", "soft") +
     (gb
       ? btn(
           "groupBack",
