@@ -384,6 +384,7 @@ function close() {
   if (prev === "prepare" && g?.groupBattle && !g.battle?.groupSlice) {
     g.groupBattle.activePartyId = null;
     g.groupBattle.activeSlice = 0;
+    W.pruneArmies(g);
   }
   ui.modal = null;
   if (dialog.open) dialog.close();
@@ -721,8 +722,7 @@ function selectParty(id) {
   if (!p || g.battle) return;
   const side = screen.querySelector(".map-side")?.scrollTop || 0;
   const top = screen.querySelector("#company-choice")?.scrollTop || 0;
-  g.selectedArmy = null;
-  g.selected = p.id;
+  W.chooseParty(g, p.id);
   const parentArmy = W.armyOf(g, p.id);
   if (parentArmy) ui.openArmies.add(parentArmy.id);
   ui.heroId = null;
@@ -747,8 +747,7 @@ function selectArmy(id) {
   if (!a || !lead || g.battle) return;
   const side = screen.querySelector(".map-side")?.scrollTop || 0;
   const top = screen.querySelector("#company-choice")?.scrollTop || 0;
-  g.selectedArmy = a.id;
-  g.selected = lead.id;
+  W.chooseArmy(g, a.id);
   ui.heroId = null;
   ui.cityId = null;
   ui.buildMenu = false;
@@ -1133,7 +1132,7 @@ function finishBattle() {
     rng: () => W.random(g),
   });
   if (!showResult(r)) return;
-  const p = W.party(g),
+  const p = g.parties.find((q) => q.id === b.partyId) || W.party(g),
     e = W.battleTarget(g, p, b.enemyPartyId, b.enemyArmy);
   p.acted = true;
   p.move -= r.hours;
@@ -1200,6 +1199,7 @@ function finishBattle() {
   r.fighters = prior;
   ui.result = r;
   g.battle = null;
+  W.pruneArmies(g);
   ui.auto = false;
   ui.view = "map";
   setCell(p, true);
@@ -2731,7 +2731,7 @@ function action(value) {
       const gb = e ? W.syncGroupBattle(g, e) : null;
       const next = gb ? W.nextGroupFighter(g, gb) : null;
       if (!gb || !next || next.partyId !== Number(arg)) return;
-      g.selected = next.partyId;
+      W.chooseBattleFighter(g, next.partyId);
       gb.activePartyId = next.partyId;
       gb.activeSlice = next.slice;
       persist();
@@ -3749,7 +3749,7 @@ function action(value) {
       const r = W.transfer(g, ui.checked, ui.transferId);
       if (showResult(r)) {
         close();
-        if (!ui.transferId) g.selected = g.parties.at(-1).id;
+        if (!ui.transferId) W.chooseParty(g, g.parties.at(-1).id);
         ui.heroId = null;
         setCell(W.party(g), true);
         persist();
@@ -3913,7 +3913,9 @@ function action(value) {
       const p = h && g.parties.find((q) => q.id === h.partyId);
       if (!h || !p || g.battle) return;
       close();
-      g.selected = p.id;
+      W.chooseParty(g, p.id);
+      const parentArmy = W.armyOf(g, p.id);
+      if (parentArmy) ui.openArmies.add(parentArmy.id);
       ui.heroId = h.id;
       ui.cityId = null;
       ui.view = "map";
@@ -4060,7 +4062,9 @@ function action(value) {
         ui.darkPair = false;
         g.nextHero++;
         g.heroes.push(r.hero);
-        g.selected = r.hero.partyId;
+        W.chooseParty(g, r.hero.partyId);
+        const parentArmy = W.armyOf(g, r.hero.partyId);
+        if (parentArmy) ui.openArmies.add(parentArmy.id);
         W.fillRanks(g, g.selected);
         ui.heroId = r.hero.id;
         W.note(

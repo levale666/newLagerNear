@@ -1331,8 +1331,8 @@ export function handleForge(g, ui, cmd, arg) {
       break;
     case "party": {
       const p = g.parties.find(q => q.id === n);
-      if (!p || p.id === g.selected) return;
-      g.selected = p.id;
+      if (!p || (p.id === g.selected && !g.selectedArmy)) return;
+      W.chooseParty(g, p.id);
       const next = W.crew(g).find(x => x.groupId === 1 && x.partyPosition !== 5) || W.crew(g)[0];
       u.hero = next ? next.id : 0;
       if (i && I.owner(g, i)) reset(u);

@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18m";
+export const VERSION = "0.18ma";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -391,12 +391,38 @@ export function pruneArmies(g) {
     }
   }
   g.playerArmies = kept;
+  const fightingId = g.battle && !g.battle.tournament ? g.battle.partyId : null;
   if (g.selectedArmy != null) {
     const cur = kept.find((a) => a.id === g.selectedArmy);
     if (!cur) g.selectedArmy = null;
-    else if (g.selected !== cur.members[0]) g.selected = cur.members[0];
+    else if (fightingId == null && g.selected !== cur.members[0]) {
+      g.selected = cur.members[0];
+    }
   }
   return kept;
+}
+export function chooseParty(g, partyId) {
+  const id = Number(partyId);
+  const p = g?.parties?.find((q) => q.id === id);
+  if (!p) return null;
+  g.selectedArmy = null;
+  g.selected = p.id;
+  return p;
+}
+export function chooseArmy(g, armyId) {
+  const a = armyById(g, armyId);
+  const lead = a && armyParties(g, a)[0];
+  if (!a || !lead) return null;
+  g.selectedArmy = a.id;
+  g.selected = lead.id;
+  return a;
+}
+export function chooseBattleFighter(g, partyId) {
+  const id = Number(partyId);
+  const p = g?.parties?.find((q) => q.id === id);
+  if (!p) return null;
+  g.selected = p.id;
+  return p;
 }
 export function activeArmy(g) {
   if (!g?.selectedArmy) return null;
@@ -6641,7 +6667,7 @@ export function transfer(g, ids, targetId) {
   if (!crew(g, src.id).length) {
     addShadowLoot(target, src.veilLootRem || 0);
     g.parties = g.parties.filter((p) => p !== src);
-    g.selected = target.id;
+    chooseParty(g, target.id);
   }
   fillRanks(g, target.id);
   fillRanks(g, src.id);

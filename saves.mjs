@@ -719,7 +719,19 @@ export function decode(text, external = false) {
     const parsed = JSON.parse(text);
     if (external && !safeTree(parsed)) return null;
     const g = unpackGame(parsed);
-    if (!validSave(g) || (external && !validImport(g)) || !validEncounters(g, external)) return null;
+    if (!validSave(g)) return null;
+    if (
+      !external &&
+      g.battle &&
+      !g.battle.tournament &&
+      g.battle.partyId !== g.selected &&
+      g.parties.some((q) => q.id === g.battle.partyId) &&
+      g.battle.units.some((u) => u.groupId === 1 && u.partyId === g.battle.partyId) &&
+      g.battle.units.every((u) => u.groupId !== 1 || u.partyId === g.battle.partyId)
+    ) {
+      g.selected = g.battle.partyId;
+    }
+    if ((external && !validImport(g)) || !validEncounters(g, external)) return null;
     if (!Gear.validInventory(g) || !restorePortraits(g)) return null;
     g.forge.notifyTier ??= 3;
     g.forge.work ??= 0;
