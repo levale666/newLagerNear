@@ -91,6 +91,7 @@ export function reorderArmyMember(g, armyId, sourceId, targetId) {
   mem.splice(from, 1);
   mem.splice(to, 0, sourceId);
   a.members = mem;
+  if (g.selectedArmy === a.id) g.selected = a.members[0];
   return true;
 }
 export function reorderCompany(g, sourceId, targetId) {
@@ -145,8 +146,8 @@ export function companies(g, ui = null) {
       )
     : [];
   const looseHere = here.filter((q) => !W.armyOf(g, q.id));
-  const hereArmy = cur
-    ? W.playerArmies(g).find((a) => {
+  const hereArmies = cur
+    ? W.playerArmies(g).filter((a) => {
         const lead = W.armyParties(g, a)[0];
         return (
           lead &&
@@ -155,11 +156,15 @@ export function companies(g, ui = null) {
           (lead.plane ? 1 : 0) === (cur.plane ? 1 : 0)
         );
       })
-    : null;
+    : [];
+  const hereArmy = hereArmies.length === 1 ? hereArmies[0] : null;
   let headAction = "";
   if (!g.battle && cur) {
     if (active && looseHere.length > 0) {
       headAction = `<button type="button" class="army-head-btn" data-act="armyJoin:${active.id}" title="${t("Присоединить свободные отряды на этой клетке к армии", "Add ungrouped companies on this tile to the army")}">${icon("link", 13)}<span>+${looseHere.length} ${t("в армию", "to army")}</span></button>`;
+    } else if (!active && !W.armyOf(g, cur.id) && hereArmies.length > 1) {
+      const names = hereArmies.map((a) => W.armyName(a, lang, g)).join(", ");
+      headAction = `<button type="button" class="army-head-btn" data-act="armyJoinPick:${cur.id}" title="${esc(t("Выбрать армию на этой клетке: ", "Choose an army on this tile: ") + names)}">${icon("link", 13)}<span>${t("В армию…", "Join army…")}</span></button>`;
     } else if (!active && !W.armyOf(g, cur.id) && hereArmy) {
       headAction = `<button type="button" class="army-head-btn" data-act="armyJoinOne:${hereArmy.id}:${cur.id}" title="${t("Присоединить этот отряд к ", "Join ") + esc(W.armyName(hereArmy, lang, g))}">${icon("link", 13)}<span>${t("В армию", "Join army")}</span></button>`;
     } else if (!active && looseHere.length >= 2) {

@@ -70,12 +70,18 @@ body {
 @media(min-width:721px) {
   .statusbar { padding-right:0 }
 }
-@media(min-width:721px) and (max-width:900px) {
-  .statusbar .day-actions { width:285px; padding:0 12px; flex:none; box-sizing:border-box }
+@media(min-width:721px) and (max-width:980px) {
+  .statusbar .day-actions { width:313px; padding:0 17px; flex:none; box-sizing:border-box }
+}
+@media(min-width:981px) and (max-width:1049px) {
+  .statusbar .day-actions { width:clamp(342px,28vw,426px); padding:0 17px; flex:none; box-sizing:border-box }
 }
 @media(min-width:1050px) {
   .view-map .map-main { grid-template-columns:minmax(0,1fr) clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))) }
-  .statusbar .day-actions { width:clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))); padding:0 19px; flex:none; box-sizing:border-box }
+  .statusbar .day-actions { width:clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))); padding:0 17px; flex:none; box-sizing:border-box }
+}
+@media(min-width:721px) and (max-height:850px) {
+  .statusbar .day-actions { padding:0 13px }
 }
 @media(max-width:660px) {
   #overlay .journal-list article { grid-template-columns:1fr; gap:3px }

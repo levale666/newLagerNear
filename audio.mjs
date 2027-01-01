@@ -41,6 +41,7 @@ export const SFX_MAP = {
 export const SFX_FILES = Object.values(SFX_MAP).flat();
 
 const defaults = {
+  masterMuted: false,
   musicEnabled: true,
   musicVolume: 50,
   sfxEnabled: true,
@@ -80,6 +81,7 @@ export function loadAudioPrefs() {
   Object.assign(prefs, defaults);
   try {
     const raw = JSON.parse(localStorage.getItem(AUDIO_KEY) || "{}");
+    if (typeof raw.masterMuted === "boolean") prefs.masterMuted = raw.masterMuted;
     if (typeof raw.musicEnabled === "boolean") prefs.musicEnabled = raw.musicEnabled;
     if (raw.musicVolume !== undefined) prefs.musicVolume = clampVol(raw.musicVolume, defaults.musicVolume);
     if (typeof raw.sfxEnabled === "boolean") prefs.sfxEnabled = raw.sfxEnabled;
@@ -124,11 +126,11 @@ export function audioPrefs() {
 }
 
 export function musicOn() {
-  return prefs.musicEnabled && prefs.musicVolume > 0;
+  return !prefs.masterMuted && prefs.musicEnabled && prefs.musicVolume > 0;
 }
 
 export function sfxOn() {
-  return prefs.sfxEnabled && prefs.sfxVolume > 0;
+  return !prefs.masterMuted && prefs.sfxEnabled && prefs.sfxVolume > 0;
 }
 
 export function anyAudioOn() {
@@ -438,9 +440,25 @@ function applyMusicPrefsLive() {
 }
 
 export function setAudioPref(key, value) {
-  if (key === "musicEnabled") prefs.musicEnabled = !!value;
-  else if (key === "sfxEnabled") prefs.sfxEnabled = !!value;
-  else if (key === "musicVolume") prefs.musicVolume = clampVol(value, prefs.musicVolume);
+  if (key === "musicEnabled") {
+    const on = !!value;
+    if (on && prefs.masterMuted) {
+      prefs.masterMuted = false;
+      prefs.musicEnabled = true;
+      prefs.sfxEnabled = false;
+    } else {
+      prefs.musicEnabled = on;
+    }
+  } else if (key === "sfxEnabled") {
+    const on = !!value;
+    if (on && prefs.masterMuted) {
+      prefs.masterMuted = false;
+      prefs.sfxEnabled = true;
+      prefs.musicEnabled = false;
+    } else {
+      prefs.sfxEnabled = on;
+    }
+  } else if (key === "musicVolume") prefs.musicVolume = clampVol(value, prefs.musicVolume);
   else if (key === "sfxVolume") prefs.sfxVolume = clampVol(value, prefs.sfxVolume);
   else return;
   saveAudioPrefs();
@@ -453,6 +471,10 @@ export function toggleMusic() {
   if (musicOn()) {
     setAudioPref("musicEnabled", false);
   } else {
+    if (prefs.masterMuted) {
+      prefs.masterMuted = false;
+      prefs.sfxEnabled = false;
+    }
     prefs.musicEnabled = true;
     if (prefs.musicVolume === 0) prefs.musicVolume = defaults.musicVolume;
     saveAudioPrefs();
@@ -465,6 +487,10 @@ export function toggleSfx() {
   if (sfxOn()) {
     setAudioPref("sfxEnabled", false);
   } else {
+    if (prefs.masterMuted) {
+      prefs.masterMuted = false;
+      prefs.musicEnabled = false;
+    }
     prefs.sfxEnabled = true;
     if (prefs.sfxVolume === 0) prefs.sfxVolume = defaults.sfxVolume;
     saveAudioPrefs();
@@ -472,23 +498,21 @@ export function toggleSfx() {
   return sfxOn();
 }
 
-let lastUnmuted = null;
-
 export function toggleAllAudio() {
   if (anyAudioOn()) {
-    lastUnmuted = { music: musicOn(), sfx: sfxOn() };
-    prefs.musicEnabled = false;
-    prefs.sfxEnabled = false;
+    prefs.masterMuted = true;
     saveAudioPrefs();
     applyMusicPrefsLive();
   } else {
-    const restoreMusic = lastUnmuted ? lastUnmuted.music : true;
-    const restoreSfx = lastUnmuted ? lastUnmuted.sfx : true;
-    prefs.musicEnabled = restoreMusic;
-    prefs.sfxEnabled = restoreSfx;
-    if (restoreMusic && prefs.musicVolume === 0) prefs.musicVolume = defaults.musicVolume;
-    if (restoreSfx && prefs.sfxVolume === 0) prefs.sfxVolume = defaults.sfxVolume;
-    lastUnmuted = null;
+    prefs.masterMuted = false;
+    if (!prefs.musicEnabled && !prefs.sfxEnabled) {
+      prefs.musicEnabled = true;
+      prefs.sfxEnabled = true;
+    }
+    if (!musicOn() && !sfxOn()) {
+      if (prefs.musicEnabled && prefs.musicVolume === 0) prefs.musicVolume = defaults.musicVolume;
+      if (prefs.sfxEnabled && prefs.sfxVolume === 0) prefs.sfxVolume = defaults.sfxVolume;
+    }
     saveAudioPrefs();
     applyMusicPrefsLive();
   }
@@ -496,7 +520,6 @@ export function toggleAllAudio() {
 }
 
 export function resetAudioPrefs() {
-  lastUnmuted = null;
   Object.assign(prefs, defaults);
   saveAudioPrefs();
   applyMusicPrefsLive();
@@ -629,11 +652,13 @@ export function playSfx(name, opts = {}) {
 // ---------- Settings UI block (RU/EN) ----------
 
 export function audioControls() {
+  const mChecked = !prefs.masterMuted && prefs.musicEnabled;
+  const sChecked = !prefs.masterMuted && prefs.sfxEnabled;
   return (
     '<div class="audio-settings">' +
     '<div class="audio-row">' +
     '<label class="pause-option"><input type="checkbox" data-change="musicEnabled" ' +
-    (prefs.musicEnabled ? "checked" : "") +
+    (mChecked ? "checked" : "") +
     ">" +
     icon(musicOn() ? "music" : "soundOff", 16) +
     " " +
@@ -647,11 +672,11 @@ export function audioControls() {
     '" value="' +
     prefs.musicVolume +
     '" ' +
-    (prefs.musicEnabled ? "" : "disabled") +
+    (mChecked ? "" : "disabled") +
     "></div></div>" +
     '<div class="audio-row">' +
     '<label class="pause-option"><input type="checkbox" data-change="sfxEnabled" ' +
-    (prefs.sfxEnabled ? "checked" : "") +
+    (sChecked ? "checked" : "") +
     ">" +
     icon(sfxOn() ? "sound" : "soundOff", 16) +
     " " +
@@ -665,7 +690,7 @@ export function audioControls() {
     '" value="' +
     prefs.sfxVolume +
     '" ' +
-    (prefs.sfxEnabled ? "" : "disabled") +
+    (sChecked ? "" : "disabled") +
     "></div></div>" +
     btn("resetAudio", t("Звук по умолчанию", "Reset audio"), "undo", "soft") +
     "</div>"

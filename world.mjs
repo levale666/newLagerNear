@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18ld";
+export const VERSION = "0.18m";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -394,7 +394,7 @@ export function pruneArmies(g) {
   if (g.selectedArmy != null) {
     const cur = kept.find((a) => a.id === g.selectedArmy);
     if (!cur) g.selectedArmy = null;
-    else if (!cur.members.includes(g.selected)) g.selected = cur.members[0];
+    else if (g.selected !== cur.members[0]) g.selected = cur.members[0];
   }
   return kept;
 }
@@ -534,7 +534,7 @@ export function leaveArmy(g, partyId, silent = false) {
   if (dissolved) {
     g.playerArmies = g.playerArmies.filter((a) => a !== army);
     if (g.selectedArmy === army.id) g.selectedArmy = null;
-  } else if (g.selectedArmy === army.id && g.selected === id) {
+  } else if (g.selectedArmy === army.id) {
     g.selected = army.members[0];
   }
   if (silent) return { ok: true, dissolved };
@@ -5104,9 +5104,9 @@ export function assignGovernor(g, cityId, heroId) {
         g.parties.find((q) => !q.plane && distance(q, c) === 0) ||
         g.parties.find((q) => !q.plane && !blockingEnemy(g, q)) ||
         g.parties[0];
-      g.selected = next ? next.id : g.selected;
       const na = next ? armyOf(g, next.id) : null;
       g.selectedArmy = na ? na.id : null;
+      g.selected = na ? na.members[0] : next ? next.id : g.selected;
     }
   } else {
     fillRanks(g, hp.id);

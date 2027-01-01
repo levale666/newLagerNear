@@ -544,6 +544,24 @@ function musicModeForState() {
   }
   return "main";
 }
+function syncAudioButtons() {
+  const on = A.anyAudioOn();
+  const lbl = on
+    ? t("Отключить весь звук", "Mute all audio")
+    : t("Включить звук", "Enable audio");
+  for (const aBtn of screen.querySelectorAll('[data-act="toggleAudio"]')) {
+    aBtn.classList.toggle("is-muted", !on);
+    if (aBtn.hasAttribute("aria-pressed")) aBtn.setAttribute("aria-pressed", String(on));
+    aBtn.title = lbl;
+    if (aBtn.hasAttribute("aria-label")) aBtn.setAttribute("aria-label", lbl);
+    const btnIc = aBtn.querySelector(".ic");
+    if (btnIc) {
+      const tmp = document.createElement("span");
+      tmp.innerHTML = icon(on ? "sound" : "soundOff", aBtn.classList.contains("launch-music-btn") ? 16 : 20);
+      if (tmp.firstElementChild) btnIc.replaceWith(tmp.firstElementChild);
+    }
+  }
+}
 let previousView = "";
 function render() {
   if (animating) animating.abort();
@@ -1852,6 +1870,41 @@ function drawDialog() {
         btn("nameArmy", t("Сохранить", "Save"), "check", "primary");
       break;
     }
+    case "armyJoinPick": {
+      const p = g.parties.find((q) => q.id === Number(ui.joinParty));
+      const armiesHere = p
+        ? W.playerArmies(g).filter((a) => {
+            const lead = W.armyParties(g, a)[0];
+            return (
+              lead &&
+              lead.x === p.x &&
+              lead.y === p.y &&
+              (lead.plane ? 1 : 0) === (p.plane ? 1 : 0)
+            );
+          })
+        : [];
+      if (!p || !armiesHere.length) {
+        close();
+        return;
+      }
+      title = t("Присоединить к армии", "Join an army");
+      body =
+        `<p>${t("Выберите армию на этой клетке для отряда ", "Choose an army on this tile for ")}<b>${esc(W.partyName(p, lang))}</b>:</p>` +
+        '<div class="stack">' +
+        armiesHere
+          .map((a) => {
+            const list = W.armyParties(g, a);
+            const hrs = list.reduce((m, q) => Math.min(m, q.move), Infinity);
+            const info = `${W.armyName(a, lang, g)} · ${list.length} ${t("отр.", "co.")} · ${hrs} ${t("ч", "h")}`;
+            return btn(`armyJoinOne:${a.id}:${p.id}`, info, "link", "soft");
+          })
+          .join("") +
+        "</div>" +
+        '<div class="row-actions">' +
+        btn("close", t("Отмена", "Cancel"), "cross", "soft") +
+        "</div>";
+      break;
+    }
     case "inspectCity": {
       const s = W.cities(g).find((q) => q.id === ui.cityId);
       if (!s) {
@@ -2450,13 +2503,13 @@ function action(value) {
   if (key === "toggleAudio" || key === "toggleMusic") {
     if (key === "toggleAudio") A.toggleAllAudio();
     else A.toggleMusic();
+    syncAudioButtons();
     if (ui.modal === "settings") drawDialog();
-    render();
     return;
   }
   if (key === "resetAudio") {
     A.resetAudioPrefs();
-    render();
+    syncAudioButtons();
     if (ui.modal === "settings") drawDialog();
     return;
   }
@@ -3449,7 +3502,12 @@ function action(value) {
       }
       return;
     }
+    case "armyJoinPick":
+      ui.joinParty = Number(arg);
+      modal("armyJoinPick");
+      return;
     case "armyJoinOne": {
+      if (ui.modal === "armyJoinPick") close();
       const r = W.joinArmy(g, Number(arg), Number(extra));
       if (showResult(r)) {
         persist();
@@ -4462,20 +4520,7 @@ document.addEventListener("input", (e) => {
       }
     }
     if (wasAny !== nowAny) {
-      const aBtn = screen.querySelector('[data-act="toggleAudio"]');
-      if (aBtn) {
-        aBtn.classList.toggle("is-muted", !nowAny);
-        aBtn.setAttribute("aria-pressed", String(nowAny));
-        const lbl = nowAny ? t("Отключить весь звук", "Mute all audio") : t("Включить звук", "Enable audio");
-        aBtn.title = lbl;
-        if (aBtn.hasAttribute("aria-label")) aBtn.setAttribute("aria-label", lbl);
-        const btnIc = aBtn.querySelector(".ic");
-        if (btnIc) {
-          const tmp = document.createElement("span");
-          tmp.innerHTML = icon(nowAny ? "sound" : "soundOff", aBtn.classList.contains("launch-music-btn") ? 16 : 20);
-          if (tmp.firstElementChild) btnIc.replaceWith(tmp.firstElementChild);
-        }
-      }
+      syncAudioButtons();
     }
     if (channel === "sfx") A.playSfx("click");
     return;
@@ -4551,13 +4596,13 @@ document.addEventListener("change", (e) => {
     if (k === "musicEnabled") {
       if (c.checked && !A.musicOn()) A.toggleMusic();
       else A.setAudioPref("musicEnabled", c.checked);
-      render();
+      syncAudioButtons();
       if (ui.modal === "settings") drawDialog();
     } else {
       if (c.checked && !A.sfxOn()) A.toggleSfx();
       else A.setAudioPref("sfxEnabled", c.checked);
       if (c.checked) A.playSfx("click");
-      render();
+      syncAudioButtons();
       if (ui.modal === "settings") drawDialog();
     }
     return;
@@ -4889,13 +4934,20 @@ function release(e) {
     d.drop?.classList.remove("insert-before","insert-after");
     if (e.type==="pointerup" && d.started && d.drop && d.drop!==d.entry && d.entry.isConnected && d.drop.parentNode===d.entry.parentNode) {
       const root = d.entry.closest("#company-choice"), scrollBox = root?.closest(".map-side") || root, top = scrollBox?.scrollTop || 0;
+      const listTop = root?.scrollTop || 0;
       const moved =
         d.type === "armyMember"
           ? T.reorderArmyMember(g, d.armyId, +d.entry.dataset.armyMember, +d.drop.dataset.armyMember)
           : T.reorderRoster(g, d.entry.dataset.rosterRow, d.drop.dataset.rosterRow);
       if (!moved) return;
+      const activeArmyLeadChanged = d.type === "armyMember" && g.selectedArmy === d.armyId;
+      if (activeArmyLeadChanged) ui.heroId = null;
       persist();
-      if (root) {
+      if (ui.view === "map" && screen.querySelector("#world-map")) {
+        updateMap(null, activeArmyLeadChanged);
+        if (screen.querySelector(".map-side")) screen.querySelector(".map-side").scrollTop = top;
+        if (screen.querySelector("#company-choice")) screen.querySelector("#company-choice").scrollTop = listTop;
+      } else if (root) {
         const fresh = document.createElement("template");
         fresh.innerHTML = T.companies(g, ui);
         root.replaceChildren(...fresh.content.firstElementChild.childNodes);
