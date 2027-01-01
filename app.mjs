@@ -4756,8 +4756,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !ui.modal && ui.view !== "home") {
     e.preventDefault();
     if (ui.heroesOpen) {
-      ui.heroesOpen = false;
-      syncHeroes();
+      action("closeHeroes");
       return;
     }
     if (ui.view === "magic") {
