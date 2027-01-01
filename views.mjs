@@ -145,12 +145,6 @@ export function shell(g, ui, body) {
   const army = W.activeArmy(g);
   const p = W.party(g),
     battle = !!g.battle;
-  const unused = T.rosterEntries(g).filter((entry) =>
-    entry.type === "army"
-      ? entry.army.id !== army?.id && W.armyAvailable(g, entry.army)
-      : (!army && entry.party.id !== g.selected && W.available(g, entry.party)) ||
-        (!!army && W.available(g, entry.party)),
-  ).length;
   const shownMove = army ? W.armyMoveHours(g, army) : p.move;
   const shownFatigue = army ? W.armyMaxFatigue(g, army) : p.fatigue;
   return (
@@ -297,12 +291,6 @@ export function shell(g, ui, body) {
         : p;
       const nextH = W.tomorrowHours(limiting);
       const nextRaw = limiting.move + 24;
-      const nextShort =
-        nextH > 0
-          ? t("Завтра · ", "Tomorrow · ") + nextH + " " + t("ч", "h")
-          : nextRaw < 0
-            ? t("Завтра · −", "Tomorrow · −") + Math.abs(nextRaw) + " " + t("ч", "h")
-            : t("Завтра · 0 ч", "Tomorrow · 0 h");
       const limPrefix = army ? W.partyName(limiting, lang) + ": " : "";
       const dayTip =
         nextH > 0
@@ -331,18 +319,7 @@ export function shell(g, ui, body) {
               );
       return btn(
         "world:end",
-        '<span class="day-btn-copy"><b>' +
-          t("Завершить день", "End day") +
-          "</b><small>" +
-          nextShort +
-          "</small></span>" +
-          (unused
-            ? '<span class="unused-count" title="' +
-              t("Другие отряды с часами", "Other companies with time left") +
-              '">⚑ ' +
-              unused +
-              "</span>"
-            : ""),
+        t("Завершить день", "End day"),
         "sun",
         "day-btn",
         (battle || W.captured(g) ? "disabled " : "") + 'title="' + esc(dayTip) + '"',

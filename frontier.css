@@ -1639,7 +1639,6 @@
   background:linear-gradient(120deg,#b2f7d8,#5bc79b 60%,#8de6c0);
   filter:brightness(1.06);
 }
-.unused-count { padding:.1em .38em; color:#fff5dc; background:#5f4122; border-radius:4px;white-space:nowrap }
 .battle-weapon {
   display:grid;place-items:center;position:absolute;left:-5px;top:-17px;
   background:#112238; color:#ffdd93; border:1px solid #bf9863;
@@ -1652,7 +1651,6 @@
   .view-battle .arena {margin-bottom:19px}
   .battle-weapon {width:18px;height:18px;top:-16px;left:0}
   .battle-weapon svg {width:12px;height:12px}
-  .day-btn .unused-count {font-size:calc(11px * var(--type, 1))}
 }
 
 /* Heroes overlay window over the map (keeps the right sidebar clickable) */
