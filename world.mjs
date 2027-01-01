@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18mg";
+export const VERSION = "0.18n";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -498,12 +498,12 @@ export function formArmy(g, partyIds) {
   const usedNums = new Set(g.playerArmies.map((a) => a.number).filter((n) => n > 0));
   let num = 1;
   while (usedNums.has(num)) num++;
-  const orderMap = new Map(
-    (Array.isArray(g.companyOrder) ? g.companyOrder : []).map((id, i) => [id, i]),
-  );
-  const orderedIds = orderMap.size
-    ? ids.slice().sort((a, b) => (orderMap.get(a) ?? 1e9) - (orderMap.get(b) ?? 1e9))
-    : ids;
+  const orderList = Array.isArray(g.companyOrder) ? g.companyOrder : [];
+  const orderMap = new Map(orderList.map((id, i) => [id, i]));
+  const partyIdx = new Map(g.parties.map((p, i) => [p.id, i]));
+  const rank = (id) =>
+    orderMap.has(id) ? orderMap.get(id) : orderList.length + (partyIdx.get(id) ?? 1e9);
+  const orderedIds = ids.slice().sort((a, b) => rank(a) - rank(b));
   const army = { id: g.nextPlayerArmy++, number: num, members: orderedIds };
   g.playerArmies.push(army);
   g.selectedArmy = army.id;
@@ -1911,12 +1911,32 @@ function takeFromPool(pool, cost) {
   }
 }
 function pickBuilder(pool, hours, maxFatigue = 23) {
-  return pool.find((q) => q.fatigue <= maxFatigue && q.move >= hours) || null;
+  let best = null;
+  for (const q of pool) {
+    if (q.fatigue > maxFatigue || q.move < hours) continue;
+    if (!best || q.move > best.move) best = q;
+  }
+  return best;
 }
 function checkBuilderPool(pool, hours, maxFatigue = 23) {
   if (pool.every((q) => q.fatigue > maxFatigue)) return "fatigue";
   if (!pool.some((q) => q.fatigue <= maxFatigue && q.move >= hours)) return "time";
   return null;
+}
+export function armyGatherPool(g, army) {
+  if (!army) return [];
+  return armyParties(g, army).filter((q) => {
+    const tm = crew(g, q.id);
+    return q.fatigue <= 23 && q.move >= 12 && sum(q.res) + tm.length * 10 <= tm.length * 100;
+  });
+}
+export function armyDeliverPool(g, army) {
+  if (!army) return [];
+  return armyParties(g, army).filter((q) => sum(q.res) > 0 && q.fatigue <= 23 && q.move >= 3);
+}
+export function armyTradePool(g, army) {
+  if (!army) return [];
+  return armyParties(g, army).filter((q) => sum(q.res) > 0 && q.fatigue <= 23 && q.move >= 3);
 }
 export function actionActor(g, action, hours) {
   const army = activeArmy(g);
@@ -1924,9 +1944,20 @@ export function actionActor(g, action, hours) {
   const p = army ? members[0] : party(g);
   if (!members || !p) return p;
   if (action === "build" || action === "restoreRuins") {
-    return (
-      members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
-    );
+    let best = null,
+      bestCost = Infinity,
+      bestLeft = -Infinity;
+    for (const q of members) {
+      const cost = buildCost(g, q);
+      if (q.fatigue > 23 || q.move < Math.min(24, cost)) continue;
+      const left = q.move - cost;
+      if (!best || cost < bestCost || (cost === bestCost && left > bestLeft)) {
+        best = q;
+        bestCost = cost;
+        bestLeft = left;
+      }
+    }
+    return best || p;
   }
   if (action === "tower" || action === "upgradeTower" || action === "pave") {
     return pickBuilder(members, hours, 23) || p;
@@ -1942,6 +1973,16 @@ export function actionActor(g, action, hours) {
       crew(g, q.id).some((h) => heroAlive(h) && (h.demonBlood || 0) > 0),
     );
     return pickBuilder(bearers, hours, 23) || bearers[0] || p;
+  }
+  if (action === "offer") {
+    const bearers = members.filter((q) => q.blood > 0);
+    return pickBuilder(bearers, 4, Infinity) || pickBuilder(members, 4, Infinity) || bearers[0] || p;
+  }
+  if (action === "rift" || action === "seal") {
+    return pickBuilder(members, 4, Infinity) || p;
+  }
+  if (action === "scry") {
+    return pickBuilder(members, 2, 23) || p;
   }
   return p;
 }
@@ -2036,6 +2077,13 @@ export function can(g, action, target) {
   if (action === "trade") {
     if (!atForeignCity) return "city";
     if (foreignHostile) return "hostileCity";
+    if (members) {
+      const loaded = members.filter((q) => sum(q.res) > 0);
+      if (!loaded.length) return "empty";
+      if (loaded.every((q) => q.fatigue > 23)) return "fatigue";
+      if (!loaded.some((q) => q.fatigue <= 23 && q.move >= 3)) return "time";
+      return null;
+    }
     if (!sum(p.res)) return "empty";
     if (p.fatigue > 23) return "fatigue";
     if (p.move < 3) return "time";
@@ -2211,6 +2259,7 @@ export function can(g, action, target) {
       break;
     case "scry":
       if (s && s.type !== "tower") return "scrySite";
+      if (members) return checkBuilderPool(members, 2, 23);
       hours = 2;
       maxFatigue = 23;
       break;
@@ -2222,18 +2271,21 @@ export function can(g, action, target) {
       break;
     case "seal":
       if (g.stage !== 0 || g.finished) return "stage";
+      if (members) return members.some((q) => q.move >= 4) ? null : "time";
       hours = 4;
       break;
     case "offer":
       if (g.stage !== 1) return "stage";
-      if (!p.blood) return "blood";
+      if (members ? !members.some((q) => q.blood > 0) : !p.blood) return "blood";
       if (s.humans < 100) return "anointMinPop";
+      if (members) return members.some((q) => q.move >= 4) ? null : "time";
       hours = 4;
       break;
     case "rift":
       if (g.stage !== 2) return "stage";
       if (s?.type !== "rift") return "notAtRift";
       if (activeBoss(g)) return "bossAlive";
+      if (members) return members.some((q) => q.move >= 4) ? null : "time";
       hours = 4;
       break;
   }
@@ -4193,25 +4245,31 @@ export function act(g, key) {
     }
     case "trade": {
       s.policy ??= cityPolicy(s);
+      const traders = army ? armyTradePool(g, army) : [p];
       let earned = 0,
         sold = 0;
-      for (const k of RES) {
-        const qty = p.res[k] || 0;
-        if (!qty) continue;
-        const rate = s.policy[k] >= 2 || (s.resourseCurrent[k] || 0) < 20 ? 2 : 1;
-        earned += qty * rate;
-        sold += qty;
-        s.resourseCurrent[k] = (s.resourseCurrent[k] || 0) + qty;
-        p.res[k] = 0;
+      for (const q of traders) {
+        for (const k of RES) {
+          const qty = q.res[k] || 0;
+          if (!qty) continue;
+          const rate = s.policy[k] >= 2 || (s.resourseCurrent[k] || 0) < 20 ? 2 : 1;
+          earned += qty * rate;
+          sold += qty;
+          s.resourseCurrent[k] = (s.resourseCurrent[k] || 0) + qty;
+          q.res[k] = 0;
+        }
+        spend(q, 3);
       }
       g.gold += earned;
-      spend(p, 3);
       const fk = kingdomById(g, s.factionId);
+      const countTagRu = army && traders.length > 1 ? " (" + traders.length + " отр.)" : "";
+      const countTagEn = army && traders.length > 1 ? " (" + traders.length + " companies)" : "";
       return done(
         g,
         "Торговля в " +
           s.name.ru +
           (fk ? " (" + fk.name.ru + ")" : "") +
+          countTagRu +
           " · Продано " +
           sold +
           " ед. за " +
@@ -4220,6 +4278,7 @@ export function act(g, key) {
         "Traded in " +
           s.name.en +
           (fk ? " (" + fk.name.en + ")" : "") +
+          countTagEn +
           " · Sold " +
           sold +
           " units for " +
@@ -4247,10 +4306,13 @@ export function act(g, key) {
     case "hub":
       return toggleCityHub(g, s.id);
     case "scry":
-    case "exit":
     case "seal":
     case "offer":
-    case "rift":
+    case "rift": {
+      const worker = actionActor(g, key, key === "scry" ? 2 : 4) || p;
+      return magic(g, worker, key);
+    }
+    case "exit":
       return magic(g, p, key);
     case "end":
       return endDay(g);
@@ -4970,6 +5032,24 @@ export function tradeValue(g, p = party(g), s = siteAt(g, p)) {
     const qty = p.res[k] || 0;
     if (!qty) continue;
     earned += qty * (pol[k] >= 2 || (s.resourseCurrent?.[k] || 0) < 20 ? 2 : 1);
+  }
+  return earned;
+}
+export function armyTradeValue(g, army, s) {
+  if (!army || !s || s.type !== "city" || !(s.factionId > 0)) return 0;
+  const ready = armyTradePool(g, army);
+  const traders = ready.length ? ready : armyParties(g, army).filter((q) => sum(q.res) > 0);
+  const pol = s.policy || cityPolicy(s);
+  const cur = { ...(s.resourseCurrent || {}) };
+  let earned = 0;
+  for (const q of traders) {
+    for (const k of RES) {
+      const qty = q.res[k] || 0;
+      if (!qty) continue;
+      const rate = pol[k] >= 2 || (cur[k] || 0) < 20 ? 2 : 1;
+      earned += qty * rate;
+      cur[k] = (cur[k] || 0) + qty;
+    }
   }
   return earned;
 }

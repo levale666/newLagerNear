@@ -90,7 +90,12 @@ export function cargo(p) {
 
 export function delivery(g, c) {
   const army = W.activeArmy(g);
-  const members = army ? W.armyParties(g, army) : [party(g)];
+  const deliverers = army ? W.armyDeliverPool(g, army) : null;
+  const members = army
+    ? deliverers.length
+      ? deliverers
+      : W.armyParties(g, army)
+    : [party(g)];
   const totalRes = {};
   for (const k of W.RES) {
     totalRes[k] = members.reduce((n, q) => n + (q.res[k] || 0), 0);

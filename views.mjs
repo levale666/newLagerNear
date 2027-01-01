@@ -388,6 +388,7 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
             !err &&
             [
               "deliver",
+              "trade",
               "build",
               "restoreRuins",
               "tower",
@@ -399,6 +400,7 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
               "recover",
               "gather",
               "recruit",
+              "scry",
               "seal",
               "rift",
               "offer",
@@ -406,21 +408,40 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
           const p = showLeft ? W.party(g) : null;
           const army = showLeft ? W.activeArmy(g) : null;
           const groupAct =
-            army && ["deliver", "camp", "recover", "gather"].includes(id);
+            army && ["deliver", "trade", "camp", "recover", "gather"].includes(id);
+          let participants = null;
+          if (groupAct) {
+            if (id === "gather") participants = W.armyGatherPool(g, army);
+            else if (id === "deliver") participants = W.armyDeliverPool(g, army);
+            else if (id === "trade") participants = W.armyTradePool(g, army);
+            else if (id === "camp") {
+              const all = W.armyParties(g, army);
+              const needy = all.filter((q) => q.fatigue > 0 || W.crew(g, q.id).some((h) => h.health.damage > 0 || (h.health.bonusDamage || 0) > 0));
+              participants = (needy.length ? needy : all).filter((q) => q.move >= 5);
+            } else if (id === "recover") {
+              participants = W.armyParties(g, army).filter((q) => q.fatigue > 0 && q.move >= 1);
+            }
+          }
           const actor = showLeft && !groupAct ? W.actionActor(g, id, spent) : p;
-          const baseMove = groupAct ? W.armyMoveHours(g, army) : actor?.move || 0;
+          const baseMove = groupAct
+            ? participants && participants.length
+              ? Math.min(...participants.map((q) => q.move))
+              : W.armyMoveHours(g, army)
+            : actor?.move || 0;
           const left = showLeft ? baseMove - spent : 0;
           const dawns =
             showLeft && left < 0 && !["camp", "recover"].includes(id)
               ? groupAct
                 ? Math.max(
-                    ...W.armyParties(g, army).map((q) => W.debtDawns(q, spent)),
+                    ...(participants && participants.length ? participants : W.armyParties(g, army)).map((q) => W.debtDawns(q, spent)),
                   )
                 : W.debtDawns(actor, spent)
               : 0;
+          const singleGroupActor = groupAct && participants && participants.length === 1 ? participants[0] : null;
+          const displayActor = groupAct ? singleGroupActor : actor;
           const actorName =
-            showLeft && army && !groupAct && actor && p && actor.id !== p.id
-              ? W.partyName(actor, lang)
+            showLeft && army && displayActor && p && displayActor.id !== p.id
+              ? W.partyName(displayActor, lang)
               : "";
           return (
             '<span class="cost">' +
@@ -783,7 +804,7 @@ function field(g, ui) {
             : "";
           return enterBtn + destroyBtn + closeBtn;
         })()
-      : g.stage === 1 && p.blood && c
+      : g.stage === 1 && (army ? armyList.some((q) => q.blood > 0) : p.blood) && c
       ? action(
           g,
           "offer",
@@ -913,7 +934,15 @@ function field(g, ui) {
   const tradeBtn =
     foreignCity && !foreignHostile
       ? (() => {
-          const val = W.tradeValue(g, p, foreignCity);
+          const tradeLoaded = army
+            ? armyList.filter((q) => W.sum(q.res) > 0)
+            : bag
+              ? [p]
+              : [];
+          const tradeReady = army ? W.armyTradePool(g, army) : tradeLoaded;
+          const val = army
+            ? W.armyTradeValue(g, army, foreignCity)
+            : W.tradeValue(g, p, foreignCity);
           return (
             '<div class="foreign-banner">' +
             W.flagSvg(foreignK, 26) +
@@ -930,11 +959,13 @@ function field(g, ui) {
             t(" · оборона ", " · def ") +
             (foreignCity.resourseLevel?.gems || 0) +
             "</small></div></div>" +
-            (bag
+            (tradeLoaded.length
               ? action(
                   g,
                   "trade",
-                  t("Торговать грузом", "Trade supplies") + (val ? " · +" + val + " " + t("з.", "g") : ""),
+                  t("Торговать грузом", "Trade supplies") +
+                    (army && tradeReady.length > 1 ? " · ×" + tradeReady.length : "") +
+                    (val ? " · +" + val + " " + t("з.", "g") : ""),
                   "coins",
                   t("Продать груз городу за золото (дефицит ×2)", "Sell cargo to the town for gold (shortage ×2)"),
                   hr(3),
@@ -949,12 +980,15 @@ function field(g, ui) {
     : bag
       ? 1
       : 0;
+  const readyDeliverCount = army
+    ? W.armyDeliverPool(g, army).length
+    : loadedCount;
   const delivery = c && loadedCount > 0
     ? action(
         g,
         "deliver",
         t("Передать ресурсы", "Deliver supplies") +
-          (army && loadedCount > 1 ? " · ×" + loadedCount : ""),
+          (army && readyDeliverCount > 1 ? " · ×" + readyDeliverCount : ""),
         "bag",
         J.delivery(g, c),
         hr(3),
@@ -1166,11 +1200,14 @@ function field(g, ui) {
       : "") +
     (!foreignCity
       ? (() => {
+          const readyGather = army ? W.armyGatherPool(g, army) : null;
           const gatherPool = army
-            ? armyList.filter((q) => {
-                const tm = W.crew(g, q.id);
-                return W.sum(q.res) + tm.length * 10 <= tm.length * 100;
-              })
+            ? readyGather.length
+              ? readyGather
+              : armyList.filter((q) => {
+                  const tm = W.crew(g, q.id);
+                  return W.sum(q.res) + tm.length * 10 <= tm.length * 100;
+                })
             : [p];
           const gatherAmt = gatherPool.reduce(
             (acc, q) => acc + W.crew(g, q.id).length * 10,
@@ -3036,7 +3073,9 @@ export function magicView(g, ui = {}) {
         "Warning: the chosen city becomes the rift anchor. The Guardian marches straight for it, while portals send packs toward it (or any company within 8 tiles). While it stands, the battle continues; if it falls, all wave progress resets to 0/3.",
       ) +
       "</div>" +
-      (p.blood && atCity
+      ((W.activeArmy(g)
+        ? W.armyParties(g, W.activeArmy(g)).some((q) => q.blood > 0)
+        : p.blood) && atCity
         ? waveOneForecastBox(g, atCity) +
           action(
             g,

@@ -416,10 +416,20 @@ function focusPreparedFighterForEdit() {
   const activeId = g?.groupBattle?.activePartyId;
   if (activeId == null || activeId !== g.selected) return false;
   const prevArmy = g.selectedArmy;
+  if (prevArmy != null) ui.returnArmyId = prevArmy;
   W.chooseParty(g, activeId);
   const parentArmy = W.armyOf(g, activeId);
   if (parentArmy) ui.openArmies.add(parentArmy.id);
   return prevArmy != null;
+}
+function restoreReturnArmyIfValid() {
+  if (ui.returnArmyId == null) return false;
+  const aid = ui.returnArmyId;
+  ui.returnArmyId = null;
+  const a = W.armyById(g, aid);
+  if (!a || !a.members.includes(g.selected)) return false;
+  W.chooseArmy(g, a.id);
+  return true;
 }
 function modal(name) {
   ui.modal = name;
@@ -733,6 +743,7 @@ function selectParty(id) {
   if (!p || g.battle) return;
   const side = screen.querySelector(".map-side")?.scrollTop || 0;
   const top = screen.querySelector("#company-choice")?.scrollTop || 0;
+  ui.returnArmyId = null;
   W.chooseParty(g, p.id);
   const parentArmy = W.armyOf(g, p.id);
   if (parentArmy) ui.openArmies.add(parentArmy.id);
@@ -758,6 +769,7 @@ function selectArmy(id) {
   if (!a || !lead || g.battle) return;
   const side = screen.querySelector(".map-side")?.scrollTop || 0;
   const top = screen.querySelector("#company-choice")?.scrollTop || 0;
+  ui.returnArmyId = null;
   W.chooseArmy(g, a.id);
   ui.heroId = null;
   ui.cityId = null;
@@ -2725,6 +2737,16 @@ function action(value) {
       modal(key);
       return;
     case "prepare": {
+      const wasHeroes = ui.heroesOpen;
+      if (wasHeroes) {
+        ui.heroesOpen = false;
+        syncHeroes();
+      }
+      const restored = restoreReturnArmyIfValid();
+      if (restored) {
+        persist();
+        updateMap(null, false);
+      }
       const e = W.engageableEnemy(g);
       const gb = e ? W.syncGroupBattle(g, e) : null;
       if (gb) {
@@ -2900,15 +2922,29 @@ function action(value) {
     case "nav":
       if (arg === "heroes" && ui.heroesOpen) {
         ui.heroesOpen = false;
-        syncHeroes();
+        const restored = restoreReturnArmyIfValid();
+        if (restored) {
+          persist();
+          updateMap(null, false);
+        } else {
+          syncHeroes();
+        }
       } else {
+        if (arg !== "heroes" && ui.heroesOpen && restoreReturnArmyIfValid()) persist();
         navigation(arg);
       }
       return;
-    case "closeHeroes":
+    case "closeHeroes": {
       ui.heroesOpen = false;
-      syncHeroes();
+      const restored = restoreReturnArmyIfValid();
+      if (restored) {
+        persist();
+        updateMap(null, false);
+      } else {
+        syncHeroes();
+      }
       return;
+    }
     case "doRewind": {
       if (saveBusy) return;
       saveBusy = true;
@@ -3485,7 +3521,6 @@ function action(value) {
             (q.plane ? 1 : 0) === plane &&
             !W.armyOf(g, q.id),
         )
-        .sort((a, b) => (a.id === pNow.id ? -1 : b.id === pNow.id ? 1 : 0))
         .map((q) => q.id);
       const r = W.formArmy(g, loose);
       if (showResult(r)) {

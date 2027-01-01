@@ -132,7 +132,7 @@ export function heroesView(g, ui) {
   const p = W.party(g),
     team = W.crew(g),
     h = chosenHero(g, ui),
-    en = W.enemyAt(g);
+    en = W.engageableEnemy(g);
   const slotOrder = (q) => (q.partyPosition === 5 ? 0 : q.partyPosition);
   return (
     '<div class="heroes-backdrop"><div class="heroes-scrim" data-act="closeHeroes" aria-hidden="true"></div>' +
