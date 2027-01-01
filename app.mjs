@@ -3833,6 +3833,7 @@ function action(value) {
       const delta = Number(extra) || 0;
       const curSum = H.ATTRIBUTES.reduce((s, k) => s + (ui.rbAlloc[k] || 0), 0);
       if (delta > 0) {
+        if (h[arg] + (ui.rbAlloc[arg] || 0) >= H.MANUAL_REBIRTH_CAP) return;
         if (curSum >= gain) return;
         if ((g.souls || 0) < (curSum + 1) * W.DARK_COSTS.rebirthStat.souls) return;
         ui.rbAlloc[arg] = (ui.rbAlloc[arg] || 0) + 1;

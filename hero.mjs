@@ -703,6 +703,8 @@ export function relatives(hero, heroes) {
   return { parents, children, siblings };
 }
 
+export const MANUAL_REBIRTH_CAP = 18;
+
 export function rebirthGain(h) {
   return Math.floor((h?.level || 0) / 10);
 }
@@ -720,7 +722,8 @@ export function reincarnate(
   if (manualAlloc && typeof manualAlloc === "object") {
     for (const key of ATTRIBUTES) {
       const add = Math.max(0, Math.trunc(manualAlloc[key] || 0));
-      const allowed = Math.min(add, Math.max(0, gain - manualPoints));
+      const capLeft = Math.max(0, MANUAL_REBIRTH_CAP - survivor[key]);
+      const allowed = Math.min(add, capLeft, Math.max(0, gain - manualPoints));
       if (allowed > 0) {
         survivor[key] += allowed;
         manualPoints += allowed;

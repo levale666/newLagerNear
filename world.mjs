@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18lc";
+export const VERSION = "0.18ld";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -6670,12 +6670,15 @@ export function rebirth(g, heroId, manualAlloc = null) {
   const city = p && !isShadow(p) ? siteAt(g, p) : null;
   if (!city || city.type !== "city" || city.factionId > 0 || blockingEnemy(g, p))
     return refusal("city");
-  if (!rebirthGain(hero)) return { ok: false, reason: "noGain" };
+  const gain = rebirthGain(hero);
+  if (!gain) return { ok: false, reason: "noGain" };
   ensureDarkState(g);
   let manualPts = 0;
   if (manualAlloc && typeof manualAlloc === "object") {
     for (const k of ["str", "dex", "mag", "chr"]) {
-      manualPts += Math.max(0, Math.trunc(manualAlloc[k] || 0));
+      const add = Math.max(0, Math.trunc(manualAlloc[k] || 0));
+      const capLeft = Math.max(0, 18 - (hero[k] || 0));
+      manualPts += Math.min(add, capLeft, Math.max(0, gain - manualPts));
     }
   }
   const soulsCost = manualPts * DARK_COSTS.rebirthStat.souls;

@@ -475,7 +475,11 @@ export function rebirthDialog(g, ui) {
     hSum = attrSum(h),
     hParty = parties.get(h.partyId),
     alloc = ui.rbAlloc || { str: 0, dex: 0, mag: 0, chr: 0 },
-    manualPts = H.ATTRIBUTES.reduce((s, k) => s + Math.max(0, Math.trunc(alloc[k] || 0)), 0),
+    manualPts = H.ATTRIBUTES.reduce((s, k) => {
+      const add = Math.max(0, Math.trunc(alloc[k] || 0));
+      const capLeft = Math.max(0, H.MANUAL_REBIRTH_CAP - h[k]);
+      return s + Math.min(add, capLeft, Math.max(0, points - s));
+    }, 0),
     soulsCost = manualPts * W.DARK_COSTS.rebirthStat.souls,
     bloodAdd = manualPts * W.DARK_COSTS.rebirthStat.blood,
     curBlood = h.demonBlood || 0,
@@ -549,12 +553,18 @@ export function rebirthDialog(g, ui) {
             W.DARK_COSTS.rebirthStat.souls +
             " Душ и добавляет +" +
             W.DARK_COSTS.rebirthStat.blood +
-            "% крови демонов.",
+            "% крови демонов. Вручную — не выше " +
+            H.MANUAL_REBIRTH_CAP +
+            " (выше — только случайно).",
           "By default points roll randomly (0 Souls, 0% blood). Each manual +1 costs " +
             W.DARK_COSTS.rebirthStat.souls +
             " Souls and adds +" +
             W.DARK_COSTS.rebirthStat.blood +
-            "% demon blood.",
+            "% demon blood. Manual cap is " +
+            H.MANUAL_REBIRTH_CAP +
+            " (above " +
+            H.MANUAL_REBIRTH_CAP +
+            " is random only).",
         ) +
         '</small></div><span class="rb-soul-cur">' +
         t("Души: ", "Souls: ") +
@@ -563,8 +573,10 @@ export function rebirthDialog(g, ui) {
         "</b></span></div>" +
         '<div class="rb-soul-grid">' +
         H.ATTRIBUTES.map((k) => {
-          const v = Math.max(0, Math.trunc(alloc[k] || 0));
-          const canPlus = manualPts < points && souls >= (manualPts + 1) * W.DARK_COSTS.rebirthStat.souls;
+          const capLeft = Math.max(0, H.MANUAL_REBIRTH_CAP - h[k]);
+          const v = Math.min(Math.max(0, Math.trunc(alloc[k] || 0)), capLeft);
+          const atCap = h[k] + v >= H.MANUAL_REBIRTH_CAP;
+          const canPlus = !atCap && manualPts < points && souls >= (manualPts + 1) * W.DARK_COSTS.rebirthStat.souls;
           return (
             '<div class="rb-soul-stat"><span>' +
             H.label(k, lang) +
@@ -581,6 +593,16 @@ export function rebirthDialog(g, ui) {
             '</b><button type="button" class="tiny-btn" data-act="rbStat:' +
             k +
             ':1"' +
+            (atCap
+              ? ' title="' +
+                esc(
+                  t(
+                    "Вручную не выше " + H.MANUAL_REBIRTH_CAP + " (выше — только случайно)",
+                    "Manual cap is " + H.MANUAL_REBIRTH_CAP + " (above is random only)",
+                  ),
+                ) +
+                '"'
+              : "") +
             (!canPlus ? " disabled" : "") +
             ">+</button></div></div>"
           );
@@ -633,8 +655,8 @@ export function rebirthDialog(g, ui) {
     statusNote +
     '<p class="rb-rule">' +
     t(
-      "За каждые 10 уровней +1 характеристика (без потолка 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
-      "Every 10 levels grant +1 attribute (no 18 cap). Skills and talents stay, and talent tiers grow when levelling again.",
+      "За каждые 10 уровней +1 характеристика (случайный рост без потолка 18; вручную за Души — не выше 18). Навыки и таланты сохраняются, а при повторной прокачке растут тиры талантов.",
+      "Every 10 levels grant +1 attribute (random growth has no 18 cap; manual via Souls is capped at 18). Skills and talents stay, and talent tiers grow when levelling again.",
     ) +
     "</p>" +
     soulAllocPanel +
