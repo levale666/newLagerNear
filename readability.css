@@ -67,8 +67,15 @@ body {
 .talent-preview li + li { border-top:1px solid var(--line); padding-top:.5em }
 .status-set,.game-nav,.town-stock { flex-wrap:wrap }
 .map-side .town-stock { row-gap:5px }
+@media(min-width:721px) {
+  .statusbar { padding-right:0 }
+}
+@media(min-width:721px) and (max-width:900px) {
+  .statusbar .day-actions { width:285px; padding:0 12px; flex:none; box-sizing:border-box }
+}
 @media(min-width:1050px) {
   .view-map .map-main { grid-template-columns:minmax(0,1fr) clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))) }
+  .statusbar .day-actions { width:clamp(342px,calc(28vw * var(--text-panels,1)),min(40vw,calc(426px * var(--text-panels,1)))); padding:0 19px; flex:none; box-sizing:border-box }
 }
 @media(max-width:660px) {
   #overlay .journal-list article { grid-template-columns:1fr; gap:3px }
