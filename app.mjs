@@ -2447,8 +2447,9 @@ function action(value) {
     });
     return;
   }
-  if (key === "toggleMusic") {
-    A.toggleMusic();
+  if (key === "toggleAudio" || key === "toggleMusic") {
+    if (key === "toggleAudio") A.toggleAllAudio();
+    else A.toggleMusic();
     if (ui.modal === "settings") drawDialog();
     render();
     return;
@@ -4444,11 +4445,13 @@ document.addEventListener("input", (e) => {
   if (input.dataset.audioVol) {
     const channel = input.dataset.audioVol;
     const wasOn = channel === "music" ? A.musicOn() : A.sfxOn();
+    const wasAny = A.anyAudioOn();
     const prefKey = channel === "music" ? "musicVolume" : "sfxVolume";
     A.setAudioPref(prefKey, input.value);
     const out = input.parentElement?.querySelector("output");
     if (out) out.textContent = input.value + "%";
     const nowOn = channel === "music" ? A.musicOn() : A.sfxOn();
+    const nowAny = A.anyAudioOn();
     if (wasOn !== nowOn) {
       const rowIcon = input.closest(".audio-row")?.querySelector(".ic");
       if (rowIcon) {
@@ -4456,20 +4459,20 @@ document.addEventListener("input", (e) => {
         tmp.innerHTML = icon(nowOn ? (channel === "music" ? "music" : "sound") : "soundOff", 16);
         if (tmp.firstElementChild) rowIcon.replaceWith(tmp.firstElementChild);
       }
-      if (channel === "music") {
-        const mBtn = screen.querySelector('[data-act="toggleMusic"]');
-        if (mBtn) {
-          mBtn.classList.toggle("is-muted", !nowOn);
-          mBtn.setAttribute("aria-pressed", String(nowOn));
-          const lbl = nowOn ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music");
-          mBtn.title = lbl;
-          if (mBtn.hasAttribute("aria-label")) mBtn.setAttribute("aria-label", lbl);
-          const btnIc = mBtn.querySelector(".ic");
-          if (btnIc) {
-            const tmp = document.createElement("span");
-            tmp.innerHTML = icon(nowOn ? "music" : "soundOff", mBtn.classList.contains("launch-music-btn") ? 16 : 20);
-            if (tmp.firstElementChild) btnIc.replaceWith(tmp.firstElementChild);
-          }
+    }
+    if (wasAny !== nowAny) {
+      const aBtn = screen.querySelector('[data-act="toggleAudio"]');
+      if (aBtn) {
+        aBtn.classList.toggle("is-muted", !nowAny);
+        aBtn.setAttribute("aria-pressed", String(nowAny));
+        const lbl = nowAny ? t("Отключить весь звук", "Mute all audio") : t("Включить звук", "Enable audio");
+        aBtn.title = lbl;
+        if (aBtn.hasAttribute("aria-label")) aBtn.setAttribute("aria-label", lbl);
+        const btnIc = aBtn.querySelector(".ic");
+        if (btnIc) {
+          const tmp = document.createElement("span");
+          tmp.innerHTML = icon(nowAny ? "sound" : "soundOff", aBtn.classList.contains("launch-music-btn") ? 16 : 20);
+          if (tmp.firstElementChild) btnIc.replaceWith(tmp.firstElementChild);
         }
       }
     }
@@ -4553,6 +4556,7 @@ document.addEventListener("change", (e) => {
       if (c.checked && !A.sfxOn()) A.toggleSfx();
       else A.setAudioPref("sfxEnabled", c.checked);
       if (c.checked) A.playSfx("click");
+      render();
       if (ui.modal === "settings") drawDialog();
     }
     return;

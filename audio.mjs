@@ -131,6 +131,10 @@ export function sfxOn() {
   return prefs.sfxEnabled && prefs.sfxVolume > 0;
 }
 
+export function anyAudioOn() {
+  return musicOn() || sfxOn();
+}
+
 loadAudioPrefs();
 
 // ---------- Music Engine (HTMLAudioElement, lazy-loaded per track) ----------
@@ -468,7 +472,31 @@ export function toggleSfx() {
   return sfxOn();
 }
 
+let lastUnmuted = null;
+
+export function toggleAllAudio() {
+  if (anyAudioOn()) {
+    lastUnmuted = { music: musicOn(), sfx: sfxOn() };
+    prefs.musicEnabled = false;
+    prefs.sfxEnabled = false;
+    saveAudioPrefs();
+    applyMusicPrefsLive();
+  } else {
+    const restoreMusic = lastUnmuted ? lastUnmuted.music : true;
+    const restoreSfx = lastUnmuted ? lastUnmuted.sfx : true;
+    prefs.musicEnabled = restoreMusic;
+    prefs.sfxEnabled = restoreSfx;
+    if (restoreMusic && prefs.musicVolume === 0) prefs.musicVolume = defaults.musicVolume;
+    if (restoreSfx && prefs.sfxVolume === 0) prefs.sfxVolume = defaults.sfxVolume;
+    lastUnmuted = null;
+    saveAudioPrefs();
+    applyMusicPrefsLive();
+  }
+  return anyAudioOn();
+}
+
 export function resetAudioPrefs() {
+  lastUnmuted = null;
   Object.assign(prefs, defaults);
   saveAudioPrefs();
   applyMusicPrefsLive();

@@ -87,15 +87,15 @@ export function home(g, opts = {}) {
     W.VERSION +
     '</span><div class="launch-tools">' +
     '<button type="button" class="launch-music-btn' +
-    (A.musicOn() ? "" : " is-muted") +
-    '" data-act="toggleMusic" aria-pressed="' +
-    A.musicOn() +
+    (A.anyAudioOn() ? "" : " is-muted") +
+    '" data-act="toggleAudio" aria-pressed="' +
+    A.anyAudioOn() +
     '" title="' +
-    esc(A.musicOn() ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music")) +
+    esc(A.anyAudioOn() ? t("Отключить весь звук", "Mute all audio") : t("Включить звук", "Enable audio")) +
     '">' +
-    icon(A.musicOn() ? "music" : "soundOff", 16) +
+    icon(A.anyAudioOn() ? "sound" : "soundOff", 16) +
     "<span>" +
-    t("Музыка", "Music") +
+    t("Звук", "Sound") +
     "</span></button>" +
     langs() +
     '</div></header><section class="launch-body"><div class="sigil" aria-hidden="true">' +
@@ -209,10 +209,10 @@ export function shell(g, ui, body) {
     ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
     ib("guide", t("Справочник", "Field guide"), "book") +
     ib(
-      "toggleMusic",
-      A.musicOn() ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music"),
-      A.musicOn() ? "music" : "soundOff",
-      "icon-btn" + (A.musicOn() ? "" : " is-muted"),
+      "toggleAudio",
+      A.anyAudioOn() ? t("Отключить весь звук", "Mute all audio") : t("Включить звук", "Enable audio"),
+      A.anyAudioOn() ? "sound" : "soundOff",
+      "icon-btn" + (A.anyAudioOn() ? "" : " is-muted"),
     ) +
     ib("pause", t("Меню игры", "Game menu"), "menu") +
     '</div></header><div class="statusbar"><div class="status-set">' +
