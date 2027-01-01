@@ -385,6 +385,7 @@ function close() {
     g.groupBattle.activePartyId = null;
     g.groupBattle.activeSlice = 0;
     W.pruneArmies(g);
+    persist();
   }
   ui.modal = null;
   if (dialog.open) dialog.close();
@@ -409,6 +410,16 @@ function close() {
     return;
   }
   syncTutorial();
+}
+function focusPreparedFighterForEdit() {
+  if (ui.modal !== "prepare") return false;
+  const activeId = g?.groupBattle?.activePartyId;
+  if (activeId == null || activeId !== g.selected) return false;
+  const prevArmy = g.selectedArmy;
+  W.chooseParty(g, activeId);
+  const parentArmy = W.armyOf(g, activeId);
+  if (parentArmy) ui.openArmies.add(parentArmy.id);
+  return prevArmy != null;
 }
 function modal(name) {
   ui.modal = name;
@@ -2871,6 +2882,8 @@ function action(value) {
       if (g.groupBattle) {
         g.groupBattle.activePartyId = null;
         g.groupBattle.activeSlice = 0;
+        W.pruneArmies(g);
+        persist();
         modal("groupBattle");
       } else {
         close();
@@ -3802,8 +3815,14 @@ function action(value) {
       return;
     case "hero":
       ui.heroId = Number(arg);
-      if (ui.modal === "prepare") navigation("heroes");
-      else if (ui.view === "map" && ui.heroesOpen && !ui.modal) syncHeroes();
+      if (ui.modal === "prepare") {
+        const switched = focusPreparedFighterForEdit();
+        navigation("heroes");
+        if (switched) {
+          persist();
+          updateMap(null, false);
+        }
+      } else if (ui.view === "map" && ui.heroesOpen && !ui.modal) syncHeroes();
       else render();
       showHero(screen);
       if (window.innerWidth < 760)
@@ -3811,9 +3830,16 @@ function action(value) {
           .querySelector(".hero-detail")
           ?.scrollIntoView({ behavior: "smooth" });
       return;
-    case "openRoster":
+    case "openRoster": {
+      const switched = focusPreparedFighterForEdit();
+      if (switched) ui.heroId = null;
       navigation("heroes");
+      if (switched) {
+        persist();
+        updateMap(null, false);
+      }
       return;
+    }
     case "heroOrder": {
       const team = W.crew(g),
         h = chosenHero(g, ui),
