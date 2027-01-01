@@ -992,18 +992,13 @@ function field(g, ui) {
       paveStones = W.roadCost(g, p),
       paved = W.hasRoad(g, p);
     const tPlan = isTower && tLv < 2 ? W.towerDepositPlan({ res: buildStock }, s) : null;
-    const tProgress =
+    const tRemainCost =
       isTower && tLv < 2
         ? Object.entries(W.TOWER_COST[1])
-            .map(([k, need]) => resName(k) + " " + (s.paid?.[k] || 0) + "/" + need)
+            .map(([k, need]) => [k, Math.max(0, need - (s.paid?.[k] || 0))])
+            .filter(([, rem]) => rem > 0)
+            .map(([k, rem]) => resName(k) + " " + (buildStock[k] || 0) + "/" + rem)
             .join(" · ")
-        : "";
-    const tGiveText =
-      tPlan && tPlan.totalGive > 0
-        ? Object.entries(tPlan.give)
-            .filter(([, v]) => v > 0)
-            .map(([k, v]) => "+" + v + " " + resName(k).toLowerCase())
-            .join(", ")
         : "";
     const towerBtn = !s
       ? action(
@@ -1026,11 +1021,7 @@ function field(g, ui) {
               r1 +
               " → " +
               r2 +
-              " · " +
-              tProgress +
-              (tGiveText
-                ? t(" · внесёте: ", " · deposit: ") + tGiveText
-                : t(" · можно заносить частями", " · partial deposits allowed")),
+              (tRemainCost ? " · " + tRemainCost : ""),
             hr(tPlan.hours),
           )
         : isTower
