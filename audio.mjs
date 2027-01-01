@@ -1,4 +1,4 @@
-import { t, icon } from "./ui.mjs";
+import { t, icon, btn } from "./ui.mjs";
 
 const AUDIO_KEY = "wayfarers.expedition.audio";
 const GAP_MS = 3500;
@@ -468,6 +468,13 @@ export function toggleSfx() {
   return sfxOn();
 }
 
+export function resetAudioPrefs() {
+  Object.assign(prefs, defaults);
+  saveAudioPrefs();
+  applyMusicPrefsLive();
+  return { ...prefs };
+}
+
 // ---------- Sample-based SFX Engine (Web Audio AudioBuffer + HTMLAudio fallback) ----------
 
 let sfxCtx = null;
@@ -632,6 +639,7 @@ export function audioControls() {
     '" ' +
     (prefs.sfxEnabled ? "" : "disabled") +
     "></div></div>" +
+    btn("resetAudio", t("Звук по умолчанию", "Reset audio"), "undo", "soft") +
     "</div>"
   );
 }

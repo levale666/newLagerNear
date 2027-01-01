@@ -2453,6 +2453,12 @@ function action(value) {
     render();
     return;
   }
+  if (key === "resetAudio") {
+    A.resetAudioPrefs();
+    render();
+    if (ui.modal === "settings") drawDialog();
+    return;
+  }
   if (key === "settingsTab") {
     ui.settingsTab = arg === "type" ? "type" : "main";
     drawDialog();
