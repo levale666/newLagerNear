@@ -2025,7 +2025,7 @@ export function townView(g, ui) {
     list = W.cities(g),
     s = list.find((c) => c.id === ui.cityId) || here || list[0],
     isLocal = !!(here && s && here.id === s.id && !W.isShadow(p)),
-    cost = W.buildCost(g),
+    cost = W.buildCost(g, W.actionActor(g, "build")),
     rec = recruitmentCost(g.heroes, p.id),
     rawTab = ui.townTab,
     hasRoutesTab = list.length >= 2,
