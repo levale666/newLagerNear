@@ -42,9 +42,30 @@ export const SFX_FILES = Object.values(SFX_MAP).flat();
 
 const defaults = {
   musicEnabled: true,
-  musicVolume: 35,
+  musicVolume: 50,
   sfxEnabled: true,
-  sfxVolume: 85,
+  sfxVolume: 50,
+};
+
+const SFX_GAIN = {
+  click: 0.35,
+  error: 0.5,
+  step: 0.55,
+  gather: 0.65,
+  deliver: 0.65,
+  build: 0.65,
+  day: 0.48,
+  sword: 0.6,
+  bow: 0.6,
+  magic: 0.5,
+  crit: 0.55,
+  miss: 0.55,
+  heal: 0.5,
+  swap: 0.55,
+  victory: 0.56,
+  defeat: 0.56,
+  forge: 0.62,
+  veil: 0.58,
 };
 
 const prefs = { ...defaults };
@@ -134,7 +155,7 @@ function targetMusicGain() {
   if (!prefs.musicEnabled || prefs.musicVolume <= 0 || suspended) return 0;
   // Keeps loudly mastered Suno tracks comfortable as background music while leaving headroom for SFX
   const x = prefs.musicVolume / 100;
-  return Math.max(0, Math.min(1, (x * x * 0.72 + x * 0.28) * 0.75));
+  return Math.max(0, Math.min(1, x * (0.35 + 0.65 * x) * 0.72));
 }
 
 function clearTimers() {
@@ -472,7 +493,7 @@ function ensureSfxContext() {
 function sfxGainValue() {
   if (!sfxOn()) return 0;
   const x = prefs.sfxVolume / 100;
-  return Math.max(0, Math.min(1, x * (0.45 + 0.55 * x)));
+  return Math.max(0, Math.min(1, x * (0.35 + 0.65 * x) * 0.42));
 }
 
 function resolveSfxKey(name, opts = {}) {
@@ -546,7 +567,7 @@ export function playSfx(name, opts = {}) {
   if (!hasBrowserAudio()) return false;
 
   const ctx = ensureSfxContext();
-  const gainScale = key === "click" ? 0.72 : 1.0;
+  const gainScale = SFX_GAIN[key] ?? 0.58;
   const finalVol = Math.max(0, Math.min(1, vol * gainScale));
 
   if (ctx && sfxBuffers.has(src)) {

@@ -906,7 +906,6 @@ function act(key, confirmed = false) {
   else if (key === "deliver") A.playSfx("deliver");
   else if (["build", "restoreRuins", "tower", "upgradeTower", "pave"].includes(key)) A.playSfx("build");
   else if (["scry", "seal", "offer", "rift", "enterVeil", "leaveVeil", "closeTear", "consecrate", "exit"].includes(key) || r.jump || r.collapsed || r.planeSwitch) A.playSfx("veil");
-  else A.playSfx("click");
   if (key === "build" || key === "restoreRuins") ui.cityId = W.siteAt(g)?.id;
   if (["build", "restoreRuins", "tower", "upgradeTower", "pave", "end"].includes(key)) ui.buildMenu = false;
   if (r.jump || r.collapsed) {
@@ -2413,9 +2412,6 @@ function changeAltarStrength(step) {
 
 function action(value) {
   const [key, arg, extra, extra2] = value.split(":");
-  if (!["world", "forge", "combat", "battleTarget", "toggleMusic", "settingsTab", "doJump", "doCityJump"].includes(key)) {
-    A.playSfx("click");
-  }
   if (key === "exportSave" && g) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([S.exportSave(g)], {type:"application/json"}));
@@ -2453,13 +2449,11 @@ function action(value) {
   }
   if (key === "toggleMusic") {
     A.toggleMusic();
-    A.playSfx("click");
     if (ui.modal === "settings") drawDialog();
     render();
     return;
   }
   if (key === "settingsTab") {
-    A.playSfx("click");
     ui.settingsTab = arg === "type" ? "type" : "main";
     drawDialog();
     dialog.querySelector(".dialog-body").scrollTop=0;
@@ -4031,10 +4025,7 @@ function action(value) {
         }
         persist();
         render();
-      } else {
-        A.playSfx("click");
-        if (Tut.isTutorial(g) || !updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
-      }
+      } else if (Tut.isTutorial(g) || !updateForgeSelection(dialog, g, ui.inventory, arg)) drawDialog();
       for (const [selector,left] of saved) {
         const row=dialog.querySelector(selector);
         if(row) row.scrollLeft=left;
@@ -4817,7 +4808,13 @@ document.addEventListener("pointermove", (e) => {
     d.drop?.classList.remove("insert-before","insert-after");
     const targetSel = d.type === "armyMember" ? ".army-member" : "[data-roster-row]";
     const cand = document.elementFromPoint(e.clientX,e.clientY)?.closest(targetSel);
-    d.drop = cand && cand.parentNode === d.entry.parentNode ? cand : null;
+    const srcKind = d.entry.dataset.rosterRow?.split(":")[0];
+    d.drop =
+      cand &&
+      cand.parentNode === d.entry.parentNode &&
+      (d.type === "armyMember" || cand.dataset.rosterRow?.split(":")[0] === srcKind)
+        ? cand
+        : null;
     const list = d.entry.closest(".map-side") || d.entry.parentElement, rect = list.getBoundingClientRect();
     if (e.clientY < rect.top+24) list.scrollTop -= 12;
     if (e.clientY > rect.bottom-24) list.scrollTop += 12;

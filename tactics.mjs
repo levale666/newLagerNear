@@ -48,41 +48,49 @@ export function companyList(g) {
   return list.concat([...ordered.values()]);
 }
 export function orderedArmyParties(g, army) {
-  const members = W.armyParties(g, army);
-  if (members.length <= 1) return members;
-  const rank = new Map(companyList(g).map((p, idx) => [p.id, idx]));
-  return members
-    .slice()
-    .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+  return W.armyParties(g, army);
 }
 export function reorderRoster(g, sourceKey, targetKey) {
-  const entries = rosterEntries(g);
-  const blocks = entries.map((e) =>
-    e.type === "army"
-      ? { key: "army:" + e.army.id, ids: orderedArmyParties(g, e.army).map((p) => p.id) }
-      : { key: "party:" + e.party.id, ids: [e.party.id] },
-  );
-  const from = blocks.findIndex((b) => b.key === sourceKey);
-  const to = blocks.findIndex((b) => b.key === targetKey);
-  if (from < 0 || to < 0 || from === to) return false;
-  const [moved] = blocks.splice(from, 1);
-  blocks.splice(to, 0, moved);
-  g.companyOrder = blocks.flatMap((b) => b.ids);
-  return true;
+  if (!sourceKey || !targetKey || sourceKey === targetKey) return false;
+  const [srcType, srcRaw] = String(sourceKey).split(":");
+  const [dstType, dstRaw] = String(targetKey).split(":");
+  if (srcType !== dstType) return false;
+  const srcId = Number(srcRaw),
+    dstId = Number(dstRaw);
+  if (srcType === "army") {
+    const list = W.playerArmies(g);
+    const from = list.findIndex((a) => a.id === srcId);
+    const to = list.findIndex((a) => a.id === dstId);
+    if (from < 0 || to < 0 || from === to) return false;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    return true;
+  }
+  if (srcType === "party") {
+    if (W.armyOf(g, srcId) || W.armyOf(g, dstId)) return false;
+    const order = companyList(g).map((p) => p.id);
+    const loose = order.filter((id) => !W.armyOf(g, id));
+    const from = loose.indexOf(srcId);
+    const to = loose.indexOf(dstId);
+    if (from < 0 || to < 0 || from === to) return false;
+    loose.splice(from, 1);
+    loose.splice(to, 0, srcId);
+    let i = 0;
+    g.companyOrder = order.map((id) => (W.armyOf(g, id) ? id : loose[i++]));
+    return true;
+  }
+  return false;
 }
 export function reorderArmyMember(g, armyId, sourceId, targetId) {
   const a = W.armyById(g, armyId);
   if (!a) return false;
-  const order = companyList(g).map((p) => p.id);
-  const memberSet = new Set(a.members);
-  const mem = order.filter((id) => memberSet.has(id));
+  const mem = a.members.slice();
   const from = mem.indexOf(sourceId),
     to = mem.indexOf(targetId);
   if (from < 0 || to < 0 || from === to) return false;
   mem.splice(from, 1);
   mem.splice(to, 0, sourceId);
-  let i = 0;
-  g.companyOrder = order.map((id) => (memberSet.has(id) ? mem[i++] : id));
+  a.members = mem;
   return true;
 }
 export function reorderCompany(g, sourceId, targetId) {
@@ -98,20 +106,11 @@ export function reorderCompany(g, sourceId, targetId) {
   );
 }
 export function rosterEntries(g) {
-  const list = companyList(g);
-  const seenArmies = new Set();
-  const entries = [];
-  for (const p of list) {
-    const a = W.armyOf(g, p.id);
-    if (a) {
-      if (seenArmies.has(a.id)) continue;
-      seenArmies.add(a.id);
-      entries.push({ type: "army", army: a });
-    } else {
-      entries.push({ type: "party", party: p });
-    }
-  }
-  return entries;
+  const armies = W.playerArmies(g).map((army) => ({ type: "army", army }));
+  const loose = companyList(g)
+    .filter((p) => !W.armyOf(g, p.id))
+    .map((party) => ({ type: "party", party }));
+  return armies.concat(loose);
 }
 function companyStats(g, p) {
   const team = ranks(g, p);

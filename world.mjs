@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18i";
+export const VERSION = "0.18j";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -472,10 +472,16 @@ export function formArmy(g, partyIds) {
   const usedNums = new Set(g.playerArmies.map((a) => a.number).filter((n) => n > 0));
   let num = 1;
   while (usedNums.has(num)) num++;
-  const army = { id: g.nextPlayerArmy++, number: num, members: ids };
+  const orderMap = new Map(
+    (Array.isArray(g.companyOrder) ? g.companyOrder : []).map((id, i) => [id, i]),
+  );
+  const orderedIds = orderMap.size
+    ? ids.slice().sort((a, b) => (orderMap.get(a) ?? 1e9) - (orderMap.get(b) ?? 1e9))
+    : ids;
+  const army = { id: g.nextPlayerArmy++, number: num, members: orderedIds };
   g.playerArmies.push(army);
   g.selectedArmy = army.id;
-  g.selected = ids[0];
+  g.selected = orderedIds[0];
   return done(
     g,
     "Сформирована " + armyName(army, "ru", g) + " (" + ids.length + " отр.).",
