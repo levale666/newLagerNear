@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18me";
+export const VERSION = "0.18mf";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1923,6 +1923,11 @@ export function actionActor(g, action, hours) {
   const members = army ? armyParties(g, army) : null;
   const p = army ? members[0] : party(g);
   if (!members || !p) return p;
+  if (action === "build" || action === "restoreRuins") {
+    return (
+      members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
+    );
+  }
   if (action === "tower" || action === "upgradeTower" || action === "pave") {
     return pickBuilder(members, hours, 23) || p;
   }
@@ -4093,15 +4098,11 @@ export function act(g, key) {
       );
     }
     case "build": {
-      const worker = members
-        ? members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
-        : p;
+      const worker = actionActor(g, "build") || p;
       return build(g, worker);
     }
     case "restoreRuins": {
-      const worker = members
-        ? members.find((q) => q.fatigue <= 23 && q.move >= Math.min(24, buildCost(g, q))) || p
-        : p;
+      const worker = actionActor(g, "restoreRuins") || p;
       return restoreRuins(g, worker);
     }
     case "tower": {

@@ -67,6 +67,8 @@ body {
 .talent-preview li + li { border-top:1px solid var(--line); padding-top:.5em }
 .status-set,.game-nav,.town-stock { flex-wrap:wrap }
 .map-side .town-stock { row-gap:5px }
+.action-card .cost { flex:0 0 auto; max-width:44%; min-width:0 }
+.cost small.cost-actor { max-width:104px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#b8d7e4 }
 @media(min-width:721px) {
   .statusbar { padding-right:0 }
 }

@@ -389,6 +389,7 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
             [
               "deliver",
               "build",
+              "restoreRuins",
               "tower",
               "upgradeTower",
               "pave",
@@ -417,15 +418,22 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
                   )
                 : W.debtDawns(actor, spent)
               : 0;
-          const leftPrefix =
+          const actorName =
             showLeft && army && !groupAct && actor && p && actor.id !== p.id
-              ? esc(W.partyName(actor, lang)) + " · "
+              ? W.partyName(actor, lang)
               : "";
           return (
             '<span class="cost">' +
             esc(meta) +
+            (actorName
+              ? '<small class="cost-actor" title="' +
+                esc(actorName) +
+                '">' +
+                esc(actorName) +
+                "</small>"
+              : "") +
             (showLeft
-              ? "<small>" + leftPrefix + t("ост. ", "left ") + hr(left) + "</small>"
+              ? "<small>" + t("ост. ", "left ") + hr(left) + "</small>"
               : "") +
             (dawns > 0
               ? '<small class="cost-debt">' +
@@ -1083,7 +1091,7 @@ function field(g, ui) {
                   "Восстановит 3 связанных поселения (ур. 8 / 6 / 6)",
                   "Restores 3 linked settlements (Lv. 8 / 6 / 6)",
                 ),
-            hr(W.buildCost(g)),
+            hr(W.buildCost(g, W.actionActor(g, "restoreRuins"))),
             "priority",
           )
         : !s || isTower
@@ -1096,7 +1104,7 @@ function field(g, ui) {
                 resName(k) +
                 (isTower ? t(" · уберёт башню", " · replaces tower") : "") +
                 (W.veilTotal(g) > 0 ? t(" · может привлечь врага", " · may draw a foe") : ""),
-              hr(W.buildCost(g)),
+              hr(W.buildCost(g, W.actionActor(g, "build"))),
             )
           : "") +
       towerBtn +
@@ -1124,7 +1132,7 @@ function field(g, ui) {
                 "Восстановит 3 связанных поселения (ур. 8 / 6 / 6)",
                 "Restores 3 linked settlements (Lv. 8 / 6 / 6)",
               ),
-          hr(W.buildCost(g)),
+          hr(W.buildCost(g, W.actionActor(g, "restoreRuins"))),
           "priority",
         )
       : "";
