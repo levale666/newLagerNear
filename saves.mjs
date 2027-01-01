@@ -287,15 +287,19 @@ function unpackGame(raw) {
 async function compressRecord(text) {
   const utf8 = new TextEncoder().encode(text);
   if (!canGzip()) return { codec: "json", data: text, bytes: utf8.byteLength, raw: utf8.byteLength };
-  const cs = new CompressionStream("gzip");
-  const writer = cs.writable.getWriter();
-  const readPromise = new Response(cs.readable).arrayBuffer();
-  const writePromise = writer.write(utf8).then(() => writer.close());
-  readPromise.catch(() => {});
-  writePromise.catch(() => {});
-  const [buf] = await Promise.all([readPromise, writePromise]);
-  const data = new Uint8Array(buf);
-  return { codec: "gzip", data, bytes: data.byteLength, raw: utf8.byteLength };
+  try {
+    const cs = new CompressionStream("gzip");
+    const writer = cs.writable.getWriter();
+    const readPromise = new Response(cs.readable).arrayBuffer();
+    const writePromise = writer.write(utf8).then(() => writer.close());
+    readPromise.catch(() => {});
+    writePromise.catch(() => {});
+    const [buf] = await Promise.all([readPromise, writePromise]);
+    const data = new Uint8Array(buf);
+    return { codec: "gzip", data, bytes: data.byteLength, raw: utf8.byteLength };
+  } catch {
+    return { codec: "json", data: text, bytes: utf8.byteLength, raw: utf8.byteLength };
+  }
 }
 
 async function decompressRecord(rec) {
@@ -532,21 +536,30 @@ function flushIdbNow() {
         if (err?.tabConflict) {
           markStaleTab();
         } else if (hasNow && hasPrev) {
-          cache.previous = null;
-          storedBytes.previous = 0;
-          rawBytes.previous = 0;
-          reportStorageError("previous", err);
-          try {
-            const res = await idbPutCheckedNow(idb, knownRev, [
-              ["now", nowRec ? { codec: nowRec.codec, data: nowRec.data } : null],
-            ]);
-            commitRev(res.rev);
-            storedBytes.now = nowRec ? nowRec.bytes : 0;
-            rawBytes.now = nowRec ? nowRec.raw : 0;
-            lastStorageError = null;
-          } catch (err2) {
-            if (err2?.tabConflict) markStaleTab();
-            else reportStorageError("now", err2);
+          const nowPayload =
+            nowStr === null
+              ? null
+              : nowRec
+                ? { codec: nowRec.codec, data: nowRec.data }
+                : undefined;
+          if (nowPayload === undefined) {
+            // Preparing "now" failed before write: never send null (which deletes "now")!
+            reportStorageError("now", err);
+          } else {
+            cache.previous = null;
+            storedBytes.previous = 0;
+            rawBytes.previous = 0;
+            reportStorageError("previous", err);
+            try {
+              const res = await idbPutCheckedNow(idb, knownRev, [["now", nowPayload]]);
+              commitRev(res.rev);
+              storedBytes.now = nowRec ? nowRec.bytes : 0;
+              rawBytes.now = nowRec ? nowRec.raw : 0;
+              lastStorageError = null;
+            } catch (err2) {
+              if (err2?.tabConflict) markStaleTab();
+              else reportStorageError("now", err2);
+            }
           }
         } else if (hasPrev) {
           cache.previous = null;

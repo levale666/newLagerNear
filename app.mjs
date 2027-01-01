@@ -4547,13 +4547,15 @@ document.addEventListener("change", (e) => {
     return;
   }
   if (k === "musicEnabled" || k === "sfxEnabled") {
-    A.setAudioPref(k, c.checked);
-    const volType = k === "musicEnabled" ? "music" : "sfx";
-    const slider = dialog.querySelector('[data-audio-vol="' + volType + '"]');
-    if (slider) slider.disabled = !c.checked;
-    if (k === "sfxEnabled" && c.checked) A.playSfx("click");
     if (k === "musicEnabled") {
+      if (c.checked && !A.musicOn()) A.toggleMusic();
+      else A.setAudioPref("musicEnabled", c.checked);
       render();
+      if (ui.modal === "settings") drawDialog();
+    } else {
+      if (c.checked && !A.sfxOn()) A.toggleSfx();
+      else A.setAudioPref("sfxEnabled", c.checked);
+      if (c.checked) A.playSfx("click");
       if (ui.modal === "settings") drawDialog();
     }
     return;
