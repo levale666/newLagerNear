@@ -546,8 +546,9 @@ h3 {
   width: 15px;
 }
 .statusbar {
-  min-height: 52px;
+  min-height: 54px;
   justify-content: space-between;
+  padding: 0 0 0 clamp(16px, 3.35vw, 64px);
   background: #192628;
 }
 .status-set {
@@ -563,11 +564,11 @@ h3 {
 }
 .status-set > b,
 .status-set .ic,
-.day-actions > .icon-btn {
-  color: var(--gold);
-}
-.day-actions > .icon-btn {
-  border: 0;
+.day-actions {
+  width: clamp(300px, 26vw, 405px);
+  padding: 0 19px;
+  flex: none;
+  box-sizing: border-box;
 }
 .day-btn,
 .primary {
@@ -577,9 +578,11 @@ h3 {
   padding: 10px 16px;
 }
 .day-btn {
-  font-size: calc(0.94rem * var(--type, 1));
-  padding: 9px 14px;
-  gap: 7px;
+  width: 100%;
+  justify-content: center;
+  font-size: calc(0.98rem * var(--type, 1));
+  padding: 10px 16px;
+  gap: 8px;
 }
 .soft,
 .danger,
@@ -1720,6 +1723,10 @@ summary {
   .map-side {
     padding: 12px;
   }
+  .day-actions {
+    width: 285px;
+    padding: 0 12px;
+  }
   .gamehead .wordmark > span {
     font-size: calc(0.95rem * var(--type, 1));
   }
@@ -1866,11 +1873,14 @@ summary {
     width: 14px;
   }
   .day-actions {
+    width: auto;
+    padding: 0;
     gap: 2px;
   }
   .day-btn {
+    width: auto;
     font-size: calc(0.82rem * var(--type, 1));
-    padding: 7px;
+    padding: 7px 10px;
   }
   .day-btn .ic {
     display: none;

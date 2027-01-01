@@ -206,16 +206,14 @@ export function shell(g, ui, body) {
       );
     })() +
     '</nav><div class="game-tools">' +
+    ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
+    ib("guide", t("Справочник", "Field guide"), "book") +
     ib(
       "toggleMusic",
       A.musicOn() ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music"),
       A.musicOn() ? "music" : "soundOff",
       "icon-btn" + (A.musicOn() ? "" : " is-muted"),
     ) +
-    ib("guide", t("Справочник", "Field guide"), "book") +
-    (battle
-      ? ib("log", t("Журнал экспедиции", "Expedition log"), "journal")
-      : "") +
     ib("pause", t("Меню игры", "Game menu"), "menu") +
     '</div></header><div class="statusbar"><div class="status-set">' +
     (W.ensureEpochState(g) === 3
@@ -276,7 +274,6 @@ export function shell(g, ui, body) {
           : "")
       : "") +
     '</div><div class="day-actions">' +
-    ib("log", t("Журнал экспедиции", "Expedition log"), "journal") +
     (() => {
       const limiting = army
         ? W.armyParties(g, army).reduce((best, q) => {
