@@ -392,6 +392,8 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
               "tower",
               "upgradeTower",
               "pave",
+              "destroyTear",
+              "closeTear",
               "camp",
               "recover",
               "gather",
@@ -404,7 +406,8 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
           const army = showLeft ? W.activeArmy(g) : null;
           const groupAct =
             army && ["deliver", "camp", "recover", "gather"].includes(id);
-          const baseMove = groupAct ? W.armyMoveHours(g, army) : p?.move || 0;
+          const actor = showLeft && !groupAct ? W.actionActor(g, id, spent) : p;
+          const baseMove = groupAct ? W.armyMoveHours(g, army) : actor?.move || 0;
           const left = showLeft ? baseMove - spent : 0;
           const dawns =
             showLeft && left < 0 && !["camp", "recover"].includes(id)
@@ -412,13 +415,17 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
                 ? Math.max(
                     ...W.armyParties(g, army).map((q) => W.debtDawns(q, spent)),
                   )
-                : W.debtDawns(p, spent)
+                : W.debtDawns(actor, spent)
               : 0;
+          const leftPrefix =
+            showLeft && army && !groupAct && actor && p && actor.id !== p.id
+              ? esc(W.partyName(actor, lang)) + " · "
+              : "";
           return (
             '<span class="cost">' +
             esc(meta) +
             (showLeft
-              ? "<small>" + t("ост. ", "left ") + hr(left) + "</small>"
+              ? "<small>" + leftPrefix + t("ост. ", "left ") + hr(left) + "</small>"
               : "") +
             (dawns > 0
               ? '<small class="cost-debt">' +
@@ -1598,7 +1605,7 @@ export function mapView(g, ui, overlay = "") {
           return (
             '<section class="foreign-city-card tower-upgrade-card">' +
             '<div class="tw-head"><b>' +
-            t("Дозорная башня I → II", "Watchtower I → II") +
+            t("Дозорная башня I → II · Внесено", "Watchtower I → II · Deposited") +
             "</b><small>" +
             t("Обзор ", "Vision ") +
             r1 +

@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18md";
+export const VERSION = "0.18me";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -1917,6 +1917,28 @@ function checkBuilderPool(pool, hours, maxFatigue = 23) {
   if (pool.every((q) => q.fatigue > maxFatigue)) return "fatigue";
   if (!pool.some((q) => q.fatigue <= maxFatigue && q.move >= hours)) return "time";
   return null;
+}
+export function actionActor(g, action, hours) {
+  const army = activeArmy(g);
+  const members = army ? armyParties(g, army) : null;
+  const p = army ? members[0] : party(g);
+  if (!members || !p) return p;
+  if (action === "tower" || action === "upgradeTower" || action === "pave") {
+    return pickBuilder(members, hours, 23) || p;
+  }
+  if (action === "destroyTear") {
+    const bearers = members.filter((q) =>
+      crew(g, q.id).some((h) => heroAlive(h) && !!h.weapon?.sacred),
+    );
+    return pickBuilder(bearers, hours, 23) || bearers[0] || p;
+  }
+  if (action === "closeTear") {
+    const bearers = members.filter((q) =>
+      crew(g, q.id).some((h) => heroAlive(h) && (h.demonBlood || 0) > 0),
+    );
+    return pickBuilder(bearers, hours, 23) || bearers[0] || p;
+  }
+  return p;
 }
 export function can(g, action, target) {
   const army = activeArmy(g),
@@ -4049,10 +4071,7 @@ export function act(g, key) {
       );
     }
     case "destroyTear": {
-      const bearers = (members || [p]).filter((q) =>
-        crew(g, q.id).some((h) => heroAlive(h) && !!h.weapon?.sacred),
-      );
-      const worker = members ? pickBuilder(bearers, 4, 23) || bearers[0] || p : p;
+      const worker = actionActor(g, "destroyTear", 4) || p;
       spend(worker, 4);
       g.sites = g.sites.filter((o) => o !== s);
       return done(
@@ -4063,10 +4082,7 @@ export function act(g, key) {
       );
     }
     case "closeTear": {
-      const bearers = (members || [p]).filter((q) =>
-        crew(g, q.id).some((h) => heroAlive(h) && (h.demonBlood || 0) > 0),
-      );
-      const worker = members ? pickBuilder(bearers, 4, 23) || bearers[0] || p : p;
+      const worker = actionActor(g, "closeTear", 4) || p;
       spend(worker, 4);
       s.ttl = 3;
       return done(
@@ -4090,7 +4106,7 @@ export function act(g, key) {
     }
     case "tower": {
       const pool = members || [p];
-      const worker = members ? pickBuilder(members, TOWER_HOURS[0], 23) || p : p;
+      const worker = actionActor(g, "tower", TOWER_HOURS[0]) || p;
       takeFromPool(pool, TOWER_COST[0]);
       spend(worker, TOWER_HOURS[0]);
       const tSite = { id: g.nextSite++, type: "tower", level: 1, x: p.x, y: p.y };
@@ -4107,7 +4123,7 @@ export function act(g, key) {
       const pool = members || [p];
       const stock = members ? constructionStock(g) : p.res;
       const plan = towerDepositPlan({ res: stock }, s);
-      const worker = members ? pickBuilder(members, plan.hours, 23) || p : p;
+      const worker = actionActor(g, "upgradeTower", plan.hours) || p;
       if (!s.paid) s.paid = { stones: 0, wood: 0, gems: 0 };
       const items = [];
       takeFromPool(pool, plan.give);
@@ -4143,7 +4159,7 @@ export function act(g, key) {
     }
     case "pave": {
       const pool = members || [p];
-      const worker = members ? pickBuilder(members, PAVE_HOURS, 23) || p : p;
+      const worker = actionActor(g, "pave", PAVE_HOURS) || p;
       const stones = roadCost(g, p);
       takeFromPool(pool, { stones });
       spend(worker, PAVE_HOURS);
