@@ -363,6 +363,10 @@ export function setMusicSuspended(flag) {
   if (suspended) {
     clearTimers();
     stopFade();
+    if (fadingOut) {
+      disposeAudio(fadingOut);
+      fadingOut = null;
+    }
     if (activeAudio && !activeAudio.paused) {
       try {
         activeAudio.pause();
@@ -421,17 +425,24 @@ export function setAudioPref(key, value) {
 }
 
 export function toggleMusic() {
-  setAudioPref("musicEnabled", !prefs.musicEnabled);
-  if (prefs.musicEnabled && prefs.musicVolume === 0) {
-    setAudioPref("musicVolume", defaults.musicVolume);
+  if (musicOn()) {
+    setAudioPref("musicEnabled", false);
+  } else {
+    prefs.musicEnabled = true;
+    if (prefs.musicVolume === 0) prefs.musicVolume = defaults.musicVolume;
+    saveAudioPrefs();
+    applyMusicPrefsLive();
   }
   return musicOn();
 }
 
 export function toggleSfx() {
-  setAudioPref("sfxEnabled", !prefs.sfxEnabled);
-  if (prefs.sfxEnabled && prefs.sfxVolume === 0) {
-    setAudioPref("sfxVolume", defaults.sfxVolume);
+  if (sfxOn()) {
+    setAudioPref("sfxEnabled", false);
+  } else {
+    prefs.sfxEnabled = true;
+    if (prefs.sfxVolume === 0) prefs.sfxVolume = defaults.sfxVolume;
+    saveAudioPrefs();
   }
   return sfxOn();
 }

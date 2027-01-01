@@ -373,7 +373,10 @@ function idbPutCheckedNow(db, expectedKnownRev, entries) {
         } catch {}
         return;
       }
-      committedRev = Math.max(expectedKnownRev, existingRev) + 1;
+      const hasNowEntry = entries.some(([k]) => k === "now");
+      committedRev = hasNowEntry
+        ? Math.max(expectedKnownRev, existingRev) + 1
+        : Math.max(expectedKnownRev, existingRev);
       for (const [k, v] of entries) {
         if (v === null) store.delete(k);
         else if (k === "now") store.put({ ...v, rev: committedRev }, k);
@@ -488,48 +491,89 @@ function flushIdbNow() {
     idbFlushTimer = 0;
   }
   if (storageMode !== "idb" || !idb || !pendingIdb.size) return idbQueue;
-  const batch = [...pendingIdb.entries()];
+  const batchMap = new Map(pendingIdb.entries());
   pendingIdb.clear();
-  // Write each slot in its own transaction so a failure on previous/tutorial
-  // never aborts saving the active expedition ("now").
+  // Write now + previous together in one rev-checked transaction so two tabs can
+  // never mix checkpoints; fall back to saving now alone if previous storage fails.
   idbQueue = idbQueue.then(async () => {
-    for (const [slot, entry] of batch) {
-      const packedStr = typeof entry === "object" && entry !== null ? entry.text : entry;
-      if (slot !== "tutorial" && isStaleTab()) continue;
+    const unwrap = (entry) =>
+      typeof entry === "object" && entry !== null ? entry.text : entry;
+    const hasNow = batchMap.has("now");
+    const hasPrev = batchMap.has("previous");
+    const hasTut = batchMap.has("tutorial");
+
+    if ((hasNow || hasPrev) && !isStaleTab()) {
+      const nowStr = hasNow ? unwrap(batchMap.get("now")) : undefined;
+      const prevStr = hasPrev ? unwrap(batchMap.get("previous")) : undefined;
+      let nowRec = null;
+      let prevRec = null;
       try {
-        if (packedStr === null) {
-          if (slot === "now") {
-            const res = await idbPutCheckedNow(idb, knownRev, [["now", null]]);
-            commitRev(res.rev);
-          } else {
-            await idbPutMany(idb, [[slot, null]]);
-          }
-          storedBytes[slot] = 0;
-          rawBytes[slot] = 0;
-        } else {
-          const rec = await compressRecord(packedStr);
-          const payload = { codec: rec.codec, data: rec.data };
-          if (slot === "now") {
-            const res = await idbPutCheckedNow(idb, knownRev, [["now", payload]]);
-            commitRev(res.rev);
-          } else {
-            await idbPutMany(idb, [[slot, payload]]);
-          }
-          storedBytes[slot] = rec.bytes;
-          rawBytes[slot] = rec.raw;
+        if (hasNow && nowStr !== null) nowRec = await compressRecord(nowStr);
+        if (hasPrev && prevStr !== null) prevRec = await compressRecord(prevStr);
+        const entries = [];
+        if (hasNow) {
+          entries.push(["now", nowRec ? { codec: nowRec.codec, data: nowRec.data } : null]);
         }
-        if (slot === "now") lastStorageError = null;
+        if (hasPrev) {
+          entries.push(["previous", prevRec ? { codec: prevRec.codec, data: prevRec.data } : null]);
+        }
+        const res = await idbPutCheckedNow(idb, knownRev, entries);
+        if (hasNow) {
+          commitRev(res.rev);
+          storedBytes.now = nowRec ? nowRec.bytes : 0;
+          rawBytes.now = nowRec ? nowRec.raw : 0;
+          lastStorageError = null;
+        }
+        if (hasPrev) {
+          storedBytes.previous = prevRec ? prevRec.bytes : 0;
+          rawBytes.previous = prevRec ? prevRec.raw : 0;
+        }
       } catch (err) {
         if (err?.tabConflict) {
           markStaleTab();
-          continue;
-        }
-        if (slot === "previous") {
+        } else if (hasNow && hasPrev) {
           cache.previous = null;
           storedBytes.previous = 0;
           rawBytes.previous = 0;
+          reportStorageError("previous", err);
+          try {
+            const res = await idbPutCheckedNow(idb, knownRev, [
+              ["now", nowRec ? { codec: nowRec.codec, data: nowRec.data } : null],
+            ]);
+            commitRev(res.rev);
+            storedBytes.now = nowRec ? nowRec.bytes : 0;
+            rawBytes.now = nowRec ? nowRec.raw : 0;
+            lastStorageError = null;
+          } catch (err2) {
+            if (err2?.tabConflict) markStaleTab();
+            else reportStorageError("now", err2);
+          }
+        } else if (hasPrev) {
+          cache.previous = null;
+          storedBytes.previous = 0;
+          rawBytes.previous = 0;
+          reportStorageError("previous", err);
+        } else {
+          reportStorageError("now", err);
         }
-        reportStorageError(slot, err);
+      }
+    }
+
+    if (hasTut) {
+      const tutStr = unwrap(batchMap.get("tutorial"));
+      try {
+        if (tutStr === null) {
+          await idbPutMany(idb, [["tutorial", null]]);
+          storedBytes.tutorial = 0;
+          rawBytes.tutorial = 0;
+        } else {
+          const rec = await compressRecord(tutStr);
+          await idbPutMany(idb, [["tutorial", { codec: rec.codec, data: rec.data }]]);
+          storedBytes.tutorial = rec.bytes;
+          rawBytes.tutorial = rec.raw;
+        }
+      } catch (err) {
+        reportStorageError("tutorial", err);
       }
     }
   });
@@ -702,29 +746,32 @@ export function decode(text, external = false) {
     }
     g.size ??= SIZE;
     if (!external) {
-      const cleanName = (s, max = 36) =>
-        String(s || "")
-          .replace(/[<>\x00-\x1f\x7f]/g, "")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, max);
+      const scrubTree = (node) => {
+        if (typeof node === "string") {
+          return /[<>\x00-\x1f\x7f]/.test(node)
+            ? node.replace(/[<>\x00-\x1f\x7f]/g, "")
+            : node;
+        }
+        if (Array.isArray(node)) {
+          for (let i = 0; i < node.length; i++) {
+            const v = node[i];
+            if (typeof v === "string") {
+              if (/[<>\x00-\x1f\x7f]/.test(v)) node[i] = v.replace(/[<>\x00-\x1f\x7f]/g, "");
+            } else if (v && typeof v === "object") scrubTree(v);
+          }
+        } else if (node && typeof node === "object") {
+          for (const k of Object.keys(node)) {
+            const v = node[k];
+            if (typeof v === "string") {
+              if (/[<>\x00-\x1f\x7f]/.test(v)) node[k] = v.replace(/[<>\x00-\x1f\x7f]/g, "");
+            } else if (v && typeof v === "object") scrubTree(v);
+          }
+        }
+      };
+      scrubTree(g);
       for (const h of g.heroes || []) {
-        if (typeof h.name === "string" && /[<>\x00-\x1f\x7f]/.test(h.name)) {
-          h.name = cleanName(h.name, 32) || "Hero";
-        }
-        if (typeof h.surname === "string" && /[<>\x00-\x1f\x7f]/.test(h.surname)) {
-          h.surname = cleanName(h.surname, 32) || "Wayfarer";
-        }
-      }
-      for (const p of g.parties || []) {
-        if (typeof p.name === "string" && /[<>\x00-\x1f\x7f]/.test(p.name)) {
-          p.name = cleanName(p.name, 28);
-        }
-      }
-      for (const a of g.playerArmies || []) {
-        if (typeof a.name === "string" && /[<>\x00-\x1f\x7f]/.test(a.name)) {
-          a.name = cleanName(a.name, 36);
-        }
+        if (typeof h.name === "string") h.name = h.name.replace(/\s+/g, " ").trim().slice(0, 32) || "Hero";
+        if (typeof h.surname === "string") h.surname = h.surname.replace(/\s+/g, " ").trim().slice(0, 32) || "Wayfarer";
       }
     }
     g.schemaVersion = SCHEMA;

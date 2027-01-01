@@ -2413,7 +2413,7 @@ function changeAltarStrength(step) {
 
 function action(value) {
   const [key, arg, extra, extra2] = value.split(":");
-  if (!["world", "forge", "combat", "battleTarget", "toggleMusic", "settingsTab"].includes(key)) {
+  if (!["world", "forge", "combat", "battleTarget", "toggleMusic", "settingsTab", "doJump", "doCityJump"].includes(key)) {
     A.playSfx("click");
   }
   if (key === "exportSave" && g) {
@@ -3095,7 +3095,11 @@ function action(value) {
         key === "doCityJump"
           ? W.castCityWaygate(g, target)
           : W.jumpWorld(g, target, false);
-      if (!showResult(r)) return;
+      if (!showResult(r)) {
+        A.playSfx("error");
+        return;
+      }
+      A.playSfx("veil");
       ui.lastJump = {
         looped: !!r.looped,
         landing: r.landing || "random",
@@ -4442,10 +4446,36 @@ document.addEventListener("input", (e) => {
   }
   if (input.dataset.audioVol) {
     const channel = input.dataset.audioVol;
+    const wasOn = channel === "music" ? A.musicOn() : A.sfxOn();
     const prefKey = channel === "music" ? "musicVolume" : "sfxVolume";
     A.setAudioPref(prefKey, input.value);
     const out = input.parentElement?.querySelector("output");
     if (out) out.textContent = input.value + "%";
+    const nowOn = channel === "music" ? A.musicOn() : A.sfxOn();
+    if (wasOn !== nowOn) {
+      const rowIcon = input.closest(".audio-row")?.querySelector(".ic");
+      if (rowIcon) {
+        const tmp = document.createElement("span");
+        tmp.innerHTML = icon(nowOn ? (channel === "music" ? "music" : "sound") : "soundOff", 16);
+        if (tmp.firstElementChild) rowIcon.replaceWith(tmp.firstElementChild);
+      }
+      if (channel === "music") {
+        const mBtn = screen.querySelector('[data-act="toggleMusic"]');
+        if (mBtn) {
+          mBtn.classList.toggle("is-muted", !nowOn);
+          mBtn.setAttribute("aria-pressed", String(nowOn));
+          const lbl = nowOn ? t("Отключить музыку", "Mute music") : t("Включить музыку", "Enable music");
+          mBtn.title = lbl;
+          if (mBtn.hasAttribute("aria-label")) mBtn.setAttribute("aria-label", lbl);
+          const btnIc = mBtn.querySelector(".ic");
+          if (btnIc) {
+            const tmp = document.createElement("span");
+            tmp.innerHTML = icon(nowOn ? "music" : "soundOff", mBtn.classList.contains("launch-music-btn") ? 16 : 20);
+            if (tmp.firstElementChild) btnIc.replaceWith(tmp.firstElementChild);
+          }
+        }
+      }
+    }
     if (channel === "sfx") A.playSfx("click");
     return;
   }
