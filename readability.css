@@ -13,7 +13,15 @@ body {
 .map-side,.tile-card,.company-entry,.dialog-body { overflow-wrap:anywhere }
 #overlay:is([data-view="dawn"],[data-view="log"]) { width:min(960px,calc(100vw - 24px)) }
 #overlay[data-view="rebirth"] { width:min(760px,calc(100vw - 24px)) }
-#overlay[data-view="settings"] .tabs { flex-wrap:wrap }
+#overlay[data-view="settings"] { width:min(580px,calc(100vw - 24px)); max-height:min(94dvh,960px) }
+#overlay[data-view="settings"] .dialog-body { padding:14px 20px 18px }
+#overlay[data-view="settings"] .tabs { flex-wrap:wrap; margin-bottom:10px }
+#overlay[data-view="settings"] .audio-settings { gap:8px; margin-bottom:10px; padding:9px 12px }
+#overlay[data-view="settings"] .pause-option { padding:6px 0 8px }
+#overlay[data-view="settings"] .scale-row { margin:8px 0 }
+#overlay[data-view="settings"] .land-warning { padding:8px 0; margin:4px 0 }
+#overlay[data-view="settings"] .land-warning output { flex:none; white-space:nowrap; margin-left:auto }
+#overlay[data-view="settings"] .dialog-body > p { margin:0 0 10px }
 .scale-row {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
