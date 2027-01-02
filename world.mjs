@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18o";
+export const VERSION = "0.18oa";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -3710,18 +3710,8 @@ export function jumpWorld(
   ensureDarkState(g);
   const perPartyCost = DARK_COSTS.cityWaygate.essence;
   const units = classifyJumpUnits(g, p?.id, actArmy?.id ?? null);
-  const targetHasOwnCities =
-    mode === "loop" &&
-    (g.worldSnapshots?.[targetIdx]?.sites || []).some(
-      (o) => o.type === "city" && !(o.factionId > 0) && (o.humans || 0) > 0,
-    );
-  const activatorUnit = units.find((u) => u.isActivator) || null;
-  if (viaCity) {
-    const minEssence =
-      targetHasOwnCities && activatorUnit?.kind === "city"
-        ? activatorUnit.members.length * perPartyCost
-        : perPartyCost;
-    if ((g.darkEssence || 0) < minEssence) return refusal("essence");
+  if (viaCity && (g.darkEssence || 0) < perPartyCost) {
+    return refusal("essence");
   }
   if (!alreadySpent) spend(actor, 4);
   if (g.tournament) g.tournament = null;
@@ -3774,16 +3764,27 @@ export function jumpWorld(
       .sort((a, b) => (a.isActivator ? -1 : b.isActivator ? 1 : 0));
     if (largePool.length > 0) {
       for (const u of cityUnits) {
-        const cost = u.members.length * perPartyCost;
-        if (availEss >= cost) {
+        const affordable = Math.min(
+          u.members.length,
+          Math.floor(availEss / perPartyCost),
+        );
+        if (affordable > 0) {
+          const cost = affordable * perPartyCost;
           availEss -= cost;
           essenceSpent += cost;
           const dest = pickLargeCity(g, largePool);
-          for (const q of u.members) {
+          for (let i = 0; i < affordable; i++) {
+            const q = u.members[i];
             q.x = dest.x;
             q.y = dest.y;
             reveal(g, q);
             cityCount++;
+          }
+          for (let i = affordable; i < u.members.length; i++) {
+            const q = u.members[i];
+            Object.assign(q, freeLand(g));
+            reveal(g, q);
+            scatterCount++;
           }
         } else {
           for (const q of u.members) {
