@@ -401,6 +401,7 @@ export function action(g, id, title, ic, desc, meta = "", sty = "") {
               "gather",
               "recruit",
               "scry",
+              "exit",
               "seal",
               "rift",
               "offer",
@@ -2832,6 +2833,14 @@ export function ghostRules(guide = false, showRisk = true) {
   );
   return '<ul class="ghost-rules">' + items.map(item => '<li>' + item + '</li>').join("") + '</ul>';
 }
+export function waygateGovernorNotice(g) {
+  const govCount = W.cities(g).reduce((n, c) => n + W.governorsOf(c).length, 0);
+  if (!govCount) return "";
+  return t(
+    "Герои-управленцы в городах (" + govCount + ") останутся в этом мире.",
+    "Town governors (" + govCount + ") will remain in this world.",
+  );
+}
 export function waveOneForecastBox(g, atCity) {
   if (!g || !atCity) return "";
   const p = W.party(g);
@@ -3325,9 +3334,6 @@ export function magicView(g, ui = {}) {
       ? 'army "' + esc(W.armyName(activeA, "en", g)) + '" (' + activeList.length + " companies)"
       : 'company "' + esc(W.partyName(p, "en")) + '"';
     const otherCities = W.cities(g).filter((c) => !atCity || c.id !== atCity.id);
-    const allInCity =
-      inOwnCity &&
-      g.parties.every((q) => !q.plane && q.x === atCity.x && q.y === atCity.y && !W.blockingEnemy(g, q));
 
     magicBody =
       worldReputationBanner(g, true) +
@@ -3500,20 +3506,17 @@ export function magicView(g, ui = {}) {
       '</h3><span class="dm-cost">' +
       dc.cityWaygate.essence +
       " " +
-      t("Эсс.", "Ess.") +
+      t("Эсс./отр.", "Ess./co.") +
       "</span></div><p>" +
       t(
-        "Открывает переход в любой сохранённый или новый мир прямо из города. Совет: соберите все отряды в этот город, чтобы при возвращении в открытый мир все вышли вместе у Врат исхода.",
-        "Opens passage to any paused or new world directly from the city. Tip: gather all companies into this city so returning to a visited world lands everyone together at the Waygate.",
+        "Открывает переход в любой сохранённый или новый мир прямо из города. Отряды в своих городах выходят в крупных городах цели (" +
+          dc.cityWaygate.essence +
+          " Эсс./отряд), стоящие на Вратах — у Врат, остальные и отряды из Пелены выбрасываются на поверхность.",
+        "Opens passage to any paused or new world directly from a town. Companies in your towns arrive in large target towns (" +
+          dc.cityWaygate.essence +
+          " Ess./company), those at the Waygate land at the Waygate, and others (including the Veil) scatter onto land.",
       ) +
       "</p>" +
-      '<small class="dm-sub-status">' +
-      (inOwnCity
-        ? allInCity
-          ? t("✓ Все отряды в этом городе — высадка в открытый мир будет у Врат.", "✓ All companies gathered here — return jump lands at the Waygate.")
-          : t("⚠ Не все отряды в этом городе — при возвращении отряды разбросает случайно.", "⚠ Not all companies are here — returning will scatter companies randomly.")
-        : "") +
-      "</small>" +
       btn(
         "darkSpell:cityWaygate",
         t("Открыть Врата из города", "Open City Waygate"),

@@ -91,7 +91,7 @@ export {
   defaultPoliticalCam,
   drawPoliticalMap,
 };
-export const VERSION = "0.18nb";
+export const VERSION = "0.18o";
 export const SCHEMA = 6;
 export const SIZE = 100;
 export const MAX_WAVES = 3;
@@ -926,15 +926,19 @@ function landscape(g, base) {
   });
 }
 function freeLand(g, first = false) {
+  const hasFoeAt = (pt) =>
+    !!enemyAt(g, { x: pt.x, y: pt.y, plane: 0 }) ||
+    (g.armies || []).some((a) => a.level > 0 && a.x === pt.x && a.y === pt.y);
   for (let i = 0; i < 15000; i++) {
     const p = {
-      x: roll(g, first ? 7 : 1, first ? g.size-6 : g.size),
-      y: roll(g, first ? 7 : 1, first ? g.size-6 : g.size),
+      x: roll(g, first ? 7 : 1, first ? g.size - 6 : g.size),
+      y: roll(g, first ? 7 : 1, first ? g.size - 6 : g.size),
     };
     if (
       tile(g, p) === 5 ||
       siteAt(g, p) ||
-      g.parties.some((q) => !q.plane && distance(p, q) === 0)
+      g.parties.some((q) => !q.plane && distance(p, q) === 0) ||
+      hasFoeAt(p)
     )
       continue;
     if (
@@ -946,6 +950,15 @@ function freeLand(g, first = false) {
       continue;
     return p;
   }
+  for (let y = 1; y <= g.size; y++)
+    for (let x = 1; x <= g.size; x++)
+      if (
+        tile(g, { x, y }) !== 5 &&
+        !siteAt(g, { x, y }) &&
+        !g.parties.some((q) => !q.plane && q.x === x && q.y === y) &&
+        !hasFoeAt({ x, y })
+      )
+        return { x, y };
   for (let y = 1; y <= g.size; y++)
     for (let x = 1; x <= g.size; x++)
       if (
@@ -1984,6 +1997,9 @@ export function actionActor(g, action, hours) {
   if (action === "scry") {
     return pickBuilder(members, 2, 23) || p;
   }
+  if (action === "exit") {
+    return pickBuilder(members, 4, 20) || p;
+  }
   return p;
 }
 export function can(g, action, target) {
@@ -2266,6 +2282,7 @@ export function can(g, action, target) {
     case "exit":
       if (s?.type === "exit" && waygateDestination(g).mode === "none")
         return "noOtherWorlds";
+      if (members) return checkBuilderPool(members, 4, 20);
       hours = 4;
       maxFatigue = 20;
       break;
@@ -3573,15 +3590,101 @@ function magic(g, p, action) {
   }
   return jumpWorld(g, "auto", true);
 }
-export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = null) {
+export function largeCitiesPool(g) {
+  const own = cities(g).filter((c) => (c.humans || 0) > 0);
+  if (!own.length) return [];
+  const sorted = own.slice().sort((a, b) => (b.humans || 0) - (a.humans || 0));
+  const maxH = sorted[0].humans || 0;
+  const topCount = Math.max(1, Math.ceil(sorted.length / 3));
+  const pool = new Set([sorted[0]]);
+  for (let i = 0; i < sorted.length; i++) {
+    const c = sorted[i];
+    const h = c.humans || 0;
+    if (
+      h >= maxH * 0.5 ||
+      c.capital ||
+      c.metropolis ||
+      (i < topCount && h >= maxH * 0.25)
+    ) {
+      pool.add(c);
+    }
+  }
+  return sorted.filter((c) => pool.has(c));
+}
+function pickLargeCity(g, pool) {
+  if (!pool.length) return null;
+  if (pool.length === 1) return pool[0];
+  const weights = pool.map((c) => Math.max(1, Math.sqrt(c.humans || 1)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = random(g) * total;
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+function classifyJumpUnits(g, activatorPartyId, activatorArmyId) {
+  const units = [];
+  const inArmy = new Set();
+  const partyKind = (q) => {
+    if (q.plane || blockingEnemy(g, q)) return "scatter";
+    const st = siteAt(g, q);
+    if (st?.type === "exit") return "gate";
+    if (st?.type === "city" && !(st.factionId > 0)) return "city";
+    return "scatter";
+  };
+  for (const a of playerArmies(g)) {
+    const mems = armyParties(g, a);
+    if (mems.length < 2) continue;
+    for (const q of mems) inArmy.add(q.id);
+    const kinds = mems.map(partyKind);
+    const allGate = kinds.every((k) => k === "gate");
+    const allCity = kinds.every((k) => k === "city");
+    const isAct =
+      activatorArmyId != null
+        ? a.id === activatorArmyId
+        : mems.some((q) => q.id === activatorPartyId);
+    if (allGate) {
+      units.push({ members: mems, army: a, kind: "gate", isActivator: isAct });
+    } else if (allCity) {
+      units.push({ members: mems, army: a, kind: "city", isActivator: isAct });
+    } else {
+      for (const q of mems) {
+        units.push({
+          members: [q],
+          army: null,
+          kind: "scatter",
+          isActivator: q.id === activatorPartyId,
+        });
+      }
+    }
+  }
+  for (const q of g.parties) {
+    if (inArmy.has(q.id)) continue;
+    units.push({
+      members: [q],
+      army: null,
+      kind: partyKind(q),
+      isActivator: activatorArmyId == null && q.id === activatorPartyId,
+    });
+  }
+  return units;
+}
+export function jumpWorld(
+  g,
+  target = "auto",
+  alreadySpent = false,
+  fromCity = null,
+  opts = null,
+) {
+  const viaCity = !!opts?.viaCity;
   const err = alreadySpent || fromCity ? null : can(g, "exit");
   if (err) return refusal(err);
-  const p = party(g);
-  const s = fromCity || siteAt(g, p);
+  const actArmy = activeArmy(g);
+  const p = actArmy ? armyParties(g, actArmy)[0] : party(g);
+  const actor = alreadySpent || fromCity ? p : actionActor(g, "exit", 4) || p;
+  const s = fromCity || siteAt(g, actor);
   if (!fromCity && s?.type !== "exit") return refusal("stage");
-  const allAtGate = g.parties.every(
-    (q) => !q.plane && q.x === s.x && q.y === s.y && !blockingEnemy(g, q),
-  );
   const info = worldChoices(g);
   const curIdx = g.worldIndex ?? 0;
   let mode = "new",
@@ -3604,7 +3707,23 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
       mode = "loop";
     }
   }
-  if (!alreadySpent) spend(p, 4);
+  ensureDarkState(g);
+  const perPartyCost = DARK_COSTS.cityWaygate.essence;
+  const units = classifyJumpUnits(g, p?.id, actArmy?.id ?? null);
+  const targetHasOwnCities =
+    mode === "loop" &&
+    (g.worldSnapshots?.[targetIdx]?.sites || []).some(
+      (o) => o.type === "city" && !(o.factionId > 0) && (o.humans || 0) > 0,
+    );
+  const activatorUnit = units.find((u) => u.isActivator) || null;
+  if (viaCity) {
+    const minEssence =
+      targetHasOwnCities && activatorUnit?.kind === "city"
+        ? activatorUnit.members.length * perPartyCost
+        : perPartyCost;
+    if ((g.darkEssence || 0) < minEssence) return refusal("essence");
+  }
+  if (!alreadySpent) spend(actor, 4);
   if (g.tournament) g.tournament = null;
   g.worldSnapshots ??= [];
   g.worldSnapshots[curIdx] = snapshotCurrentWorld(g);
@@ -3621,39 +3740,146 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   delete g.dawn;
   delete g.exitPing;
   clearGroupBattle(g);
+
+  const placeUnits = () => {
+    // Temporarily park parties off-map so old coordinates never collide with ensureExit/freeLand.
+    for (const q of g.parties) {
+      q.plane = 0;
+      q.x = -1;
+      q.y = -1;
+      q.blood = 0;
+    }
+    const gate = ensureExit(g);
+    const largePool = largeCitiesPool(g);
+    let availEss = g.darkEssence || 0;
+    let essenceSpent = 0;
+    let gateCount = 0,
+      cityCount = 0,
+      scatterCount = 0;
+
+    // 1) Gate units arrive at the Waygate (both in saved and new worlds).
+    for (const u of units) {
+      if (u.kind !== "gate") continue;
+      for (const q of u.members) {
+        q.x = gate.x;
+        q.y = gate.y;
+        reveal(g, q);
+        gateCount++;
+      }
+    }
+
+    // 2) City units: activator first, then others; pay perPartyCost per member if target has large cities.
+    const cityUnits = units
+      .filter((u) => u.kind === "city")
+      .sort((a, b) => (a.isActivator ? -1 : b.isActivator ? 1 : 0));
+    if (largePool.length > 0) {
+      for (const u of cityUnits) {
+        const cost = u.members.length * perPartyCost;
+        if (availEss >= cost) {
+          availEss -= cost;
+          essenceSpent += cost;
+          const dest = pickLargeCity(g, largePool);
+          for (const q of u.members) {
+            q.x = dest.x;
+            q.y = dest.y;
+            reveal(g, q);
+            cityCount++;
+          }
+        } else {
+          for (const q of u.members) {
+            Object.assign(q, freeLand(g));
+            reveal(g, q);
+            scatterCount++;
+          }
+        }
+      }
+    } else {
+      // No own cities in target world (e.g., new world or all cities razed).
+      if (viaCity) {
+        const actCost = Math.min(availEss, perPartyCost);
+        availEss -= actCost;
+        essenceSpent += actCost;
+      }
+      for (const u of cityUnits) {
+        for (const q of u.members) {
+          Object.assign(q, freeLand(g));
+          reveal(g, q);
+          scatterCount++;
+        }
+      }
+    }
+
+    // 3) Field / foreign / blocked / Shadow World units scatter onto safe land.
+    for (const u of units) {
+      if (u.kind !== "scatter") continue;
+      for (const q of u.members) {
+        Object.assign(q, freeLand(g));
+        reveal(g, q);
+        scatterCount++;
+      }
+    }
+
+    if (essenceSpent > 0) {
+      g.darkEssence = Math.max(0, (g.darkEssence || 0) - essenceSpent);
+    }
+    pruneArmies(g);
+    const landing =
+      gateCount && !cityCount && !scatterCount
+        ? "gate"
+        : cityCount && !gateCount && !scatterCount
+          ? "city"
+          : scatterCount && !gateCount && !cityCount
+            ? "random"
+            : "mixed";
+    const ruParts = [
+      gateCount ? "у Врат: " + gateCount : "",
+      cityCount ? "в крупных городах: " + cityCount : "",
+      scatterCount ? "разбросаны: " + scatterCount : "",
+    ].filter(Boolean);
+    const enParts = [
+      gateCount ? "at Waygate: " + gateCount : "",
+      cityCount ? "in large towns: " + cityCount : "",
+      scatterCount ? "scattered: " + scatterCount : "",
+    ].filter(Boolean);
+    const essRu = essenceSpent > 0 ? " · −" + essenceSpent + " Эсс." : "";
+    const essEn = essenceSpent > 0 ? " · −" + essenceSpent + " Ess." : "";
+    return {
+      landing,
+      landingCounts: { gate: gateCount, city: cityCount, scatter: scatterCount },
+      essenceSpent,
+      summaryRu: ruParts.join(", ") + essRu,
+      summaryEn: enParts.join(", ") + essEn,
+    };
+  };
+
   if (mode === "loop") {
-    const firstReturn = !g.gateRuleSeen;
     g.gateRuleSeen = true;
     const snap = g.worldSnapshots[targetIdx];
     restoreWorldSnapshot(g, snap);
-    const gate = allAtGate ? ensureExit(g) : null;
-    for (const q of g.parties) {
-      q.plane = 0;
-      if (gate) {
-        q.x = gate.x;
-        q.y = gate.y;
-      } else {
-        Object.assign(q, freeLand(g));
-      }
-      q.blood = 0;
-      reveal(g, q);
-    }
-    pruneArmies(g);
+    const out = placeUnits();
     return done(
       g,
       "Отряды вернулись в Мир " +
         (targetIdx + 1) +
         " (день " +
         g.day +
-        (gate ? " · вместе у Врат исхода" : " · разбросаны случайно") +
+        " · " +
+        out.summaryRu +
         "). Предыдущий мир поставлен на паузу.",
       "Companies returned to World " +
         (targetIdx + 1) +
         " (day " +
         g.day +
-        (gate ? " · together at the Waygate" : " · scattered randomly") +
+        " · " +
+        out.summaryEn +
         "). The previous world is paused until you return.",
-      { jump: true, looped: true, landing: gate ? "gate" : "random", firstReturn },
+      {
+        jump: true,
+        looped: true,
+        landing: out.landing,
+        landingCounts: out.landingCounts,
+        essenceSpent: out.essenceSpent,
+      },
     );
   }
   const used = new Set(savedWorldIndices(g));
@@ -3696,24 +3922,26 @@ export function jumpWorld(g, target = "auto", alreadySpent = false, fromCity = n
   landscape(g, newIdx ? roll(g, unlocked ? 1 : 0, unlocked) : 0);
   g.jumps = Math.max(g.jumps + 1, newIdx);
   g.worldIndex = newIdx;
-  for (const q of g.parties) {
-    q.plane = 0;
-    Object.assign(q, freeLand(g));
-    q.blood = 0;
-    reveal(g, q);
-  }
-  pruneArmies(g);
-  ensureExit(g);
+  const out = placeUnits();
   generateRuins(g);
   return done(
     g,
     "Отряды перешли в новый Мир " +
       worldNumber(g) +
-      ". Предыдущий мир сохранён на паузе.",
+      " (" +
+      out.summaryRu +
+      "). Предыдущий мир сохранён на паузе.",
     "All companies entered new World " +
       worldNumber(g) +
-      ". The previous world was saved on pause.",
-    { jump: true },
+      " (" +
+      out.summaryEn +
+      "). The previous world was saved on pause.",
+    {
+      jump: true,
+      landing: out.landing,
+      landingCounts: out.landingCounts,
+      essenceSpent: out.essenceSpent,
+    },
   );
 }
 // Net changes per resource, independent of the expedition journal's retention limit.
@@ -4312,8 +4540,10 @@ export function act(g, key) {
       const worker = actionActor(g, key, key === "scry" ? 2 : 4) || p;
       return magic(g, worker, key);
     }
-    case "exit":
-      return magic(g, p, key);
+    case "exit": {
+      const worker = actionActor(g, "exit", 4) || p;
+      return magic(g, worker, key);
+    }
     case "end":
       return endDay(g);
     default:
@@ -7264,7 +7494,7 @@ export const DARK_COSTS = Object.freeze({
   shadowPath: { essence: 5, rep: 1 },
   enterVeil: { essence: 10, rep: 2 },
   teleportCity: { essence: 15, rep: 2 },
-  cityWaygate: { essence: 40 },
+  cityWaygate: { essence: 3 },
   demonicForge: { essence: 30, humans: 200, rep: 5 },
   bribe: { gold: 1000, rep: -10 },
   pilgrimage: { essence: 120, rep: -25 },
@@ -8000,9 +8230,7 @@ export function castCityWaygate(g, target = "auto") {
   const { err, city } = cityMagicCheck(g, DARK_COSTS.cityWaygate.essence);
   if (err) return err;
   if (waygateDestination(g).mode === "none") return refusal("noOtherWorlds");
-  const result = jumpWorld(g, target, true, city);
-  if (result.ok) g.darkEssence -= DARK_COSTS.cityWaygate.essence;
-  return result;
+  return jumpWorld(g, target, true, city, { viaCity: true });
 }
 
 export function demonicForgeCity(g) {

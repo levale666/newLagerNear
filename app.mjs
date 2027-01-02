@@ -31,6 +31,7 @@ import {
   cityDefenseDialog, governorsDialog, confirmAssignGovernorDialog,
   altarCost, ghostRules, blockerRules, epochEventDialog, worldMapDialog,
   waveOneForecastBox,
+  waygateGovernorNotice,
   guide,
   cityAt,
   cityDetail,
@@ -1390,13 +1391,24 @@ function drawDialog() {
         worldType + " · " + Math.round(counts[leading]*100/g.terrain.length) + '%</b></div>' +
         labelLine(t("Размер карты","Map size"), category+" · "+g.size+" × "+g.size) +
         labelLine(t("День мира","World day"), g.day) +
-        (ui.lastJump?.looped
-          ? labelLine(
-              t("Высадка", "Arrival"),
-              ui.lastJump.landing === "gate"
-                ? t("Вместе у Врат исхода", "Together at the Waygate")
-                : t("Случайно по карте", "Scattered randomly"),
-            )
+        (ui.lastJump
+          ? (() => {
+              const lc = ui.lastJump.landingCounts;
+              const desc = lc
+                ? [
+                    lc.gate ? t("у Врат: ", "at Waygate: ") + lc.gate : "",
+                    lc.city ? t("в крупных городах: ", "in large towns: ") + lc.city : "",
+                    lc.scatter ? t("на суше: ", "scattered: ") + lc.scatter : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : ui.lastJump.landing === "gate"
+                  ? t("Вместе у Врат исхода", "Together at the Waygate")
+                  : ui.lastJump.landing === "city"
+                    ? t("В крупных городах", "In large towns")
+                    : t("Случайно по карте", "Scattered randomly");
+              return desc ? labelLine(t("Высадка", "Arrival"), desc) : "";
+            })()
           : "") +
         (g.biomeRegion == null
           ? labelLine(t("Основа мира","Base terrain"),terrainName(g.biome ?? 0))
@@ -1405,16 +1417,8 @@ function drawDialog() {
               ["northwest","north","northeast","west","center","east","southwest","south","southeast"])[g.biomeRegion])) +
         "<p>"+(g.day > 0
           ? t("Мир снят с паузы в том же состоянии, в котором вы его оставили. Прошлый мир заморожен до возвращения.", "This world resumed from pause exactly as you left it. Your previous world is frozen until you return.")
-          : t("День 0. Предыдущий мир поставлен на паузу. Все отряды свободны и прибыли в разные места.", "Day 0. Your previous world is paused. All companies are free and landed separately."))+
+          : t("День 0. Предыдущий мир поставлен на паузу.", "Day 0. Your previous world is paused."))+
         "</p>" +
-        (ui.lastJump?.firstReturn
-          ? '<div class="veil-ok">' +
-            t(
-              "Подсказка: если перед возвращением в уже открытый мир собрать все отряды на клетке Врат, они выйдут вместе прямо у Врат. Если хоть один отряд далеко или в плену — всех разбросает по карте случайно.",
-              "Tip: if you gather every company onto the Waygate before returning to a visited world, everyone arrives together at the Gate. If any company is away or captured, everyone scatters randomly.",
-            ) +
-            "</div>"
-          : "") +
         btn("close",t("К карте","View map"),"map","primary");
       break;
     }
@@ -1631,18 +1635,29 @@ function drawDialog() {
           );
         })
         .join("");
+      const govNotice = waygateGovernorNotice(g);
       body =
         "<p>" +
         (viaCity
           ? t(
-              "Заклинание потратит " +
+              "Переход через города стоит " +
                 W.DARK_COSTS.cityWaygate.essence +
-                " Тёмной Эссенции. Репутация останется в текущем мире.",
-              "Costs " + W.DARK_COSTS.cityWaygate.essence + " Dark Essence. Reputation stays in this world.",
+                " Тёмной Эссенции за отряд (в новый мир — " +
+                W.DARK_COSTS.cityWaygate.essence +
+                " за активацию). Отряды на Вратах выходят у Врат, остальные — на суше. Репутация останется в текущем мире.",
+              "City transit costs " +
+                W.DARK_COSTS.cityWaygate.essence +
+                " Dark Essence per company (to a new world — " +
+                W.DARK_COSTS.cityWaygate.essence +
+                " to activate). Companies at the Waygate land at the Waygate; others scatter onto land. Reputation stays in this world.",
             )
           : t(
-              "Текущий мир со всеми городами, картой и таймером встанет на паузу.",
-              "The current world pauses with all towns, map, and day timer intact.",
+              "Текущий мир со всеми городами, картой и таймером встанет на паузу. Отряды на Вратах выйдут у Врат, в городах — в крупных городах цели (" +
+                W.DARK_COSTS.cityWaygate.essence +
+                " Эсс./отряд при наличии Эссенции), остальные — на суше.",
+              "The current world pauses with all towns, map, and timer intact. Companies at the Waygate land at the Waygate, those in towns arrive in large target towns (" +
+                W.DARK_COSTS.cityWaygate.essence +
+                " Ess./company if available), and others scatter onto land.",
             )) +
         (g.forge.pile.length
           ? " " +
@@ -1668,6 +1683,7 @@ function drawDialog() {
               "Companies in the Shadow World move to the surface; unbanked Essence remainder carries over without immediate banking.",
             )
           : "") +
+        (govNotice ? " " + govNotice : "") +
         "</p>" +
         '<div class="wg-list">' +
         rows +
@@ -3206,7 +3222,8 @@ function action(value) {
       ui.lastJump = {
         looped: !!r.looped,
         landing: r.landing || "random",
-        firstReturn: !!r.firstReturn,
+        landingCounts: r.landingCounts || null,
+        essenceSpent: r.essenceSpent || 0,
       };
       disposeMap();
       setCell(W.party(g), true);
